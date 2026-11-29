@@ -9,6 +9,7 @@ __pycache__/
 # Generated deployment artifacts.
 /public/sound-library/
 /public/ai/
+/public/licenses/supercollider/
 
 # Resource inputs live in the asset repositories, never in this app checkout.
 /samples/

@@ -1,4 +1,11 @@
-# Third-party audio encoder
+# Third-party audio components
+
+SuperCollider instrument synthesis uses the unmodified WebAssembly module from
+`supersonic-scsynth-core@0.99.0`. The distribution includes the scsynth and Clockwork
+notices, GPL and AGPL texts, and the upstream build inventories. Source revisions,
+build scripts, and the two instrument definitions are described in [SuperCollider source and build](docs/supercollider.md).
+
+## Audio encoder
 
 Audio encoding runs locally using the unmodified packages pinned in package-lock.json:
 

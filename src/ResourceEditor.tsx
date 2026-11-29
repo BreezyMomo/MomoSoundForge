@@ -19,7 +19,7 @@ export const resourceError = (e:unknown):string => e instanceof LibraryIssueErro
 export function NumberSetting({label,value,min=-1e6,max=1e6,step=1,onChange}: {label:string;value:number;min?:number;max?:number;step?:number;onChange:(n:number)=>void}) {
   return <label className="resource-field"><span>{label}</span><WorkbenchNumberInput label={label} value={value} min={min} max={max} step={step} onValueCommit={onChange}/></label>;
 }
-export function ResourceEditor({initial,owned=false,onClose,onUse,onOpen,onPreview,onStop,playback,binding=false,onChooseSource,onRender,onSaved,onPersisted,saveAndBindNote}: {
+export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,onOpen,onPreview,onStop,playback,binding=false,onChooseSource,onRender,onSaved,onPersisted,saveAndBindNote}: {
   initial:SoundResource;owned?:boolean;onClose:()=>void;onUse:(r:SoundResource)=>Promise<void>|void;onPreview:(p:Project,key:string)=>void;onStop:()=>void;playback:string|null;
   onImportAudio:(file:File)=>Promise<SampleAsset>;currentAssets?:Project['assets'];binding?:boolean;
   onOpen?:(r:SoundResource,owned:boolean,destination:number)=>void;
@@ -76,7 +76,7 @@ export function ResourceEditor({initial,owned=false,onClose,onUse,onOpen,onPrevi
         e.preventDefault();e.stopPropagation();travel(e.shiftKey||e.key.toLowerCase()==='y');
       }
     }}>
-    <header className="resource-header"><DialogTitle>{t('resources.edit')} · {t('resources.'+draft.kind)}</DialogTitle><Button ref={closeButton} variant="ghost" onClick={close} disabled={busy}>{t('resources.close')}</Button></header>
+    <header className="resource-header"><DialogTitle>{draft.kind==='instrument'?t('grid.editInstrument'):t('resources.edit')+' · '+t('resources.'+draft.kind)}</DialogTitle><Button ref={closeButton} variant="ghost" onClick={close} disabled={busy}>{t('resources.close')}</Button></header>
     <div className="button-group resource-history"><Button variant="outline" disabled={busy||!history.past.length} onClick={()=>travel()}>{t("resources.undo")}</Button><Button variant="outline" disabled={busy||!history.future.length} onClick={()=>travel(true)}>{t("resources.redo")}</Button></div>
     <div className="resource-editor-scroll"><fieldset disabled={busy} className="resource-editor-fields">
       <p>{t('resources.'+draft.kind+'Help')}</p>
@@ -94,7 +94,7 @@ export function ResourceEditor({initial,owned=false,onClose,onUse,onOpen,onPrevi
       </select></label>}
       {draft.kind==='synth'&&<SynthEditor synth={draft.payload as SynthDefinition} onChange={s=>change({...draft,payload:s})}/>}
       {draft.kind==='recording'&&<RecordingEditor recording={draft.payload as RecordingDefinition} onChange={r=>change({...draft,payload:r})}/>}
-      {draft.kind==='instrument'&&<InstrumentEditor definition={draft.payload as InstrumentDefinition} onChange={d=>change({...draft,payload:d})}
+      {draft.kind==='instrument'&&<InstrumentEditor availableAssets={currentAssets} definition={draft.payload as InstrumentDefinition} onChange={d=>change({...draft,payload:d})}
         onChooseSource={onChooseSource} onRender={onRender} onStop={onStop} onError={error=>setError(resourceError(error))} onPreview={onPreview} playback={playback} previewKey={previewKey}/>}
       {draft.kind==='sound'&&onOpen&&!onSaved&&<p className="field-help">{t('resources.soundHelp')} <Button variant="outline" onClick={()=>void act(()=>onOpen(clean(),isOwn,destination.current))}>{t('resources.open')}</Button></p>}
     </fieldset></div>
@@ -107,7 +107,7 @@ export function ResourceEditor({initial,owned=false,onClose,onUse,onOpen,onPrevi
         <Button variant={onSaved?'default':'outline'} disabled={busy||emptyInstrument||!folderLibrary.connected} onClick={()=>save()}>{onSaved?t('instrument.saveAndBind',saveAndBindNote):t(isOwn?'resources.update':'resources.save')}</Button>
         {!onSaved&&<Button variant="outline" disabled={busy||emptyInstrument||!folderLibrary.connected} onClick={()=>save(true)}>{t('resources.copy')}</Button>}
         <Button variant="outline" disabled={busy||emptyInstrument} onClick={()=>void act(async()=>{const r=clean();download(new Uint8Array(await packResource(r)).buffer,safeFilename(r.name)+'.sfresource','application/zip');})}>{t('resources.export')}</Button>
-        <Button disabled={busy||emptyInstrument} onClick={()=>void act(()=>onUse(clean()))}>{onSaved?t('instrument.useDraft',saveAndBindNote):t(binding?'resources.bind':draft.kind==='synth'?'resources.useSynth':draft.kind==='instrument'?'resources.useInstrument':draft.kind==='recording'?'resources.useRecording':'resources.use')}</Button>
+        <Button disabled={busy||emptyInstrument} onClick={()=>void act(()=>onUse(clean()))}>{onSaved?t('instrument.useDraft',saveAndBindNote):t(binding?(draft.kind==='instrument'?'grid.applyInstrument':'resources.bind'):draft.kind==='instrument'?'phrase.playVoice':draft.kind==='sound'?'phrase.insertClip':'phrase.addSource')}</Button>
       </div>
       {(error||status||busy)&&<p role={error?'alert':'status'}>{error|| (busy?t('resources.working'):status)}</p>}
     </footer>
@@ -142,6 +142,7 @@ function SynthEditor({synth:s,onChange}:{synth:SynthDefinition;onChange:(s:Synth
   return <>
     <label className="resource-field"><span>{t('resources.algorithm')}</span><select value={s.algorithm} onChange={e=>onChange({...s,algorithm:e.target.value as SynthDefinition['algorithm'],
       program:e.target.value==='expression-v1'?(s.program??{expression:'sin(2*pi*phase) * (1 + brightness * sin(4*pi*phase)) / (1 + brightness)',parameters:[{variable:'brightness',name:t('resources.brightness'),min:0,max:1,step:0.01,default:0.3}]}):undefined})}>
+      {s.algorithm==='supercollider-v1'&&<option value="supercollider-v1">SuperCollider · {t(s.scProgram?.voice==='steelTongue'?'phrase.drum':'phrase.flute')}</option>}
       <option value="oscillator-v1">{t('resources.oscillator')}</option><option value="expression-v1">{t('resources.expressionAlgorithm')}</option></select></label>
     {s.algorithm==='expression-v1'&&s.program&&<>
       <label className="resource-field"><span>{t('resources.expressionLabel')}</span><textarea className="resource-code" rows={4} maxLength={2048} value={s.program.expression} onChange={e=>onChange({...s,program:{...s.program!,expression:e.target.value}})}/></label>

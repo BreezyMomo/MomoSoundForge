@@ -31,10 +31,10 @@ Libraries are built independently and published to `audio.breezymomo.com` as com
 主工程不生成或提交 `samples/`、`sound-assets.lock.json`、`src/data/builtin-catalog.json` 或 `public/sound-library/`。用户可以把远程资源下载到自己的个人库，之后离线编辑和分享。
 The app repository does not generate or commit `samples/`, `sound-assets.lock.json`, `src/data/builtin-catalog.json` or `public/sound-library/`. Users can download remote resources into their personal library for offline editing and sharing.
 
-默认订阅[主音库](https://audio.breezymomo.com/index.json)和同域名下的 12 个补充音库。可以通过 `VITE_SOUND_LIBRARY_URL` 和 `VITE_SOUND_LIBRARY_URLS` 覆盖这些默认地址。
-The app subscribes to the [main library](https://audio.breezymomo.com/index.json) and 12 supplemental libraries on the same host by default. Override their URLs with `VITE_SOUND_LIBRARY_URL` and `VITE_SOUND_LIBRARY_URLS`.
+订阅列表初始为空。需要远程素材时，在编辑器中添加对应目录 URL。
+Subscriptions start empty. To use remote sounds, add the catalog URL in the editor.
 
 ## GitHub Pages
 
-`.github/workflows/pages.yml` 安装依赖、运行测试、构建并发布编辑器。GitHub Pages 和正式站都通过 CORS 访问 `audio.breezymomo.com`。
-The Pages workflow installs dependencies, tests, builds and publishes the editor. Both GitHub Pages and the production site load the libraries from `audio.breezymomo.com` via CORS.
+`.github/workflows/pages.yml` 安装依赖、运行测试、构建并发布编辑器。用户订阅的跨域目录需要支持 CORS。
+The Pages workflow installs dependencies, tests, builds and publishes the editor. User-subscribed cross-origin catalogs must support CORS.

@@ -1,13 +1,13 @@
 import { openResourceGraph, GRAPH_BYTES } from './resourceGraph';
 import { audioReference, builtinPCM, cacheAudio, digest, registerAudioProvider, resolveAudio } from './sharedAudio';
-import type { SoundResource, ResourceKind } from './soundResources';
+import { validMethod, type GenerationMethod, type SoundResource, type ResourceKind } from './soundResources';
 import type { SharedSampleReference, BuiltinSampleReference } from './sampleReference';
 
 export const REMOTE_SCHEMA = 'momo.remote-sound-library/v1';
 export const REMOTE_LIMITS = { sources: 32, index: 8 * 1024 * 1024, entries: 5000, audio: 4096, file: 48 * 1024 * 1024 };
 export type RemoteFile = { file: string; sha256: string; bytes: number; decodedBytes: number };
 export type RemoteAudio = RemoteFile & SharedSampleReference & { format: 'pcm' | 'wav16'; assetGains?: number[] };
-export type RemoteEntry = RemoteFile & { id: string; contentId: string; name: string; names?: Record<string,string>; kind: ResourceKind; category: string; description: string; preview: number[] };
+export type RemoteEntry = RemoteFile & { generation?:GenerationMethod; id: string; contentId: string; name: string; names?: Record<string,string>; kind: ResourceKind; category: string; description: string; preview: number[] };
 export type RemoteIndex = { schema: typeof REMOTE_SCHEMA; libraryId: string; name: string; entries: RemoteEntry[]; audio: RemoteAudio[] };
 export type RemoteLoadProgress = { phase: 'definition'|'audio'; completed: number; total: number; downloadedBytes: number };
 export type RemoteLoadOptions = { signal?: AbortSignal; onProgress?: (progress: RemoteLoadProgress)=>void };
@@ -35,9 +35,9 @@ export function parseRemoteIndex(raw:unknown,url:string):RemoteIndex {
   const entries=r.entries.map(e=>{
     const f=file(e,url,GRAPH_BYTES);
     if(typeof e.id!=='string'||!validId.test(e.id)||ids.has(e.id)||!/^(node|instrument|synth)-[a-f0-9]{64}$/.test(e.contentId)||!str(e.name,120)||!e.name.trim()||
-      !['sound','recording','instrument','synth'].includes(e.kind)||!str(e.category,120)||!str(e.description,2000)||!Array.isArray(e.preview)||e.preview.length>160||e.preview.some(x=>!Number.isFinite(x)||Math.abs(x)>1))fail();
+      (e.generation!==undefined&&!validMethod(e.generation))||!['sound','recording','instrument','synth'].includes(e.kind)||!str(e.category,120)||!str(e.description,2000)||!Array.isArray(e.preview)||e.preview.length>160||e.preview.some(x=>!Number.isFinite(x)||Math.abs(x)>1))fail();
     if(e.names&&(!str(e.names.zh,120)||!str(e.names.en,120)))fail();ids.add(e.id);
-    return {...f,id:e.id,contentId:e.contentId,name:e.name,names:e.names?{zh:e.names.zh,en:e.names.en}:undefined,kind:e.kind,category:e.category,description:e.description,preview:[...e.preview]};
+    return {...f,generation:e.generation,id:e.id,contentId:e.contentId,name:e.name,names:e.names?{zh:e.names.zh,en:e.names.en}:undefined,kind:e.kind,category:e.category,description:e.description,preview:[...e.preview]};
   });
   const audio=r.audio.map(a=>{
     const f=file(a,url);

@@ -13,7 +13,11 @@ import { WORKBENCH_CATALOGS } from "@momo/workbench/locales";
 import { BUILTIN_MESSAGES } from "./builtinMessages";
 import { AI_MESSAGES } from "./aiMessages";
 import { REPLACEMENT_MESSAGES } from "./replacementMessages";
+import { STUDIO_MESSAGES } from "./studio/messages";
+import { PHRASE_MESSAGES } from './phraseMessages';
 const words: Record<string, [string, string]> = {
+  ...PHRASE_MESSAGES,
+  ...STUDIO_MESSAGES,
   ...REMOTE_MESSAGES,
   ...INSPECTOR_MESSAGES,
   ...INSTRUMENT_EDITOR_MESSAGES,
@@ -52,15 +56,15 @@ const words: Record<string, [string, string]> = {
     "Advanced editing · Beats and samples",
   ],
   "note.basic.empty": [
-    "添加一个音符开始；没有乐器时，请先从声音库添加，或在高级编辑中导入。",
-    "Add a note to begin. If there is no instrument, add one from the library or import one in advanced editing.",
+    "展开乐器轨道，在网格里点一下即可落音。",
+    "Unfold the instrument track and click a cell to add your first note.",
   ],
   "note.basic.hint": [
     "选择音高，调整长短与强弱。这里的秒数按素材原速计算，按住时长不含松开后的尾音；片段的速度、裁切和倒放会影响最终播放。",
     "Choose a pitch, then adjust length and strength. Times use the source's original speed; hold time excludes the release tail. Clip speed, cropping and reverse affect final playback.",
   ],
   "note.basic.coverage": [
-    "{0} · {1}：当前强弱有对应录音的音高为 {2}。",
+    "{0} · {1}：当前力度可演奏的音高为 {2}。",
     "{0} · {1}: recorded pitches at this strength: {2}.",
   ],
   "note.coverage.none": ["无", "None"],
@@ -108,7 +112,7 @@ const words: Record<string, [string, string]> = {
   "control.slider": ["{0}滑杆", "{0} slider"],
   "layout.soundDesign": ["音效制作", "Sound design"],
   "layout.videoDesign": ["视频配音", "Video sound design"],
-  "layout.noteDesign": ["音符编辑", "Note editing"],
+  "layout.noteDesign": ["音乐编排", "Music arrangement"],
   "notes.panel": ["音符编辑", "Note editor"],
   "notes.track": ["乐器声层", "Instrument track"],
   "notes.chooseTrack": ["选择乐器声层", "Choose an instrument track"],
@@ -122,7 +126,7 @@ const words: Record<string, [string, string]> = {
   ],
   "notes.playProject": ["试听作品", "Play project"],
   "notes.pauseProject": ["暂停试听", "Pause project"],
-  "roll.openWorkspace": ["在音符工作区打开", "Open in note workspace"],
+  "roll.openWorkspace": ["展开轨道网格", "Expand track grid"],
   "file.new": ["新建工程", "New project"],
   "file.untitled": ["未命名音效", "Untitled sound"],
   "editor.extendToContent": ["适应全部声音", "Fit all sounds"],
@@ -212,14 +216,8 @@ const words: Record<string, [string, string]> = {
   "roll.piano": ["钢琴卷帘", "Piano roll"],
   "roll.notes": ["音符", "Notes"],
   "roll.count": ["{0} 个音符", "{0} notes"],
-  "roll.clipHelp": [
-    "拖动缩略图移动整个片段；双击或点击“音符”展开编辑。",
-    "Drag the thumbnail to move the clip; double-click or choose Notes to expand the editor.",
-  ],
-  "roll.overviewHint": [
-    "缩略显示 · 点击“音符”展开编辑",
-    "Compact overview · Choose Notes to edit",
-  ],
+  "roll.clipHelp": ["拖动移动片段，双击在节拍网格编辑此处。", "Drag to move the clip. Double-click to edit here in the beat grid."],
+  "roll.overviewHint": ["时间轴显示音符预览，双击片段在网格里写音。", "The timeline shows a note preview. Double-click the clip to write in the grid."],
   "roll.collapseAll": ["全部收起", "Collapse all notes"],
   "roll.toggle": ["展开或收起音符：{0}", "Expand or collapse notes: {0}"],
   "roll.snap": ["卷帘节拍吸附", "Piano roll beat snap"],
@@ -243,18 +241,19 @@ const words: Record<string, [string, string]> = {
     "{0} notes outside clip · Expand",
   ],
   "roll.empty": [
-    "还没有音符，请在右侧添加音符。",
-    "No notes yet. Add a note in the inspector.",
+    "还没有音符。展开乐器轨道，点格子开始。",
+    "Unfold the instrument track and click a cell to add your first note.",
   ],
   "roll.unmapped": [
-    "此音高、力度或演奏法没有可用采样，请在右侧检查采样映射。",
-    "No sample matches this pitch, velocity or articulation. Check the sample mapping in the inspector.",
+    "当前乐器无法演奏这个音。可在音符属性中试听修正建议，或打开「编辑乐器」检查映射。",
+    "This instrument cannot play the note. Preview a correction in the note properties or check its mappings in Edit instrument.",
   ],
   "tree.title": ["声音层", "Sound layers"],
   "tree.snapShort": ["吸附", "Snap"],
   "tree.selectionMenu": ["所选操作（{0} 层）", "Selection ({0} layers)"],
   "tree.deleteSelection": ["删除所选", "Delete selected"],
   "tree.deleteNode": ["删除声音层：{0}", "Delete layer: {0}"],
+  "tree.moreActions": ["{0}的更多操作", "More actions for {0}"],
   "tree.deleteNodeHelp": [
     "只删除这一条声音层，可撤销；删除分组会包含内部声音。",
     "Delete only this layer; Undo restores it. Deleting a group includes its contents.",
@@ -668,7 +667,7 @@ const words: Record<string, [string, string]> = {
     "混音触发限幅，请检查增益",
     "Mix triggered limiting; check gain",
   ],
-  "pro.snap": ["吸附边界与游标", "Snap to edges and cursor"],
+  "pro.snap": ["吸附边界、游标和其他轨道的音符", "Snap to edges, cursor and notes on other tracks"],
   "pro.zoom": ["时间轴缩放", "Timeline zoom"],
   "pro.fit": ["适应宽度", "Fit width"],
   "pro.selection": ["已选 {0} 层", "{0} layers selected"],
@@ -710,7 +709,7 @@ const words: Record<string, [string, string]> = {
   "add.projectHelp": ["选择本工具保存的 .soundforge 文件，保留可编辑内容并加入当前作品。", "Choose a .soundforge file saved by MomoSoundForge to add its editable content to the current work."],
   "add.notesName": ["音符轨道", "Note track"],
   "add.groupName": ["新分组", "New group"],
-  "add.intoGroup": ["添加到分组", "Add to group"],
+  "add.intoGroup": ["添加到「{0}」", "Add to “{0}”"],
   "add.chooseVoice": ["选择乐器", "Choose instrument"],
   "add.changeInstrument": ["更换乐器…", "Change instrument…"],
   "inspector.moreActions": ["声音层更多操作", "More layer actions"],

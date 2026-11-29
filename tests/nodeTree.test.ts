@@ -1,5 +1,5 @@
 import { withLayerValue } from "../src/model";
-import { resetPlayerRange } from "../src/playerPlayback";
+import { inlineGroupPlacement, needsSourceTimeline, resetPlayerRange, timeAtPath } from "../src/playerPlayback";
 import { describe, expect, it } from "vitest";
 import { DEFAULT_EFFECTS } from "../src/advanced";
 import { renderProject } from "../src/engine";
@@ -49,6 +49,24 @@ const distance = (a: Float32Array, b: Float32Array) => {
   return d;
 };
 describe("audio node tree", () => {
+  it("aligns a moved, trimmed group and its nested read window to audible source time", () => {
+    const inner = groupNodes(project(), [], ["a", "b"], "inner");
+    const outer = groupNodes(inner.root, [], [inner.id, "c"], "outer");
+    const parent = outer.root.inputs[0];
+    Object.assign(parent, { start: 0.04, sourceStart: 0.14, sourceEnd: 0.4, duration: 0.26 });
+    const group = parent.player.mix!.inputs.find(l => l.id === inner.id)!;
+    Object.assign(group, { start: 0.1, sourceStart: 0.05, sourceEnd: 0.23, duration: 0.18 });
+    expect(needsSourceTimeline(parent)).toBe(false);
+    const first = inlineGroupPlacement(parent, 0);
+    const nested = inlineGroupPlacement(group, first.offset, first.audible);
+    expect(first.offset).toBeCloseTo(-0.1);
+    expect(nested.audible!.start).toBeCloseTo(0.04);
+    expect(nested.audible!.end).toBeCloseTo(0.18);
+    expect(timeAtPath(outer.root, [outer.id, inner.id], 0.1)).toBeCloseTo(0.1 - nested.offset);
+    expect(timeAtPath(outer.root, [outer.id, inner.id], 0.2)).toBeNull();
+    for (const transform of [{ reverse: true }, { loop: true }, { speed: 2 }])
+      expect(needsSourceTimeline({ ...group, ...transform })).toBe(true);
+  });
   it("neutral grouping preserves timing, random identity and audio, including nested groups", () => {
     const p = project(),
       before = renderProject(p, 8000);

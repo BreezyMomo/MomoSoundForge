@@ -1,5 +1,6 @@
 import { playerDuration, sourceTime, mixTail } from "./playerPlayback";
 import { effectTail, MAX_RENDER_SAMPLES } from "./nodeEffects";
+import { mixScNotes } from "./supercollider/performance";
 import { renderScore } from "./instruments";
 import { synthSample, expressionVoice } from "./synthesizers";
 import { compileExpression } from './synthExpression';
@@ -208,6 +209,16 @@ function renderNested(
             context,
           )
         : null;
+    const sc = layer.player.type === "synth" && layer.player.synth?.scProgram;
+    if (sc) {
+      context.synthOperations += n*12;
+      if (context.synthOperations>60_000_000) throw Error("error.renderBudget");
+      const release = Math.min(layer.duration/2, Math.max(0.005,layer.player.release));
+      mixScNotes([{voice:sc.voice,part:layer.id,frequency:layer.player.frequency,strength:0.8,
+        gain:1,seed:layer.player.noiseSeed & 65535,start:0,held:Math.max(0.005,layer.duration-release),
+        release:sc.voice==="steelTongue"?layer.duration:release,oneShot:sc.voice==="steelTongue",
+        sweepRatio:layer.player.endFrequency/layer.player.frequency}],sampleRate,sourceLeft,sourceRight);
+    }
     const channels = child ? [child.left, child.right] : performance
       ? [performance.left, performance.right]
       : asset
@@ -240,7 +251,8 @@ function renderNested(
       phase = (phase + Math.min(frequency, sampleRate * 0.45) / sampleRate) % 1;
       let value = 0,
         stereo = 0;
-      if (layer.player.type !== "synth" && channels) {
+      if(sc) { value=sourceLeft[i]; stereo=sourceRight[i]; }
+      else if (layer.player.type !== "synth" && channels) {
         // frequency is the playback-rate control for samples; 440 Hz means original pitch.
         const pos = t * sourceRate;
         const read = (channel: Float32Array) => {
@@ -302,7 +314,7 @@ function renderNested(
         );
       };
       const vl = process(value, 0),
-        vr = layer.player.type === "synth" ? vl : process(stereo, 1);
+        vr = layer.player.type === "synth" && !sc ? vl : process(stereo, 1);
       sourceLeft[i] = vl;
       sourceRight[i] = vr;
     }

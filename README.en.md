@@ -19,7 +19,7 @@ No account is required. Synthesis, mixing and export run on your device. Officia
 - **Game effects:** confirm, deny, pickup, impact, laser, charge, whoosh and explosion presets, plus recorded impacts, liquids, cloth and other sounds.
 - **Remote sound libraries:** official and supplemental libraries carry complete definitions, audio dependencies, provenance and licenses. Resources load on demand with search, audition, favorites and source filtering.
 - **Instrument parts:** piano, strings, woodwinds, brass and percussion. Edit pitch, beat timing and velocity, with sample mappings for ranges, dynamics and articulations.
-- **Multitrack arrangement:** move selected tracks together, resize, crop non-destructively, fade, mute and solo. Compact note contours expand into an editable piano roll.
+- **Multitrack arrangement:** move selected tracks together, resize, crop non-destructively, fade, mute and solo. Double-click an instrument clip to unfold its beat grid on the track and align notes with other parts.
 - **Compositions and reuse:** groups, nested projects, editable examples, a local library and macro controls that adjust several parameters together.
 - **Sound processing:** tone, echo and ambience, plus gain, pan and low-pass automation. Compare before and after processing.
 - **Variations and loops:** five repeatable seeded variations, layer locks, loop regions, crossfades and seam auditioning.
@@ -33,7 +33,7 @@ SoundForge registers its own Sound night · Violet & cyan theme with Workbench: 
 
 1. Search and preview in **Sound resources**. Use **Create with synthesizer**, **Write notes with instrument** or **Add to work** for the selected resource.
 2. Drag clips in the center to arrange their timing. Each track has an individual audition button.
-3. Adjust the selected sound in the inspector. Choose **Notes** on an instrument track to expand the piano roll, or add notes and import note JSON in the inspector.
+3. Adjust the selected sound in the inspector. Choose **Notes** on an instrument track to open the beat grid. Click a cell to add a note or import note JSON under **Score tools (…) → Tempo and score files**.
 4. Audition the full work. Use **Keep full sound** to retain effect tails.
 5. **Save project** keeps editable content and samples. **Export…** produces audio for your game.
 
@@ -44,14 +44,14 @@ SoundForge registers its own Sound night · Violet & cyan theme with Workbench: 
 - **Ctrl / Cmd-click** toggles selection; **Shift-click** selects a range of sibling tracks.
 - **Click a clip** to select only that layer. **Click empty track space or press Esc** to clear selection. During a drag, Esc cancels the gesture instead.
 - Drag a selected clip to move the set. Tracks stop together at the work boundary and preserve their spacing. **Shift-drag** bypasses snapping.
-- Choose **Notes** or double-click an instrument clip to expand the piano roll; **Collapse all notes** restores the compact view.
+- Choose **Notes** or double-click an instrument clip to open the beat grid. Click a note to audition it, drag it to move, or press Delete to remove it.
 - **Ctrl / Cmd + Z** undoes, **Ctrl / Cmd + Shift + Z** redoes, and **Ctrl / Cmd + S** saves the project.
 
 Resizing clip edges changes both speed and pitch. Beat timing depends on BPM: at 120 BPM, one beat lasts 0.5 seconds. See the [user guide](docs/user-guide.en.md) for detailed workflows and limits.
 
 ## Note editing and export feedback
 
-Instrument properties default to note names, seconds and strength percentages, with exact MIDI, beats and sample mapping under advanced editing. Unsupported pitches are dimmed and block note movement. Strength edits show recording coverage and snap gaps to the nearest supported value with a notice.
+Select a note in the grid to edit its pitch, position, strength and articulation. Notes outside instrument coverage keep their positions and offer an audible correction. Use **Edit instrument** to change mappings.
 
 Export defaults to the work range. Full content and natural tails can be retained separately from appended pure silence. The dialog calculates the output waveform and duration breakdown; trimming does not remove the final padding.
 
@@ -88,7 +88,7 @@ npm run dev
 
 Open the printed URL, normally `http://127.0.0.1:5180/`, or run `start.bat` on Windows. The pinned MomoWorkbench package is included in `vendor/`; sibling repositories are not required.
 
-The editor contains only the framework, sound protocol and project features. The official and supplemental sound libraries are auto-subscribed through self-describing indexes and loaded on demand; audio, manifests, mappings and asset lock files are not copied into this repository.
+The editor starts with an empty sound library. Create sounds offline, import your own files, or subscribe to a catalog in Manage resources. Audio from a subscription loads when you use it.
 
 ```sh
 npm test

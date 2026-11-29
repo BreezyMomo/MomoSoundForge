@@ -34,6 +34,30 @@ function localize(d: InstrumentDefinition, midi: number) {
 
 function clean(d: InstrumentDefinition) { return parseDefinition(structuredClone(d)) as InstrumentDefinition; }
 
+// A pitch-only edit may regroup identical, non-overlapping mappings. Leave authored
+// velocity layers, alternates and pitch-specific tuning to the detailed editor.
+export function sharedInstrumentVoice(d:InstrumentDefinition):SampleRegion|undefined {
+  const ordered=[...d.instrument.regions].sort((a,b)=>a.keyLow-b.keyLow);
+  if (!ordered.length) return;
+  const signature=({id,keyLow,keyHigh,...sound}:SampleRegion)=>JSON.stringify(sound);
+  const first=signature(ordered[0]);
+  if (ordered.some((r,i)=>(i>0&&ordered[i-1].keyHigh>=r.keyLow)||signature(r)!==first)) return;
+  return ordered[0];
+}
+
+export function setPlayableKeys(d:InstrumentDefinition,keys:number[]):InstrumentDefinition {
+  const voice=sharedInstrumentVoice(d), range=instrumentRange(d);
+  if(!voice||!keys.length)throw Error('instrument.invalidRange');
+  const runs:SampleRegion[]=[];
+  for(const midi of [...new Set(keys)].sort((a,b)=>a-b)){
+    if(!Number.isInteger(midi)||midi<range.low||midi>range.high)throw Error('instrument.invalidRange');
+    const last=runs.at(-1);
+    if(last&&last.keyHigh===midi-1)last.keyHigh=midi;
+    else runs.push({...voice,id:d.instrument.regions.find(r=>r.keyLow===midi)?.id??uid(),keyLow:midi,keyHigh:midi});
+  }
+  return clean({...d,instrument:{...d.instrument,regions:runs}});
+}
+
 export function missingVelocities(regions: SampleRegion[], articulation: string) {
   const styled = regions.filter(r => r.articulation === articulation);
   const gaps: { low: number; high: number }[] = [];
@@ -86,7 +110,7 @@ export function addInstrumentVariant(d: InstrumentDefinition, midi: number, sett
 
 export function setNotePlayback(d: InstrumentDefinition, midi: number, settingId: string, playback: 'gate' | 'one-shot') {
   const local = localize(d, midi), index = local.source.findIndex(r => r.id === settingId);
-  if (index < 0 || local.copies[index].synth) throw Error('error.scopeChanged');
+  if (index < 0) throw Error('error.scopeChanged');
   local.copies[index].playback = playback;
   return clean(local.definition);
 }

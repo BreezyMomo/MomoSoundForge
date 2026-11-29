@@ -1,9 +1,15 @@
 import { useTimelineNavigation } from './useTimelineNavigation';
-import { hasTimeTransform } from "./playerPlayback";
+import { inlineGroupPlacement, needsSourceTimeline, type TimeRange } from "./playerPlayback";
 import { patchLayer, type LayerPatch } from "./model";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent,
+  DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger,
+} from "@momo/workbench/react";
 import type { TimelineTools } from "./LayerToolbar";
+import type { TrackTimeline } from "./useTrackViewport";
+import { nearestTrackOnset } from "./trackGridTime";
 import {
   ChevronDown,
   ChevronRight,
@@ -11,7 +17,7 @@ import {
   Square,
   GripVertical,
   Lock,
-  Unlock,
+  Ellipsis,
   Trash2,
 } from "lucide-react";
 import type { PlayerInput, Project, RenderResult } from "./model";
@@ -20,9 +26,6 @@ import { nodeKey, nodeParent, type NodeAddress } from "./nodeTree";
 import { PlayheadTimeline } from "./PlayheadTimeline";
 import { boundedSelection } from "./timeline";
 import { TimelineClip } from "./TimelineClip";
-import { NoteRoll } from "./NoteRoll";
-import { scoreBeatAtTime, scoreTimeAtBeat } from "./noteEditing";
-import type { NoteEvent } from "./instruments";
 import { t } from "./i18n";
 import "./node-tree.css";
 export function TreeTimeline({
@@ -38,7 +41,6 @@ export function TreeTimeline({
   zoom,
   onZoom,
   playing,
-  previewTime,
   onSelect,
   onClearSelection,
   onDeleteSelection,
@@ -46,8 +48,8 @@ export function TreeTimeline({
   onPatch,
   onMove,
   onPreview,
-  onNoteAudition,
   onOpenNotes,
+  expandedTrack, onCollapseNotes, renderNotes,
   onBegin,
   onTiming,
   snap,
@@ -70,7 +72,6 @@ export function TreeTimeline({
   zoom: number;
   onZoom: (value: number) => void;
   playing: string | null;
-  previewTime: number;
   onSelect: (
     address: NodeAddress,
     event?: {
@@ -90,23 +91,37 @@ export function TreeTimeline({
     before?: string,
   ) => void;
   snap: boolean;
-  onTiming: (address: NodeAddress, patch: LayerPatch) => void;
+  onTiming: (address: NodeAddress, patch: LayerPatch, editDuration: number) => void;
   onSeekStart: () => void;
   onSeek: (time: number) => void;
   onSeekEnd: (time: number) => void;
   onPreview: (address: NodeAddress) => void;
-  onNoteAudition: (address: NodeAddress, note: NoteEvent) => void;
-  onOpenNotes: (address: NodeAddress) => void;
+  onOpenNotes: (address: NodeAddress, beat?: number) => void;
+  expandedTrack: string;
+  onCollapseNotes: () => void;
+  renderNotes: (timeline: TrackTimeline) => ReactNode;
   onBegin: () => void;
-  renderAdd: (path: string[]) => ReactNode;
+  renderAdd: (path: string[], groupName: string) => ReactNode;
   onChooseNoteVoice: (address: NodeAddress) => void;
   renderToolbar: (tools: TimelineTools) => ReactNode;
 }) {
   const navigation = useTimelineNavigation(zoom, Math.max(8, Math.ceil(duration / 2)), onZoom);
   const [closed, setClosed] = useState<Set<string>>(new Set());
-  const [openScore, setOpenScore] = useState<string | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
+  const [guideTime, setGuideTime] = useState<number | null>(null);
   const selectedKey = nodeKey(selected);
+  useEffect(() => {
+    if (!expandedTrack) return;
+    const frame = requestAnimationFrame(() => {
+      const viewport = navigation.viewport.current;
+      const row = treeRef.current?.querySelector<HTMLElement>(".tree-note-editor")?.closest<HTMLElement>(".layer-row");
+      if (!row || !viewport) return;
+      const left = viewport.scrollLeft;
+      row.scrollIntoView({block:"start",inline:"nearest"});
+      viewport.scrollLeft = left;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [expandedTrack,navigation.viewport]);
   useEffect(() => {
     setClosed(previous => {
       const next = new Set(previous);
@@ -142,6 +157,8 @@ export function TreeTimeline({
     address: NodeAddress;
     offset: number;
     parent: Project;
+    placement?: PlayerInput;
+    audible?: TimeRange;
   }[] = [];
   const groups: {
     path: string[];
@@ -153,30 +170,32 @@ export function TreeTimeline({
     offset = 0,
     shown = true,
     prefix = "",
+    audible?: TimeRange,
   ) => {
+    const draftInputs = draft && JSON.stringify(path) === JSON.stringify(draft.path) ? draft.inputs : undefined;
     for (const layer of p.inputs) {
       const address = { path, id: layer.id },
         key = nodeKey(address);
-      if (shown) rows.push({ layer, address, offset, parent: p });
+      const placement = draftInputs?.find(input => input.id === layer.id);
+      if (shown) rows.push({ layer, address, offset, parent: p, placement, audible });
       if (layer.player.mix) {
         groups.push({
           path: [...path, layer.id],
           name: `${prefix}${layer.name}`,
         });
+        const child = inlineGroupPlacement(placement ?? layer, offset, audible);
         collect(
           layer.player.mix,
           [...path, layer.id],
-          offset + layer.start,
-          shown && !closed.has(key) && !hasTimeTransform(layer),
+          child.offset,
+          shown && !closed.has(key) && !needsSourceTimeline(layer),
           `${prefix}${layer.name} / `,
+          child.audible,
         );
       }
     }
   };
   collect(nodeParent(root, viewPath), viewPath);
-  const previewRow = rows.find(
-    ({ address }) => playing === `node-${nodeKey(address)}`,
-  );
   const selectionAt = (path: string[]) =>
     JSON.stringify(path) === JSON.stringify(selected.path);
   return (
@@ -196,7 +215,7 @@ export function TreeTimeline({
           !reorder.active &&
           ids.length &&
           !(event.target as HTMLElement).closest(
-            'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="dialog"], .note-roll',
+            'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="dialog"], [role="menu"], .track-quick-actions, .note-roll, .tree-note-editor, .tree-note-toggle',
           )
         ) {
           event.preventDefault();
@@ -209,7 +228,7 @@ export function TreeTimeline({
           !event.defaultPrevented &&
           !reorder.active &&
           !(event.target as HTMLElement).closest(
-            'input, textarea, select, [role="combobox"], [role="dialog"], .tree-note-editor',
+            'input, textarea, select, [role="combobox"], [role="dialog"], [role="menu"], .tree-note-editor',
           )
         ) {
           event.preventDefault();
@@ -234,8 +253,6 @@ export function TreeTimeline({
         handMode: navigation.hand,
         onHandMode: navigation.setHand,
         onZoomView: navigation.zoomAt,
-        canCollapseNotes: openScore !== null,
-        onCollapseNotes: () => setOpenScore(null),
       })}
       <div className={`timeline-scroll timeline-navigation ${navigation.hand ? "is-hand-mode" : ""} ${navigation.panning ? "is-panning" : ""}`} ref={navigation.viewport} tabIndex={0} role="region" aria-label={t("timeline.navigation")} {...navigation.events}>
         <div
@@ -256,7 +273,6 @@ export function TreeTimeline({
               onSeek={onSeek}
               onSeekEnd={onSeekEnd}
             />
-            <span />
           </div>
           {!viewPath.length && !!root.videoReference?.markers.length && (
             <div className="tree-row">
@@ -279,55 +295,36 @@ export function TreeTimeline({
                     </button>
                   ))}
               </div>
-              <span />
             </div>
           )}
-          {rows.map(({ layer, address, offset, parent }) => {
+          {rows.map(({ layer, address, offset, parent, placement, audible }) => {
             const key = nodeKey(address),
               group = layer.player.type === "composition";
             const chosen = selectionAt(address.path) && ids.includes(layer.id);
+            const movingIds = chosen ? ids : [layer.id];
             const tail = result?.tails?.[key] ?? 0;
-            const previewPath = previewRow && [
-              ...previewRow.address.path,
-              previewRow.address.id,
-            ];
-            const inPreview =
-              previewRow &&
-              (nodeKey(previewRow.address) === key ||
-                previewPath!.every((id, index) => address.path[index] === id));
-            const scoreTime = inPreview
-              ? previewTime + previewRow.offset + previewRow.layer.start
-              : cue;
-            const timeAtBeat = (beat: number) =>
-              Math.max(
-                0,
-                Math.min(duration, scoreTimeAtBeat(layer, beat, offset)),
-              );
-            const changeNote = (note: NoteEvent) =>
-              onPatch(address, {
-                player: {
-                  score: {
-                    ...layer.player.score!,
-                    notes: layer.player.score!.notes.map((n) =>
-                      n.id === note.id ? note : n,
-                    ),
-                  },
-                },
-              });
+            const editDuration = Math.max(parent.duration, duration - offset);
+            const percent = (time: number) => Math.max(0, Math.min(100, time / duration * 100)) + "%";
             return (
               <div
                 key={key}
                 className={`layer-row tree-row ${chosen ? "selected" : ""} ${layer.muted ? "muted" : ""} ${reorder.hover?.key === key ? `node-drop-${reorder.hover.mode}` : ""} ${reorder.active?.keys.includes(key) ? "node-dragging" : ""}`}
                 data-node-address={key}
                 data-node-group={group ? "true" : "false"}
+                data-group-window={audible ? true : undefined}
+                aria-description={audible ? t("player.groupWindow") : undefined}
+                style={audible ? {
+                  "--group-window-start": percent(audible.start),
+                  "--group-window-end": percent(audible.end),
+                } as CSSProperties : undefined}
                 role="treeitem"
                 aria-level={address.path.length - viewPath.length + 1}
                 aria-selected={chosen}
-                aria-expanded={group ? !closed.has(key) && !hasTimeTransform(layer) : undefined}
+                aria-expanded={group ? !closed.has(key) && !needsSourceTimeline(layer) : undefined}
               >
                 <div className="tree-frozen-identity">
                 <div
-                  className={`tree-identity ${group ? "tree-group-identity" : ""}`}
+                  className="tree-identity"
                   style={{
                     paddingLeft: Math.min(60, (address.path.length - viewPath.length) * 14),
                   }}
@@ -374,13 +371,13 @@ export function TreeTimeline({
                   >
                     <GripVertical size={14} />
                   </button>
-                  {group ? (
+                  {group && (
                     <button
                       className="icon-button"
-                      disabled={hasTimeTransform(layer)}
-                      title={hasTimeTransform(layer) ? t("player.editGroup") : undefined}
+                      disabled={needsSourceTimeline(layer)}
+                      title={needsSourceTimeline(layer) ? t("player.editGroup") : undefined}
                       aria-label={t(
-                        closed.has(key) || hasTimeTransform(layer) ? "tree.expand" : "tree.collapse",
+                        closed.has(key) || needsSourceTimeline(layer) ? "tree.expand" : "tree.collapse",
                         layer.name,
                       )}
                       onClick={() =>
@@ -391,14 +388,12 @@ export function TreeTimeline({
                         })
                       }
                     >
-                      {closed.has(key) || hasTimeTransform(layer) ? (
+                      {closed.has(key) || needsSourceTimeline(layer) ? (
                         <ChevronRight size={13} />
                       ) : (
                         <ChevronDown size={13} />
                       )}
                     </button>
-                  ) : (
-                    <span className="tree-spacer" />
                   )}
                   <button
                     className="tree-node-name"
@@ -420,26 +415,23 @@ export function TreeTimeline({
                       )}
                     </small>
                   </button>
-                  {group && <span className="tree-group-add">{renderAdd([...address.path, layer.id])}</span>}
+                  {layer.locked && (
+                    <span className="track-lock-indicator" role="img" aria-label={t("editor.locked")} title={t("editor.locked")}>
+                      <Lock size={12} aria-hidden="true" />
+                    </span>
+                  )}
                   {layer.player.type === "instrument" && (
                     <button
                       className="tree-note-toggle"
-                      aria-label={t("roll.toggle", layer.name)}
-                      aria-expanded={openScore === key}
-                      onClick={() => {
-                        onSelect(address);
-                        setOpenScore(openScore === key ? null : key);
-                      }}
+                      aria-expanded={key === expandedTrack}
+                      aria-label={t(key === expandedTrack ? "grid.collapseTrack" : "grid.openTrack", layer.name)}
+                      onClick={() => key === expandedTrack ? onCollapseNotes() : onOpenNotes(address)}
                     >
-                      {openScore === key ? (
-                        <ChevronDown size={12} />
-                      ) : (
-                        <ChevronRight size={12} />
-                      )}
                       {t("roll.notes")}
                     </button>
                   )}
                 </div>
+                <div className="track-quick-actions">
                 <button
                   className="icon-button"
                   aria-label={t("tree.preview", layer.name)}
@@ -452,10 +444,39 @@ export function TreeTimeline({
                     <Play size={13} />
                   )}
                 </button>
+                <button type="button" className={layer.muted ? "toggle on" : "toggle"}
+                  aria-pressed={layer.muted} aria-label={`${t("editor.muted")} ${layer.name}`}
+                  onClick={() => onPatch(address, { muted: !layer.muted })}>
+                  {t("editor.muted")}
+                </button>
+                <button type="button" className={layer.solo ? "toggle on" : "toggle"}
+                  aria-pressed={layer.solo} aria-label={`${t("editor.solo")} ${layer.name}`}
+                  onClick={() => onPatch(address, { solo: !layer.solo })}>
+                  {t("editor.solo")}
+                </button>
+                {group && renderAdd([...address.path, layer.id], layer.name)}
+                <DropdownMenu>
+                  <DropdownMenuTrigger className="icon-button" aria-label={t("tree.moreActions", layer.name)}
+                    title={t("tree.moreActions", layer.name)}>
+                    <Ellipsis size={15} aria-hidden="true" />
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="start">
+                    <DropdownMenuCheckboxItem checked={layer.locked} onCheckedChange={locked => onPatch(address, { locked })}>
+                      {t("editor.lock")}
+                    </DropdownMenuCheckboxItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" title={t("tree.deleteNodeHelp")}
+                      aria-label={t("tree.deleteNode", layer.name)} onClick={() => onDeleteNode(address)}>
+                      <Trash2 size={14} /> {t("action.delete")}
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+                </div>
                 </div>
                 {layer.player.type === "instrument" && !layer.player.score?.instruments.length ? <button className="empty-note-voice" onClick={() => onChooseNoteVoice(address)}>{t("add.chooseVoice")}</button> : <TimelineClip
                   layer={layer}
                   offset={offset}
+                  editDuration={editDuration}
                   projectDuration={duration}
                   position={cue}
                   data={result?.processedLayers?.[key] ?? result?.inputs[key]}
@@ -466,24 +487,12 @@ export function TreeTimeline({
                   onSelect={(event) => onSelect(address, event)}
                   onClearSelection={onClearSelection}
                   onBegin={onBegin}
-                  onNoteChange={changeNote}
-                  onNoteAudition={(note) => onNoteAudition(address, note)}
-                  onExpandNotes={() => {
-                    onSelect(address);
-                    setOpenScore(key);
-                  }}
+                  onOpenNotes={layer.player.score ? beat => onOpenNotes(address, beat) : undefined}
                   disabledParameters={(parent.controls ?? []).flatMap((c) =>
                     c.mappings
                       .filter((m) => m.layerId === layer.id)
                       .map((m) => m.parameter),
                   )}
-                  constrain={(next) => ({
-                    ...next,
-                    start: Math.max(
-                      offset,
-                      Math.min(duration - next.duration, next.start),
-                    ),
-                  })}
                   snapTargets={
                     snap
                       ? [
@@ -492,32 +501,16 @@ export function TreeTimeline({
                           ...(!viewPath.length ? root.videoReference?.markers.map((m) => m.time) ?? [] :
                             []),
                           ...rows
-                            .filter(
-                              (r) =>
-                                !selectionAt(r.address.path) ||
-                                !ids.includes(r.layer.id),
-                            )
-                            .flatMap((r) => [
-                              r.offset + r.layer.start,
-                              r.offset + r.layer.start + r.layer.duration,
-                            ]),
+                            .filter(r => {
+                              const branchId = r.address.path[address.path.length] ?? r.layer.id;
+                              return !address.path.every((part, i) => r.address.path[i] === part) || !movingIds.includes(branchId);
+                            })
+                            .flatMap((r) => [r.offset + r.layer.start, r.offset + r.layer.start + r.layer.duration]
+                              .filter(edge => !r.audible || (edge >= r.audible.start && edge <= r.audible.end))),
                         ]
                       : []
                   }
-                  displayLayer={
-                    draft &&
-                    JSON.stringify(draft.path) === JSON.stringify(address.path)
-                      ? {
-                          ...(draft.inputs.find((l) => l.id === layer.id) ??
-                            layer),
-                          start:
-                            (
-                              draft.inputs.find((l) => l.id === layer.id) ??
-                              layer
-                            ).start + offset,
-                        }
-                      : undefined
-                  }
+                  displayLayer={placement && { ...placement, start: placement.start + offset }}
                   onPreview={(next) =>
                     setDraft(
                       next
@@ -525,10 +518,10 @@ export function TreeTimeline({
                             path: address.path,
                             inputs: boundedSelection(
                               parent.inputs,
-                              chosen ? ids : [layer.id],
+                              movingIds,
                               layer,
                               { ...next, start: next.start - offset },
-                              Math.max(parent.duration, duration - offset),
+                              editDuration,
                             ),
                           }
                         : null,
@@ -541,72 +534,32 @@ export function TreeTimeline({
                       ...(next.start === undefined
                         ? {}
                         : { start: next.start - offset }),
-                    });
+                    }, editDuration);
                   }}
                 />}
-                <div className="layer-controls">
-                  <button
-                    className={layer.muted ? "toggle on" : "toggle"}
-                    aria-pressed={layer.muted}
-                    aria-label={`${t("editor.muted")} ${layer.name}`}
-                    onClick={() => onPatch(address, { muted: !layer.muted })}
-                  >
-                    M
-                  </button>
-                  <button
-                    className={layer.solo ? "toggle on" : "toggle"}
-                    aria-pressed={layer.solo}
-                    aria-label={`${t("editor.solo")} ${layer.name}`}
-                    onClick={() => onPatch(address, { solo: !layer.solo })}
-                  >
-                    S
-                  </button>
-                  <button
-                    className={layer.locked ? "toggle on" : "toggle"}
-                    aria-pressed={layer.locked}
-                    aria-label={`${t("editor.lock")} ${layer.name}`}
-                    onClick={() => onPatch(address, { locked: !layer.locked })}
-                  >
-                    {layer.locked ? <Lock size={12} /> : <Unlock size={12} />}
-                  </button>
-                  <button
-                    className="icon-button layer-delete"
-                    aria-label={t("tree.deleteNode", layer.name)}
-                    title={t("tree.deleteNodeHelp")}
-                    onClick={() => onDeleteNode(address)}
-                  >
-                    <Trash2 size={13} />
-                  </button>
-                </div>
-                {layer.player.type === "instrument" &&
-                  layer.player.score &&
-                  openScore === key && (
-                    <div className="tree-note-editor">
-                      <NoteRoll
-                        layer={layer}
-                        onChange={changeNote}
-                        onSelect={() => onSelect(address)}
-                        playheadBeat={scoreBeatAtTime(layer, scoreTime, offset)}
-                        playheadVisible={
-                          (!playing || playing === "main" || !!inPreview) &&
-                          scoreTime >= offset + layer.start &&
-                          scoreTime <= offset + layer.start + layer.duration
-                        }
-                        followPlayhead={playing === "main" || !!inPreview}
-                        seekReady={ready}
-                        onSeekStart={onSeekStart}
-                        onSeekBeat={(beat) => onSeek(timeAtBeat(beat))}
-                        onSeekEnd={(beat) => onSeekEnd(timeAtBeat(beat))}
-                        onBegin={onBegin}
-                        onAudition={(note) => onNoteAudition(address, note)}
-                        onExpand={() => onOpenNotes(address)}
-                      />
-                    </div>
-                  )}
+                {key === expandedTrack && layer.player.score && renderNotes({
+                  viewport:navigation.viewport, offset, duration, cue, onGuide:setGuideTime,
+                  zoomForNotes: secondsPerBeat => {
+                    const viewport = navigation.viewport.current;
+                    const ruler = viewport?.querySelector<HTMLElement>(".layer-time-ruler");
+                    if (zoom !== 1 || !viewport || !ruler || !ruler.clientWidth) return false;
+                    // At overview scale short notes can be only a few pixels wide. Keep every track on the same scale.
+                    const desiredWidth = duration / secondsPerBeat * 40;
+                    if (desiredWidth <= ruler.clientWidth) return false;
+                    const factor = 1 + (desiredWidth - ruler.clientWidth) / viewport.clientWidth;
+                    onZoom(Math.min(factor, Math.max(8, Math.ceil(duration / 2))));
+                    return true;
+                  },
+                  snapOnset:(time,tolerance)=>snap ? nearestTrackOnset(rows.filter(r=>r.layer!==layer),time,tolerance,duration) : undefined,
+                  placement,
+                })}
               </div>
             );
           })}
           {!rows.length && <p className="empty-state">{t("editor.empty")}</p>}
+          {expandedTrack && guideTime !== null && <div className="tree-row note-guide-row" aria-hidden="true">
+            <div className="note-guide-lane"><i style={{left:guideTime/duration*100+"%"}} /></div>
+          </div>}
         </div>
       </div>
     </div>

@@ -25,8 +25,10 @@
  .resource-manager>.resource-browser { padding:0 8px 0 0; }
  .resource-browser-top { display:flex;gap:8px;align-items:center;margin-bottom:10px; }
  .resource-browser-top>.resource-field { flex:1; }
- .resource-filters { display:flex;gap:6px;flex-wrap:wrap; }
- .resource-filters select { flex:1;min-width:100px; }
+ .resource-filters { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,105px),1fr));gap:6px;align-items:start; }
+ .resource-filters select { min-width:0;width:100%; }
+ .resource-method summary { min-height:32px;line-height:30px;cursor:pointer; }
+ .resource-method select { margin-top:3px; }
  .resource-quick-filters { margin:10px 0; }
  .resource-management { border-block:1px solid var(--ui-line);padding:10px 0;margin-bottom:12px; }
  .resource-management summary,.resource-card summary { cursor:pointer; }

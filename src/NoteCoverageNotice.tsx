@@ -37,11 +37,12 @@ export function coverageLabel(
 export function NoteCoverageNotice({
   instrument,
   note,
-  onApply,
+  onApply, onAudition,
 }: {
   instrument: Instrument | undefined;
   note: NoteEvent;
   onApply: (note: NoteEvent) => void;
+  onAudition?: (note: NoteEvent) => void;
 }) {
   const [selected, setSelected] = useState("0");
   const issue = noteCoverageIssue(instrument, note);
@@ -73,6 +74,7 @@ export function NoteCoverageNotice({
               onValueChange={setSelected}
             />
           )}
+          {onAudition && <Button variant="outline" onClick={()=>onAudition(choice)}>{t("grid.previewCorrection")}</Button>}
           <Button variant="outline" onClick={() => onApply(choice)}>
             {t("note.coverage.apply")}
           </Button>

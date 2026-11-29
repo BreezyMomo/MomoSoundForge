@@ -26,7 +26,8 @@
     "jszip": "^3.10.1",
     "lucide-react": "^0.468.0",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "supersonic-scsynth-core": "0.99.0"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

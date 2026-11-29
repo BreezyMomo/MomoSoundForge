@@ -973,12 +973,20 @@ span {
   flex-direction: column;
   align-items: stretch;
   text-align: left;
-  border: 1px solid var(--ui-line-strong);
   border-radius: 3px;
-  min-width: 28px;
   overflow: hidden;
   background: var(--ui-surface);
   min-width: 0;
+}
+/* Paint borders over the media so a trimmed edge doesn't shift note or waveform coordinates. */
+.layer-clip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 1px solid var(--ui-line-strong);
+  border-radius: inherit;
+  z-index: 4;
+  pointer-events: none;
 }
 .clip-label {
   font-size: 11px;
@@ -1050,12 +1058,6 @@ span {
   height: 25px;
   flex: 1;
   opacity: 0.85;
-}
-.layer-controls {
-  display: flex;
-  align-items: center;
-  gap: 1px;
-  justify-content: flex-end;
 }
 .toggle {
   font-size: 11px;
@@ -1641,9 +1643,6 @@ span {
   .layer-clip > span {
     font-size: 11px;
   }
-  .layer-controls {
-    gap: 0;
-  }
   .toggle {
     min-width: 24px;
   }
@@ -1858,7 +1857,7 @@ span {
 .library-view-grid .saved-sound-actions .text-button svg { display: none; }
 .timeline-ruler-row { min-height: 34px; }
 .timeline-ruler-row:hover { border-color: transparent; }
-.layer-time-ruler { grid-column: 3; min-width: 0; margin: 0; padding-top: 14px; }
+.layer-time-ruler { grid-column: 2; min-width: 0; margin: 0; padding-top: 14px; }
 .layer-time-ruler .playhead { bottom: 0; }
 .layer-playhead { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--ui-text); pointer-events: none; z-index: 2; }
 .layer-time-ruler { container-type: inline-size; }
@@ -1953,5 +1952,5 @@ span {
 .time-ruler.adaptive { position:relative; height:16px; display:block; } .time-ruler.adaptive span { position:absolute; top:0; white-space:nowrap; }
 
 .clip-crop-reference { position:absolute; top:4px; bottom:4px; background:repeating-linear-gradient(135deg, #8882 0 5px, #8883 5px 10px); border:1px dashed var(--ui-muted); color:var(--ui-muted); pointer-events:none; overflow:hidden; font-size:10px; padding:4px; box-sizing:border-box; }
-.layer-clip.is-cropped-before { border-left:2px dashed var(--ui-accent); }
-.layer-clip.is-cropped-after { border-right:2px dashed var(--ui-accent); }
+.layer-clip.is-cropped-before::after { border-left:2px dashed var(--ui-accent); }
+.layer-clip.is-cropped-after::after { border-right:2px dashed var(--ui-accent); }

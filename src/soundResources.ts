@@ -13,6 +13,27 @@ export type SoundResource = {
   kind: ResourceKind; category: string; description: string;
   payload: unknown; preview: number[];
 };
+export type GenerationMethod = 'recording' | 'synth' | 'mixed';
+export const validMethod = (v:unknown):v is GenerationMethod => v==='recording'||v==='synth'||v==='mixed';
+
+export function generationMethod(resource:SoundResource):GenerationMethod|undefined {
+  const methods=new Set<GenerationMethod>();
+  function inspectInstrument(instrument:import('./instruments').Instrument) {
+    for(const region of instrument.regions) methods.add(region.synth?'synth':'recording');
+  }
+  function inspectProject(project:Project) {
+    for(const {player} of project.inputs) {
+      if(player.type==='synth')methods.add('synth');
+      if(player.type==='sample')methods.add('recording');
+      player.score?.instruments.forEach(inspectInstrument);
+      if(player.mix)inspectProject(player.mix);
+    }
+  }
+  if(resource.kind==='synth'||resource.kind==='recording')return resource.kind;
+  if(resource.kind==='instrument')inspectInstrument((resource.payload as import('./soundDefinitions').InstrumentDefinition).instrument);
+  else inspectProject(parseProject(resource.payload));
+  return methods.size>1?'mixed':methods.values().next().value;
+}
 export const RESOURCE_BYTES = 40 * 1024 * 1024;
 export function parseResource(raw: unknown): SoundResource {
   const r = raw as SoundResource;

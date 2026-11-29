@@ -31,7 +31,7 @@ export function parseDefinition(raw: unknown): SoundDefinition {
 }
 export function definitionProject(raw: SoundDefinition, preview = false): Project {
   const d = parseDefinition(raw), p = makeProject(definitionName(d));
-  p.master = 1; p.duration = d.schema === "momo.synth/v1" ? 0.5 : 2;
+  p.master = 1; p.duration = d.schema === "momo.synth/v1" ? 0.5 : preview ? 2 : 4;
   if (d.schema === "momo.synth/v1") {
     p.inputs = [makeLayer({ name: d.name, synth: d, ...d.defaults, duration: p.duration })];
   } else {
@@ -49,7 +49,7 @@ export function definitionProject(raw: SoundDefinition, preview = false): Projec
   return p;
 }
 /** Definitions are immutable snapshots in players; replacing one never edits library records. */
-export function bindDefinition(project: Project, id: string, raw: SoundDefinition): Project {
+export function bindDefinition(project: Project, id: string, raw: SoundDefinition, voiceId?:string): Project {
   const d = parseDefinition(raw), target = project.inputs.find(l => l.id === id);
   if (!target || target.player.type !== (d.schema === "momo.synth/v1" ? "synth" : "instrument")) throw Error("definition.typeMismatch");
   let assets = project.assets;
@@ -69,10 +69,13 @@ export function bindDefinition(project: Project, id: string, raw: SoundDefinitio
     const instrument = structuredClone(d.instrument);
     instrument.regions = instrument.regions.map(r => ({ ...r, assetId: r.synth ? '' : mapping.get(r.assetId)!,
       ...(r.releaseAssetId ? { releaseAssetId: mapping.get(r.releaseAssetId)! } : {}) }));
-    input.player.score = { ...(input.player.score ?? emptyScore()), instruments: [instrument],
-      // Keep the note values intact. The editor exposes mapping choices for
-      // uncovered notes instead of silently changing the user's composition.
-      notes: (input.player.score?.notes ?? []).map(n => ({ ...n, instrumentId: instrument.id })) };
+    const score=input.player.score??emptyScore();
+    if(voiceId&&!score.instruments.some(i=>i.id===voiceId))throw Error('error.scopeChanged');
+    if(voiceId&&score.instruments.some(i=>i.id!==voiceId&&i.id===instrument.id))instrument.id=uid();
+    input.player.score = {...score,
+      instruments:voiceId?score.instruments.map(i=>i.id===voiceId?instrument:i):[instrument],
+      notes:score.notes.map(n=>(!voiceId||n.instrumentId===voiceId)?{...n,instrumentId:instrument.id}:n)};
+
   }
   // All parent read settings, notes, own effects and the player body duration survive selection.
   return parseProject(projectForSave({ ...project, assets, inputs: project.inputs.map(l => l.id === id ? input : l) }));

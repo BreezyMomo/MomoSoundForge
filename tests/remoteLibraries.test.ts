@@ -6,7 +6,7 @@ import { resourceFromDefinition, resourceFromProject, resourceProject } from '..
 import { BASIC_SYNTH } from '../src/synthesizers';
 import { digest, readAudio, registerAudioProvider } from '../src/sharedAudio';
 import { createRemoteLoader, fetchRemoteIndex, parseRemoteIndex, REMOTE_SCHEMA, remoteIndexUrl, type RemoteIndex } from '../src/remoteLibrary';
-import { parseRemoteLibraryUrls, RemoteLibraries } from '../src/remoteSubscriptions';
+import { remoteLibraries, RemoteLibraries } from '../src/remoteSubscriptions';
 import { makeProject, makeLayer, encodeSamples } from '../src/model';
 import { packResource, unpackResource } from '../src/resourcePackage';
 import { createSamplePreparer } from '../src/prepareSamples';
@@ -30,19 +30,13 @@ it('loads a generic library from any HTTPS origin and checks immutable graph ide
   const bad=structuredClone(index.entries[0]);bad.contentId='node-'+'a'.repeat(64);
   await expect(createRemoteLoader(index,url,f.fetcher)(bad)).rejects.toThrow('remote.verify');
 });
-it('normalizes deployment library URLs without storing package metadata in the app',()=>{
-  expect(parseRemoteLibraryUrls(' https://one.example/library/\nhttps://two.example/library/index.json,https://one.example/library/','https://official.example/index.json')).toEqual([
-    'https://one.example/library/index.json','https://two.example/library/index.json',
-  ]);
-  expect(parseRemoteLibraryUrls('https://official.example/','https://official.example/index.json')).toEqual([]);
+it('starts with an empty library and makes no catalog request',()=>{
+  expect(remoteLibraries.snapshot()).toEqual([]);
+  const fetcher=vi.fn();
+  new RemoteLibraries([],undefined,fetcher).start();
+  expect(fetcher).not.toHaveBeenCalled();
 });
-it('normalizes old deployment URLs to the published mirrors and deduplicates them',()=>{
-  const oldRoot='https://breezymomo.github.io/MomoSoundForge-assets';
-  const mirror='https://audio.breezymomo.com/';
-  const winds=mirror+'MomoSoundForge-assets-vcsl-winds/index.json';
-  expect(parseRemoteLibraryUrls([oldRoot+'/',oldRoot+'-vcsl-winds/',winds].join(','),mirror)).toEqual([winds]);
-});
-it('migrates saved official subscriptions once while preserving settings and other sources',()=>{
+it('retires factory subscriptions before fetching and preserves manually added libraries on reopen',()=>{
   const oldRoot='https://breezymomo.github.io/MomoSoundForge-assets';
   const saved=[
     {id:'official',name:'Momo SoundForge',url:oldRoot+'/index.json',enabled:true,libraryId:'momo-official-sounds'},
@@ -50,21 +44,25 @@ it('migrates saved official subscriptions once while preserving settings and oth
     {id:'external-2',name:'Winds',url:oldRoot+'-vcsl-winds/index.json',enabled:true,libraryId:'vcsl-winds',autoName:true},
     {id:'external-3',name:'Different identity',url:oldRoot+'-vcsl-plucked/index.json',enabled:false,libraryId:'custom-library'},
     {id:'custom',name:'Custom',url:'https://other.example/index.json',enabled:true,libraryId:'custom-library'},
+    {id:'manual',name:'Manually subscribed',url:oldRoot+'-vcsl-winds/',enabled:false},
+    {id:'external-6',name:'Mirror',url:'https://audio.breezymomo.com/MomoSoundForge-assets-vcsl-piano-knight/index.json',enabled:true},
   ];
   let raw=JSON.stringify(saved);
   const storage={getItem:()=>raw,setItem:vi.fn((_key:string,value:string)=>{raw=value;})};
   const mirror='https://audio.breezymomo.com/';
   const expected=[
-    {...saved[0],url:mirror+'index.json'},
-    {...saved[1],url:mirror+'MomoSoundForge-assets-vcsl-harp-sax/index.json',libraryId:'momo-vcsl-harp-sax'},
-    {...saved[2],url:mirror+'MomoSoundForge-assets-vcsl-winds/index.json'},
     saved[3],saved[4],
+    {...saved[5],url:mirror+'MomoSoundForge-assets-vcsl-winds/index.json',libraryId:'vcsl-winds'},
   ];
-  const migrated=new RemoteLibraries([],storage).snapshot();
+  const fetcher=vi.fn(async(_input:RequestInfo|URL)=>new Response('',{status:503}));
+  const registry=new RemoteLibraries([],storage,fetcher);
+  const migrated=registry.snapshot();
   expect(migrated).toMatchObject(expected);
   expect(JSON.parse(raw)).toMatchObject(expected);
   expect(new RemoteLibraries([],storage).snapshot()).toEqual(migrated);
   expect(storage.setItem).toHaveBeenCalledTimes(1);
+  registry.start();
+  expect(fetcher.mock.calls.map(call=>call[0])).toEqual(['https://other.example/index.json']);
 });
 it('collects a complete resource for offline rendering and portable sharing',async()=>{
   const f=await fixture(true),index=parseRemoteIndex(f.index,'https://audio.example/index.json');

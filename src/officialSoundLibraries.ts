@@ -1,8 +1,6 @@
 const mirror = 'https://audio.breezymomo.com/';
 const legacy = 'https://breezymomo.github.io/';
 
-export const PRIMARY_SOUND_LIBRARY_URL = mirror;
-
 const supplemental = [
   ['vcsl-harp-sax', 'momo-vcsl-harp-sax'],
   ['vcsl-winds', 'vcsl-winds'],
@@ -18,8 +16,6 @@ const supplemental = [
   ['vcsl-timpani', 'vcsl-timpani'],
 ].map(([slug, libraryId]) => ({ path: `MomoSoundForge-assets-${slug}/`, libraryId }));
 
-export const SUPPLEMENTAL_SOUND_LIBRARY_URLS = supplemental.map(({ path }) => mirror + path);
-
 const moves = new Map<string, { url: string; libraryId: string }>([
   [legacy + 'MomoSoundForge-assets/index.json', { url: mirror + 'index.json', libraryId: 'momo-official-sounds' }],
   ...supplemental.map(({ path, libraryId }): [string, { url: string; libraryId: string }] => [
@@ -30,4 +26,15 @@ const moves = new Map<string, { url: string; libraryId: string }>([
 export function relocatedSoundLibrary(url: string, libraryId?: string) {
   const moved = moves.get(url);
   if (moved && (libraryId === undefined || libraryId === moved.libraryId)) return moved;
+}
+
+/** Only retire entries created by the former installer. User-added entries have UUIDs. */
+export function isFormerDefault(id: string, url: string, libraryId?: string) {
+  const primary = id === 'official';
+  if (!primary && !/^external-\d+$/.test(id)) return false;
+  for (const entry of moves.values()) {
+    if (primary !== (entry.libraryId === 'momo-official-sounds')) continue;
+    if (entry.url === url && (!libraryId || entry.libraryId === libraryId)) return true;
+  }
+  return false;
 }

@@ -28,7 +28,7 @@ export const AI_MESSAGES: Record<string, [string, string]> = {
   'ai.try': ['连接后可以这样说', 'After connecting, try'],
   'ai.example': ['“保留当前声音，增加一层轻巧的拾取旋律，做完让我试听。”', '“Keep this sound and add a light pickup melody, then render a preview.”'],
   'ai.catalog': ['导出声音目录', 'Export sound catalog'],
-  'ai.catalogHelp': ['尚未连接也能把内置声音目录交给 AI，配合 Skill 生成工程。', 'Without a connection, give the factory catalog to your AI and use the skill to create a project.'],
+  'ai.catalogHelp': ['导出已订阅音库的目录，供 AI 查找可用声音。', 'Export the catalog of your subscribed libraries so your AI can find available sounds.'],
   'ai.credits': ['导出作品素材来源', 'Export sample credits'],
   'ai.lastAction': ['最近操作：{0}', 'Last operation: {0}'],
   'ai.operation.capture': ['读取作品', 'Read work'],

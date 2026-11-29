@@ -1,3 +1,4 @@
+import { mixScNotes, type ScNote } from "./supercollider/performance";
 import type { SampleAsset } from "./model";
 import { decodeSamples, stableHash, rng } from "./model";
 import { parseSynth, synthValues, expressionVoice, synthSample, type SynthDefinition } from './synthesizers';
@@ -141,7 +142,7 @@ export function validateScore(
       if (inst.keyRange && (r.keyLow < inst.keyRange.low || r.keyHigh > inst.keyRange.high)) fail();
       if (r.synth) {
         r.synth = parseSynth(r.synth); r.synthValues = synthValues(r.synth,r.synthValues);
-        if (r.assetId !== '' || r.loop || r.releaseAssetId || r.playback === 'one-shot') fail();
+        if (r.assetId !== '' || r.loop || r.releaseAssetId) fail();
       }
       if (
         r.releaseAssetId !== undefined &&
@@ -192,6 +193,17 @@ export function orderedNotes(score: Score) {
     (a, b) => a.start - b.start || a.id.localeCompare(b.id, "en"),
   );
 }
+/** Use the same ordering and round robin choices as playback when displaying a score. */
+export function scoreRegions(score: Score, seed: number) {
+  const counters = new Map<string, number>();
+  const choices = new Map<string, SampleRegion | undefined>();
+  for (const note of orderedNotes(score)) {
+    const instrument = score.instruments.find(i => i.id === note.instrumentId);
+    choices.set(note.id, selectRegion(instrument, note, seed, counters));
+  }
+  return choices;
+}
+
 /** Source prefixes needed by this exact deterministic performance, not the entire keyboard. */
 export function requiredScoreAssets(score: Score, assets: Record<string, SampleAsset>, seed: number) {
   const required = new Map<string, number>(), counters = new Map<string, number>();
@@ -261,6 +273,9 @@ export function selectRegion(
   ];
 }
 export type ScoreIssue = { noteId: string; key: string };
+function synthVoiceSeconds(region: SampleRegion, heldSeconds: number) {
+  return region.playback === 'one-shot' ? region.releaseSeconds : heldSeconds + region.releaseSeconds;
+}
 export function noteEndSeconds(
   note: NoteEvent,
   region: SampleRegion | undefined,
@@ -269,7 +284,7 @@ export function noteEndSeconds(
 ) {
   const start = beatsToSeconds(note.start, bpm),
     held = beatsToSeconds(note.duration, bpm);
-  if (region?.synth) return start + held + region.releaseSeconds;
+  if (region?.synth) return start + synthVoiceSeconds(region, held);
   if (!region || !assets[region.assetId]) return start + held;
   const a = assets[region.assetId],
     rate = 2 ** (((region.fixedPitch ? 0 : note.midi - region.rootMidi) + region.tuneCents / 100) / 12);
@@ -354,6 +369,7 @@ export function renderScore(
   const left = new Float32Array(Math.round(seconds * sampleRate)),
     right = new Float32Array(left.length),
     counters = new Map<string, number>();
+  const scNotes: ScNote[] = [];
   for (const note of orderedNotes(score)) {
     const region = selectRegion(
       score.instruments.find((i) => i.id === note.instrumentId),
@@ -363,8 +379,19 @@ export function renderScore(
     );
     if (region?.synth) {
       const s = region.synth, defaults = s.defaults;
-      const held = beatsToSeconds(note.duration,score.bpm), duration = held + region.releaseSeconds;
+      const held = beatsToSeconds(note.duration,score.bpm), duration = synthVoiceSeconds(region, held);
       const frames = Math.ceil(duration*sampleRate), start = Math.round(beatsToSeconds(note.start,score.bpm)*sampleRate);
+      if (s.algorithm === "supercollider-v1") {
+        const audible = Math.max(0,Math.min(frames,left.length-start));
+        budget.synthOperations += audible * 12;
+        if (frames > 8_000_000 || budget.synthOperations > 60_000_000) throw Error("error.renderBudget");
+        if (audible) scNotes.push({
+          voice:s.scProgram!.voice, part:note.instrumentId, start:start/sampleRate, held, release:region.releaseSeconds,
+          frequency:440 * 2**((note.midi-69+region.tuneCents/100)/12), strength:note.velocity/127,
+          gain:10**(region.gainDb/20), oneShot:region.playback==="one-shot", seed:(seed^stableHash(note.id))&65535,
+        });
+        continue;
+      }
       const cost=s.program?compileExpression(s.program.expression,s.program.parameters.map(p=>p.variable)).cost:4;
       budget.synthOperations+=Math.min(frames,Math.max(0,left.length-start))*cost;
       if (frames > 8_000_000 || budget.synthOperations>60_000_000) throw Error('error.renderBudget');
@@ -470,6 +497,7 @@ export function renderScore(
       pos += step;
     }
   }
+  mixScNotes(scNotes,sampleRate,left,right);
   return { left, right };
 }
 export function importNoteEvents(

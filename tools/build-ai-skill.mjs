@@ -27,6 +27,22 @@ for (const [entry, target] of [['tools/ai-server.mjs', 'server.mjs'], ['tools/ai
   }
 }
 // Preserve bundled dependency licenses. No vendor source is copied into application code.
+const scPackage = "node_modules/supersonic-scsynth-core";
+folder.file("scripts/clockwork-scsynth.wasm",await readFile(path.join(scPackage,"wasm/clockwork-scsynth.wasm")));
+dependencies.add(scPackage);
+const scLicenses=path.join(root,"public/licenses/supercollider");
+await mkdir(scLicenses,{recursive:true});
+for (const [name,source] of Object.entries({
+  "SOURCE.md":"docs/supercollider.md","NOTICE.txt":scPackage+"/LICENSE",
+  "GPL-3.0.txt":"vendor/supercollider-licenses/GPL-3.0.txt","AGPL-3.0.txt":"vendor/supercollider-licenses/AGPL-3.0.txt",
+  "supersonic-web.cdx.json":scPackage+"/sbom/supersonic-web.cdx.json","clockwork-web.cdx.json":scPackage+"/sbom/clockwork-web.cdx.json",
+})) {
+  const bytes=await readFile(source);await writeFile(path.join(scLicenses,name),bytes);
+  folder.file("licenses/supercollider/"+name,bytes,{date:new Date("2026-01-01")});
+}
+await addTree(path.join(root,"src/supercollider"),"supercollider/src/supercollider");
+folder.file("supercollider/tools/compile-sc-voices.mjs",await readFile(path.join(root,"tools/compile-sc-voices.mjs")));
+folder.file("supercollider/SOURCE.md",await readFile(path.join(root,"docs/supercollider.md")));
 const licenses = [];
 for (const dependency of [...dependencies].sort()) {
   const dir = path.resolve(root, dependency), pkg = JSON.parse(await readFile(path.join(dir, 'package.json'), 'utf8'));

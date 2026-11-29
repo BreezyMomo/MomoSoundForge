@@ -9,11 +9,9 @@ export type TimelineTools = {
   onHandMode: (value: boolean) => void;
   onZoomView: (value: number) => void;
   groups: { path: string[]; name: string }[];
-  canCollapseNotes: boolean;
-  onCollapseNotes: () => void;
 };
 
-export function LayerToolbar({ handMode, onHandMode, groups, canCollapseNotes, onCollapseNotes, path, ids,
+export function LayerToolbar({ handMode, onHandMode, groups, path, ids,
   canResetCrop, onResetCrop, snap, onSnap, zoom, onZoom, duration,
   canDuplicate, onDuplicate, onDelete, canGroup, onGroup, onMove, children, waveformHelp, tailLimited }: TimelineTools & {
   path: string[]; ids: string[];
@@ -71,7 +69,6 @@ export function LayerToolbar({ handMode, onHandMode, groups, canCollapseNotes, o
       {popover("view", t("tree.view"), <>
         <Range label={t("pro.zoom")} value={zoom} min={1} max={Math.max(8, Math.ceil(duration / 2))} step={0.25} unit="×" onChange={onZoom} />
         <Button variant="outline" onClick={() => onZoom(1)}>{t("pro.fit")}</Button>
-        <Button variant="outline" disabled={!canCollapseNotes} onClick={onCollapseNotes}>{t("roll.collapseAll")}</Button>
       </>)}
       {popover("help", t("tree.operationHelp"), <div className="layer-help-player">
         <p>{t("timeline.navigationHelp")}</p><p>{t("pro.selectHelp")}</p><p>{t("tree.deleteHelp")}</p><p>{t("editor.stretchHelp")}</p><p>{t("editor.cropHelp")}</p>

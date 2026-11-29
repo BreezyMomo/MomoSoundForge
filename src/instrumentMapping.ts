@@ -58,7 +58,7 @@ export function bindInstrumentNote(definition: InstrumentDefinition, midi: numbe
   // Loops, release recordings and generator values belong to the previous sound source.
   const { assetId: _asset, synth: _synth, synthValues: _values, loop: _loop, releaseAssetId: _release, releaseVoice:_voice, sampleOffset:_offset, envelope:_envelope, fixedPitch:_fixed, playback, ...settings } = selected ?? (previous ? {...previous,id,...(playbackGroup?{playbackGroup}:{})} : defaults);
   const region: SampleRegion = { ...settings, ...(playbackGroup?{playbackGroup}:{}), id, rootMidi: keepRange?settings.rootMidi:midi, keyLow: keepRange?settings.keyLow:midi, keyHigh: keepRange?settings.keyHigh:midi,
-    ...(source.type === "synth" ? { assetId: "", synth: structuredClone(source.synth) } : {
+    ...(source.type === "synth" ? { assetId: "", synth: structuredClone(source.synth), ...(playback?{playback}:{}) } : {
       assetId:source.assetId,rootMidi:source.rootMidi??midi,
       ...(playback?{playback}:{}),
       ...(source.fixedPitch?{fixedPitch:true}:{}),

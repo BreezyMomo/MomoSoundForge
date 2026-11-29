@@ -3,7 +3,7 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@momo/workbench/theme-tokens.css";
-import App from "./App";
+import Studio from "./studio/Studio";
 import { WorkbenchProvider } from "@momo/workbench/react";
 import { appearance } from "./AppearancePreferences";
 import { language, t } from "./i18n";
@@ -15,7 +15,7 @@ createRoot(document.getElementById("root")!).render(
     language={language}
     ui={{ text: t, format: t, onLanguageChange: language.onLanguageChange }}
   >
-    <App />
+    <Studio />
   </WorkbenchProvider>,
 );
 

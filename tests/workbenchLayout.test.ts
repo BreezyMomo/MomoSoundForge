@@ -22,12 +22,12 @@ describe("task layouts", () => {
           expect(found).not.toContain("variants");
         }
         if (task === "notes") {
-          expect(found).toContain("notes");
+          expect(found).not.toContain("notes");
           expect(found).not.toContain("variants");
-          expect(model.panelStack(layout, "notes")?.active).toBe("notes");
+          expect(model.panelStack(layout, "editor")?.active).toBe("editor");
         }
       });
-  it("preserves saved geometry and named layouts when the note panel is registered", () => {
+  it("preserves saved geometry and named layouts when switching to music arrangement", () => {
     const model = createSoundLayout(),
       old = {
         root: {

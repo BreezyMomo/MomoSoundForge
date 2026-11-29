@@ -74,15 +74,11 @@ export function Workbench({
     if (previousPanel.current) {
       const panel = previousPanel.current;
       if (manager.has(panel)) manager.show(panel);
-      else if (panel === "notes" || panel === "video")
+      else if (panel === "video")
         manager.control([{ action: "preset", preset: panel }]);
     }
     return () => {
-      previousPanel.current = manager.active("notes")
-        ? "notes"
-        : manager.active("video")
-          ? "video"
-          : "editor";
+      previousPanel.current = manager.active("video") ? "video" : "editor";
       manager.dispose();
       managerRef.current = null;
     };

@@ -40,12 +40,12 @@ const completed = (tx: IDBTransaction) =>
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? Error("Storage transaction aborted"));
   });
-export async function readDraft(): Promise<Project | null> {
+export async function readDraft(key = "current"): Promise<Project | null> {
   const db = await database();
   try {
     return await new Promise((resolve, reject) => {
       const tx = db.transaction("drafts", "readonly"),
-        req = tx.objectStore("drafts").get("current");
+        req = tx.objectStore("drafts").get(key);
       req.onsuccess = () => {
         try {
           resolve(req.result ? parseProject(req.result) : null);
@@ -59,12 +59,12 @@ export async function readDraft(): Promise<Project | null> {
     db.close();
   }
 }
-export async function writeDraft(project: Project) {
+export async function writeDraft(project: Project, key = "current") {
   const db = await database();
   try {
     await new Promise<void>((resolve, reject) => {
       const tx = db.transaction("drafts", "readwrite");
-      tx.objectStore("drafts").put(projectDocument(project), "current");
+      tx.objectStore("drafts").put(projectDocument(project), key);
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
       tx.onabort = () => reject(tx.error);

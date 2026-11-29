@@ -39,11 +39,11 @@ export function noteGridTicks(totalBeats: number) {
 }
 
 /** Normalized positions inside the rendered clip, including playback transforms. */
-export function noteSpan(layer: PlayerInput, note: NoteEvent) {
+export function noteSpan(layer: PlayerInput, note: NoteEvent, visibleDuration = layer.duration) {
   const start = beatsToSeconds(note.start, layer.player.score!.bpm);
   const end = beatsToSeconds(note.start + note.duration, layer.player.score!.bpm);
-  return { start: (layer.reverse ? layer.sourceEnd - end : start - layer.sourceStart) / layer.speed / layer.duration,
-    width: (end - start) / layer.speed / layer.duration };
+  return { start: (layer.reverse ? layer.sourceEnd - end : start - layer.sourceStart) / layer.speed / visibleDuration,
+    width: (end - start) / layer.speed / visibleDuration };
 }
 export function scoreBeatAtTime(layer: PlayerInput, time: number, offset = 0) {
   const local = time - offset - layer.start;

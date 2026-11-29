@@ -46,11 +46,26 @@ export function resetPlayerRange(input: PlayerInput): PlayerInput {
     duration: input.loop ? input.duration : sourceEnd / input.speed };
 }
 
-/** A transformed group is edited on its own source timeline, not a misleading flattened row. */
+export function needsSourceTimeline(input: PlayerInput): boolean {
+  return input.loop || input.reverse || input.speed !== 1;
+}
+
 export function hasTimeTransform(input: PlayerInput): boolean {
-  return input.loop || input.reverse || input.speed !== 1 || input.sourceStart !== 0 ||
+  return needsSourceTimeline(input) || input.sourceStart !== 0 ||
     Math.abs(input.sourceEnd - playerDuration(input.player)) > 1e-6 ||
     Math.abs(input.duration - input.sourceEnd) > 1e-6;
+}
+
+export type TimeRange = { start: number; end: number };
+
+/** Map source time zero and intersect the audible windows of inline groups. */
+export function inlineGroupPlacement(group: PlayerInput, parentOffset: number, inherited?: TimeRange) {
+  const start = parentOffset + group.start;
+  const offset = start - group.sourceStart;
+  if (!inherited && !hasTimeTransform(group)) return { offset, audible: undefined };
+  const end = start + Math.min(group.duration, group.sourceEnd - group.sourceStart);
+  const left = Math.max(start, inherited?.start ?? start);
+  return { offset, audible: { start: left, end: Math.max(left, Math.min(end, inherited?.end ?? end)) } };
 }
 
 export function timeAtPath(root: Project, path: readonly string[], time: number): number | null {

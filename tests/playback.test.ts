@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { adjustLoopBoundary, playbackPosition, timeAtPointer } from "../src/playback";
+import { adjustLoopBoundary, playbackPosition, shouldLoopPlayback, timeAtPointer } from "../src/playback";
 describe("playback position and seeking", () => {
+  it("plays notes and instrument comparisons once with either work loop setting", () => {
+    for (const enabled of [false, true]) {
+      expect(shouldLoopPlayback("main", enabled)).toBe(enabled);
+      expect(shouldLoopPlayback("note-1", enabled)).toBe(false);
+      expect(shouldLoopPlayback("phrase-preview-flute", enabled)).toBe(false);
+      expect(shouldLoopPlayback("loop-region", enabled)).toBe(true);
+      expect(shouldLoopPlayback("loop-seam", enabled)).toBe(true);
+    }
+  });
   it("constrains loop edges without crossing and keeps millisecond precision", () => {
     const region = { start: 2, end: 5 };
     expect(adjustLoopBoundary(region, "start", -1, 10)).toEqual({ start: 0, end: 5 });

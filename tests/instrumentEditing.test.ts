@@ -114,7 +114,7 @@ it('reports gaps per playing style and refuses ambiguous overlapping mappings wh
   expect(() => fillInstrumentRange(d, 60, 60, 72)).toThrow('instrument.overlappingSettings');
 });
 
-it('one-shot bypasses loops and release recordings without deleting them, and synths cannot select it', () => {
+it('one-shot bypasses loops and release recordings without deleting them, and synthesized one-shots have a fixed decay', () => {
   const d = definition();
   d.assets = { a: { id: 'a', name: 'Hit', sampleRate: 8000, channels: [encodeSamples(new Float32Array(24000).fill(.2))] },
     release: { id: 'release', name: 'Release', sampleRate: 8000, channels: [encodeSamples(new Float32Array(800).fill(-.2))] } };
@@ -133,5 +133,9 @@ it('one-shot bypasses loops and release recordings without deleting them, and sy
   expect(audio[16000]).toBeCloseTo(.2 * 100 / 127, 5);
   expect(audio[24100]).toBe(0);
   const synth = definition(); synth.instrument.regions[0].playback = 'one-shot';
-  expect(() => parseDefinition(synth)).toThrow('score.invalid');
+  const ringing = definitionProject(parseDefinition(synth), true).inputs[0].player.score!;
+  const strike = ringing.notes[0];
+  const play = (duration:number) => renderScore({...ringing,notes:[{...strike,duration}]},{},2,8000,42).left;
+  expect(play(.1)).toEqual(play(2));
+  expect(play(1).some(value=>value!==0)).toBe(true);
 });

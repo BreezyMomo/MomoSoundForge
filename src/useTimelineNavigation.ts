@@ -1,5 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 
+function isTrackControl(target: EventTarget) {
+  return target instanceof Element && !!target.closest('.track-quick-actions, .inline-grid-controls, .grid-ruler-key, [role="menu"], [role="dialog"]');
+}
+
 export function useTimelineNavigation(zoom: number, maxZoom: number, onZoom: (value: number) => void) {
   const viewport = useRef<HTMLDivElement>(null);
   const [hand, setHand] = useState(false);
@@ -57,7 +61,7 @@ export function useTimelineNavigation(zoom: number, maxZoom: number, onZoom: (va
     onPointerDownCapture: (event: PointerEvent<HTMLDivElement>) => {
       suppressMenu.current = false; suppressClick.current = false;
       if (drag.current || !(event.button === 2 || (hand && event.button === 0)) || !event.isPrimary) return;
-      if ((event.target as HTMLElement).closest('input,textarea,select,[role="dialog"]')) return;
+      if (isTrackControl(event.target) || (event.target as HTMLElement).closest('input,textarea,select')) return;
       event.stopPropagation();
       if (event.button === 0) event.preventDefault();
       event.currentTarget.focus({ preventScroll: true });
@@ -78,14 +82,14 @@ export function useTimelineNavigation(zoom: number, maxZoom: number, onZoom: (va
     onPointerCancelCapture: finish,
     onLostPointerCapture: () => { drag.current = null; setPanning(false); },
     onKeyDownCapture: (event: React.KeyboardEvent<HTMLDivElement>) => {
-      if (event.key !== 'Escape' || (!hand && !drag.current)) return;
+      if (event.key !== 'Escape' || (!hand && !drag.current) || isTrackControl(event.target)) return;
       event.preventDefault(); event.stopPropagation();
       const active = drag.current;
       drag.current = null; setPanning(false); setHand(false);
       if (active && event.currentTarget.hasPointerCapture(active.id)) event.currentTarget.releasePointerCapture(active.id);
     },
     onClickCapture: (event: React.MouseEvent) => {
-      if (suppressClick.current || hand) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; }
+      if (suppressClick.current || (hand && !isTrackControl(event.target))) { event.preventDefault(); event.stopPropagation(); suppressClick.current = false; }
     },
     onContextMenuCapture: (event: React.MouseEvent) => {
       if (suppressMenu.current || drag.current?.moved) { event.preventDefault(); event.stopPropagation(); }

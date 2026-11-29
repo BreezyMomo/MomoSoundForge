@@ -729,7 +729,7 @@ export function reusableInput(project: Project): { input: PlayerInput; assets: P
   if (input.player.assetId) input.player.assetId = ids[input.player.assetId];
   for (const instrument of input.player.score?.instruments ?? [])
     for (const region of instrument.regions) {
-      region.assetId = ids[region.assetId];
+      if (!region.synth) region.assetId = ids[region.assetId];
       if (region.releaseAssetId) region.releaseAssetId = ids[region.releaseAssetId];
     }
   return { input, assets };

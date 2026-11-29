@@ -64,17 +64,6 @@
   .sound-note-velocity[data-slot="input"] {
     width: 80px;
   }
-  .sound-track-choice[data-slot="select-trigger"] {
-    max-width: 100%;
-  }
-  .notes-workspace-toolbar > [data-slot="field"] {
-    flex: 1 1 260px;
-    min-width: min(260px, 100%);
-  }
-  .notes-workspace-toolbar > [data-slot="field"] > [data-slot="field-label"] {
-    flex: none;
-    white-space: nowrap;
-  }
   .sound-video-marker[data-slot="input"] {
     flex: 1;
     min-width: 0;

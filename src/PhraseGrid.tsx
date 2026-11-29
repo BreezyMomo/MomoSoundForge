@@ -1,0 +1,778 @@
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent,
+  type CSSProperties,
+} from "react";
+import {
+  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
+  DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent,
+  PopoverTrigger,
+} from "@momo/workbench/react";
+import { ChevronDown, ChevronUp, Ellipsis, Music2 } from "lucide-react";
+import { t } from "./i18n";
+import {
+  MAX_SCORE_NOTES,
+  beatsToSeconds,
+  secondsToBeats,
+  scoreRegions,
+  type NoteEvent,
+} from "./instruments";
+import { useTrackViewport, type TrackTimeline } from "./useTrackViewport";
+import { trackBeatWindows, placedSpan, canExtendScore } from "./trackGridTime";
+import { scoreTimeAtBeat } from "./noteEditing";
+import "./notes-workspace.css";
+import type { PlayerInput, Project } from "./model";
+import { pitchName, editNote } from "./noteEditing";
+import { constrainNotePitch, noteCoverageIssue } from "./noteCoverage";
+import { SelectedNoteProperties } from "./BasicScoreEditor";
+import { ScoreTools } from "./ScoreEditor";
+import {
+  PHRASE_BEATS,
+  playableKeys,
+  padNote,
+  phrasePitchOffset,
+} from "./phraseEditing";
+
+export type GridActions = {
+  project: Project;
+  onProject: (p: Project) => void;
+  selectedNote: string;
+  onSelectNote: (id: string) => void;
+  onWrite: (notes: NoteEvent[], end: number) => void;
+  onAudition: (note: NoteEvent) => void;
+  onChoose: (
+    id?: string,
+    edit?: boolean,
+    phrase?: { start: number; cycleOffset: number },
+  ) => void;
+};
+type Props = GridActions & {
+  layer: PlayerInput;
+  initialBeat: number;
+  timeline: TrackTimeline;
+  follow: boolean;
+  onSeekTime: (time: number) => void;
+};
+type Gesture = {
+  pointer: number;
+  x: number;
+  y: number;
+  clientX: number;
+  clientY: number;
+  free: boolean;
+  scrollLeft: number;
+  note: NoteEvent;
+  mode: "move" | "resize";
+  score: PlayerInput["player"]["score"];
+};
+const rowCount = 8;
+export function PhraseGrid(props: Props) {
+  const {
+    layer,
+    project,
+    selectedNote,
+    onSelectNote,
+    onWrite,
+    onAudition,
+  } = props;
+  const score = layer.player.score!;
+  const [start, setStart] = useState(Math.floor(props.initialBeat / 4) * 4);
+  const [step, setStep] = useState(0.5);
+  const [voiceIndex, setVoiceIndex] = useState(0);
+  const [offset, setOffset] = useState<number | null>(null);
+  const [draft, setDraft] = useState<NoteEvent>();
+  const gesture = useRef<Gesture | null>(null);
+  const matrix = useRef<HTMLDivElement>(null);
+  const suppressClick = useRef(false);
+  const instrument = score.instruments[voiceIndex] ?? score.instruments[0];
+  const end = start + PHRASE_BEATS;
+  const {
+    viewport,
+    offset: trackOffset,
+    duration: timelineDuration,
+    cue,
+  } = props.timeline;
+  const { scale, revealTime, from, to, frozen, viewportWidth } =
+    useTrackViewport(props.timeline);
+  const placement = props.timeline.placement ?? layer;
+  const beatWidth = (beatsToSeconds(1, score.bpm) / placement.speed) * scale;
+  const signedBeatWidth = placement.reverse ? -beatWidth : beatWidth;
+  const windows = trackBeatWindows(placement, trackOffset, from, to, 1 / scale);
+  const cycleRef = useRef(0);
+  const cycleSeconds = (layer.sourceEnd - layer.sourceStart) / layer.speed;
+  const timeOf = (beat: number) =>
+    scoreTimeAtBeat(layer, beat, trackOffset) +
+    (layer.loop ? cycleRef.current * cycleSeconds : 0);
+  const revealBeat = (beat: number) => revealTime(timeOf(beat));
+  const pendingBeat = useRef<number | undefined>(props.initialBeat);
+  const openingGrid = useRef(true);
+  useLayoutEffect(() => {
+    if (pendingBeat.current !== undefined && viewportWidth > 1) {
+      if (openingGrid.current) {
+        openingGrid.current = false;
+        if (instrument && props.timeline.zoomForNotes(beatsToSeconds(1, score.bpm) / placement.speed)) return;
+      }
+      revealBeat(pendingBeat.current);
+      pendingBeat.current = undefined;
+    }
+  });
+  const regions = useMemo(
+    () => scoreRegions(score, layer.player.noiseSeed),
+    [score, layer.player.noiseSeed],
+  );
+  function guideBeat(note: NoteEvent, mode: Gesture["mode"] = "move") {
+    if (mode === "resize") return note.start + note.duration;
+    if (!layer.reverse) return note.start;
+    return (
+      note.start +
+      (regions.get(note.id)?.playback === "one-shot" ? step : note.duration)
+    );
+  }
+  const guideTime = draft
+    ? timeOf(guideBeat(draft, gesture.current?.mode))
+    : null;
+  const { onGuide } = props.timeline;
+  useLayoutEffect(() => {
+    onGuide(guideTime);
+    return () => onGuide(null);
+  }, [guideTime, onGuide]);
+  const selected = score.notes.find((n) => n.id === selectedNote);
+  const playable = useMemo(
+    () => (instrument ? playableKeys(instrument) : []),
+    [instrument],
+  );
+  const voiceNotes = score.notes.filter(
+    (n) => n.instrumentId === instrument?.id,
+  );
+  const pitches = Array.from(
+    new Set([...playable, ...voiceNotes.map((n) => n.midi)]),
+  ).sort((a, b) => a - b);
+  const maxOffset = Math.max(0, pitches.length - rowCount);
+  const first = Math.min(
+    maxOffset,
+    offset ?? phrasePitchOffset(pitches, voiceNotes, instrument?.id),
+  );
+  const keys = pitches.slice(first, first + rowCount).reverse();
+  // Keep the ruler legible at overview zoom. Note timing and drag snap retain their precision.
+  const drawStep = Math.max(step, 2 ** Math.ceil(Math.log2(3 / beatWidth)));
+  const columns = windows.flatMap((w) => {
+    const cells = [];
+    for (
+      let beat = Math.floor(w.low / drawStep) * drawStep;
+      beat < w.high;
+      beat += drawStep
+    ) {
+      const span = placedSpan(w, beat, drawStep);
+      if (span)
+        cells.push({
+          ...span,
+          beat,
+          cycle: w.cycle,
+          key: w.cycle + ":" + beat,
+          window: w,
+        });
+    }
+    return cells;
+  });
+  const bars = columns.filter((c) => c.beat % 4 === 0);
+  const showBeatTicks = beatWidth >= 30;
+  const styleSpan = (span: { left: number; width: number }) => ({
+    left: (span.left / timelineDuration) * 100 + "%",
+    width: (span.width / timelineDuration) * 100 + "%",
+  });
+  const issues = score.notes.filter((n) =>
+    noteCoverageIssue(
+      score.instruments.find((i) => i.id === n.instrumentId),
+      n,
+    ),
+  );
+  const cursorTime = cue;
+  useEffect(() => {
+    if (props.follow && cursorTime >= 0 && !gesture.current)
+      revealTime(cursorTime);
+  }, [props.follow, cursorTime, revealTime]);
+  useEffect(() => {
+    gesture.current = null;
+    setDraft(undefined);
+    return () => {
+      gesture.current = null;
+    };
+  }, [score]);
+  function targetBar(beat: number) {
+    setStart(Math.floor(beat / 4) * 4);
+  }
+  function reveal(note: NoteEvent) {
+    const idx = score.instruments.findIndex((i) => i.id === note.instrumentId);
+    if (idx >= 0) setVoiceIndex(idx);
+    targetBar(note.start);
+    revealBeat(note.start);
+    const voice = score.instruments[idx];
+    const keys = Array.from(
+      new Set([
+        ...(voice ? playableKeys(voice) : []),
+        ...score.notes
+          .filter((n) => n.instrumentId === note.instrumentId)
+          .map((n) => n.midi),
+        note.midi,
+      ]),
+    ).sort((a, b) => a - b);
+    setOffset(Math.max(0, keys.indexOf(note.midi) - 3));
+    onSelectNote(note.id);
+  }
+  function update(note: NoteEvent, focusBeat = note.start) {
+    onWrite(
+      score.notes.map((n) => (n.id === note.id ? note : n)),
+      note.start + note.duration,
+    );
+    pendingBeat.current = focusBeat;
+    targetBar(note.start);
+    if (!keys.includes(note.midi) || note.instrumentId !== instrument?.id)
+      reveal(note);
+    else onSelectNote(note.id);
+  }
+  function remove(id: string) {
+    onWrite(
+      score.notes.filter((n) => n.id !== id),
+      0,
+    );
+    onSelectNote("");
+    matrix.current?.focus({ preventScroll: true });
+  }
+  function add(midi: number, beat: number) {
+    if (
+      !instrument ||
+      !playable.includes(midi) ||
+      score.notes.length >= MAX_SCORE_NOTES
+    )
+      return;
+    const note = { ...padNote(instrument, midi, beat), duration: step };
+    targetBar(beat);
+    const phraseEnd = (Math.floor(beat / PHRASE_BEATS) + 1) * PHRASE_BEATS;
+    onWrite([...score.notes, note], phraseEnd);
+    onSelectNote(note.id);
+    onAudition(note);
+  }
+  function begin(
+    e: PointerEvent<HTMLButtonElement>,
+    note: NoteEvent,
+    mode: Gesture["mode"],
+  ) {
+    if (e.button !== 0 || !e.isPrimary || !matrix.current) return;
+    targetBar(note.start);
+    const drag: Gesture = {
+      pointer: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      clientX: e.clientX,
+      clientY: e.clientY,
+      free: e.shiftKey,
+      scrollLeft: viewport.current?.scrollLeft ?? 0,
+      note,
+      mode,
+      score,
+    };
+    gesture.current = drag;
+    suppressClick.current = false;
+    onSelectNote(note.id);
+    e.preventDefault();
+    e.currentTarget.focus({ preventScroll: true });
+    matrix.current.setPointerCapture(e.pointerId);
+    function scrollAtEdge() {
+      const el = viewport.current;
+      if (gesture.current !== drag || !el) return;
+      const bounds = el.getBoundingClientRect();
+      if (
+        Math.abs(drag.clientX - drag.x) >= 3 &&
+        drag.clientY >= bounds.top &&
+        drag.clientY <= bounds.bottom
+      ) {
+        const fromLeft = drag.clientX - bounds.left - frozen;
+        const fromRight = bounds.right - drag.clientX;
+        const delta =
+          fromLeft < 24
+            ? -Math.min(14, (24 - fromLeft) / 2)
+            : fromRight < 24
+              ? Math.min(14, (24 - fromRight) / 2)
+              : 0;
+        const previous = el.scrollLeft;
+        if (delta) el.scrollLeft += delta;
+        if (el.scrollLeft !== previous) setDraft(position(drag));
+      }
+      requestAnimationFrame(scrollAtEdge);
+    }
+    requestAnimationFrame(scrollAtEdge);
+  }
+  function position(drag: Gesture) {
+    const dx =
+        drag.clientX -
+        drag.x +
+        (viewport.current?.scrollLeft ?? 0) -
+        drag.scrollLeft,
+      dy = drag.clientY - drag.y;
+    if (Math.abs(dx) < 3 && Math.abs(dy) < 3) return drag.note;
+    const row = document
+      .elementFromPoint(drag.clientX, drag.clientY)
+      ?.closest<HTMLElement>("[data-grid-pitch]");
+    const midi =
+      drag.mode === "move" && row
+        ? Number(row.dataset.gridPitch)
+        : drag.note.midi;
+    const moved = editNote(
+      drag.note,
+      drag.mode,
+      dx / signedBeatWidth,
+      midi - drag.note.midi,
+      score.bpm,
+      drag.free ? 0 : step,
+    );
+    if (!drag.free && Math.abs(dx) >= 3) {
+      const edge = guideBeat(drag.note, drag.mode);
+      const rawTime = timeOf(edge) + dx / scale;
+      const target = props.timeline.snapOnset(rawTime, 7 / scale);
+      const gridTime = timeOf(guideBeat(moved, drag.mode));
+      if (
+        target !== undefined &&
+        Math.abs(target - rawTime) <= Math.abs(gridTime - rawTime) + 1e-8
+      ) {
+        const beat = ((target - timeOf(0)) * scale) / signedBeatWidth;
+        if (drag.mode === "move")
+          moved.start = Math.max(
+            0,
+            Number((beat - (edge - drag.note.start)).toFixed(9)),
+          );
+        else
+          moved.duration = Math.max(
+            0.005,
+            Number((beat - moved.start).toFixed(9)),
+          );
+      }
+    }
+    if (Math.abs(dx) < 3 && drag.mode === "move") moved.start = drag.note.start;
+    return constrainNotePitch(instrument, moved, drag.note);
+  }
+  function finish(e: PointerEvent) {
+    const drag = gesture.current;
+    if (!drag || drag.pointer !== e.pointerId) return;
+    gesture.current = null;
+    setDraft(undefined);
+    suppressClick.current = true;
+    if (drag.score !== score) return;
+    drag.clientX = e.clientX;
+    drag.clientY = e.clientY;
+    drag.free = e.shiftKey;
+    const next = position(drag);
+    if (
+      next.start !== drag.note.start ||
+      next.duration !== drag.note.duration ||
+      next.midi !== drag.note.midi
+    )
+      update(
+        next,
+        drag.mode === "resize" ? next.start + next.duration : next.start,
+      );
+    if (!noteCoverageIssue(instrument, next)) onAudition(next);
+  }
+  const soundsInRange = (n: NoteEvent) =>
+    n.start < end &&
+    (n.start >= start ||
+      (regions.get(n.id)?.playback !== "one-shot" &&
+        n.start + n.duration > start));
+  const notes = voiceNotes.map((n) => (draft?.id === n.id ? draft : n));
+  return (
+    <section
+      className="phrase-workspace tree-note-editor"
+      style={{ "--view-width": viewportWidth + "px" } as CSSProperties}
+    >
+      <div className="inline-grid-controls" role="group" aria-label={t("grid.open")}>
+        {instrument ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger className="grid-voice-trigger" aria-label={t("grid.instrumentMenu", instrument.name)} title={instrument.name}>
+              <Music2 size={14} aria-hidden="true" /><span>{instrument.name}</span><ChevronDown size={12} aria-hidden="true" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              {score.instruments.length > 1 && <>
+                <DropdownMenuRadioGroup value={instrument.id} onValueChange={id => {
+                  setVoiceIndex(score.instruments.findIndex(i => i.id === id));
+                  setOffset(null);
+                  onSelectNote("");
+                }}>
+                  {score.instruments.map(i => <DropdownMenuRadioItem key={i.id} value={i.id}>{i.name}</DropdownMenuRadioItem>)}
+                </DropdownMenuRadioGroup>
+                <DropdownMenuSeparator />
+              </>}
+              <DropdownMenuItem onClick={() => props.onChoose(instrument.id, false, voiceNotes.some(soundsInRange)
+                ? { start, cycleOffset: layer.loop ? cycleRef.current * cycleSeconds : 0 }
+                : undefined)}>{t("phrase.changeVoice")}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => props.onChoose(instrument.id, true)}>{t("grid.editInstrument")}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : <Button size="sm" variant="outline" onClick={() => props.onChoose()}>{t("add.chooseVoice")}</Button>}
+        {instrument && (
+          <label className="grid-step">
+            {t("grid.cellSize")}
+            <select value={step} onChange={e => setStep(Number(e.target.value))}>
+              {[1, 0.5, 0.25, 0.125].map(n => <option key={n} value={n}>{t("grid.beats", n)}</option>)}
+            </select>
+          </label>
+        )}
+        <div className="grid-secondary-tools">
+          {issues.length > 0 && <Popover>
+            <PopoverTrigger className="grid-warning">{t("grid.uncovered", issues.length)}</PopoverTrigger>
+            <PopoverContent align="end" className="layer-tool-popover" aria-label={t("grid.uncovered", issues.length)}>
+              <div className="phrase-toolbar">{issues.map(n =>
+                <Button key={n.id} size="sm" variant="outline" onClick={() => reveal(n)}>
+                  {pitchName(n.midi)} · {t("grid.beatNumber", n.start + 1)}
+                </Button>
+              )}</div>
+            </PopoverContent>
+          </Popover>}
+          {selected && <Popover>
+            <PopoverTrigger className="grid-tool-trigger">{t("grid.noteProperties")}</PopoverTrigger>
+            <PopoverContent align="end" className="layer-tool-popover" aria-label={t("grid.noteProperties")}>
+              <SelectedNoteProperties key={selected.id} score={score} note={selected} region={regions.get(selected.id)}
+                onAudition={onAudition} onUpdate={(_, patch) => update({ ...selected, ...patch })} onRemove={remove} />
+            </PopoverContent>
+          </Popover>}
+          <Popover>
+            <PopoverTrigger className="grid-tool-trigger" aria-label={t("grid.moreTools")} title={t("grid.moreTools")}>
+              <Ellipsis size={16} aria-hidden="true" />
+            </PopoverTrigger>
+            <PopoverContent align="end" className="layer-tool-popover" aria-label={t("grid.moreTools")}>
+              {instrument && canExtendScore(layer) && <Button variant="outline" onClick={() => {
+                const bars = Math.floor(secondsToBeats(layer.player.duration, score.bpm) / 4 + 1e-7);
+                onWrite(score.notes, (bars + 1) * 4);
+              }}>{t("grid.extendBar")}</Button>}
+              <ScoreTools project={project} layer={layer} inst={instrument}
+                onVoice={() => setVoiceIndex(score.instruments.length)} onChange={props.onProject} />
+              <details className="grid-tools">
+                <summary>{t("tree.operationHelp")}</summary>
+                <p className="field-help">{t("grid.hint")}</p>
+              </details>
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+      {instrument && (
+        <div className="track-grid-body">
+          <div
+            ref={matrix}
+            className="note-matrix"
+            role="group"
+            tabIndex={-1}
+            aria-label={t("phrase.grid")}
+            onPointerMove={(e) => {
+              const g = gesture.current;
+              if (g?.pointer === e.pointerId && g.score === score) {
+                g.clientX = e.clientX;
+                g.clientY = e.clientY;
+                g.free = e.shiftKey;
+                setDraft(position(g));
+              }
+            }}
+            onPointerUp={finish}
+            onPointerCancel={() => {
+              gesture.current = null;
+              setDraft(undefined);
+            }}
+            onLostPointerCapture={() => {
+              gesture.current = null;
+              setDraft(undefined);
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && gesture.current) {
+                gesture.current = null;
+                setDraft(undefined);
+                e.preventDefault();
+                return;
+              }
+              if (e.key === "Delete" && selected && !e.repeat) {
+                e.preventDefault();
+                e.stopPropagation();
+                remove(selected.id);
+              }
+            }}
+          >
+            <div className={`grid-ruler${showBeatTicks ? " with-beats" : ""}`}>
+              <div className="grid-ruler-key">
+                {pitches.length > rowCount && <>
+                  <span>{t("grid.pitchRange")}</span>
+                  <button type="button" disabled={!first} aria-label={t("phrase.lower")} title={t("phrase.lower")}
+                    onClick={() => setOffset(Math.max(0, first - rowCount))}><ChevronDown size={14} /></button>
+                  <button type="button" disabled={first === maxOffset} aria-label={t("phrase.higher")} title={t("phrase.higher")}
+                    onClick={() => setOffset(Math.min(maxOffset, first + rowCount))}><ChevronUp size={14} /></button>
+                </>}
+              </div>
+              <div className="grid-time-scale">
+                {bars.map(({ beat, cycle, key, window: w }) => {
+                  const span = placedSpan(w, beat, 4);
+                  const label = t("grid.barTime", beat / 4 + 1, Number((w.origin + beat * w.secondsPerBeat).toFixed(2)));
+                  return (
+                    span && (
+                      <button
+                        key={key}
+                        type="button"
+                        className="grid-bar-label"
+                        aria-pressed={beat === start}
+                        aria-label={label}
+                        title={label}
+                        onClick={() => {
+                          cycleRef.current = cycle;
+                          targetBar(beat);
+                          props.onSeekTime(w.origin + beat * w.secondsPerBeat);
+                        }}
+                        style={styleSpan(span)}
+                      >
+                        {span.width * scale >= 108 ? label : span.width * scale >= 22 ? beat / 4 + 1 : ""}
+                      </button>
+                    )
+                  );
+                })}
+                {showBeatTicks && columns.map((cell) => (
+                  <button
+                    key={cell.key}
+                    type="button"
+                    className="grid-tick"
+                    style={styleSpan(cell)}
+                    aria-label={t("grid.seek", cell.beat + 1)}
+                    onClick={() => {
+                      cycleRef.current = cell.cycle;
+                      targetBar(cell.beat);
+                      props.onSeekTime(
+                        cell.window.origin +
+                          cell.beat * cell.window.secondsPerBeat,
+                      );
+                    }}
+                  >
+                    {Number.isInteger(cell.beat) && cell.width * scale >= 10
+                      ? (cell.beat % 4) + 1
+                      : ""}
+                  </button>
+                ))}
+              </div>
+            </div>
+            {keys.map((midi) => {
+              const canPlay = playable.includes(midi);
+              const rowNotes = notes
+                .filter((n) => n.midi === midi)
+                .sort((a, b) => a.start - b.start);
+              const lanes: number[] = [];
+              const blocks = rowNotes.map((note) => {
+                const oneShot = regions.get(note.id)?.playback === "one-shot";
+                const left = note.start;
+                const right = left + (oneShot ? step : note.duration);
+                let lane = lanes.findIndex((until) => until <= left);
+                if (lane < 0) lane = lanes.length;
+                lanes[lane] = right;
+                return { note, left, right, lane, oneShot };
+              });
+              return (
+                <div
+                  key={midi}
+                  className="grid-pitch-row"
+                  data-grid-pitch={midi}
+                >
+                  <button
+                    type="button"
+                    className="phrase-key"
+                    disabled={!canPlay}
+                    aria-label={t("phrase.audition", pitchName(midi))}
+                    onClick={() => onAudition(padNote(instrument, midi, 0))}
+                  >
+                    {pitchName(midi)}
+                  </button>
+                  <div
+                    className="grid-lane"
+                    style={{ height: Math.max(22, lanes.length * 19 + 3) }}
+                  >
+                    {columns.map((cell) => (
+                      <button
+                        type="button"
+                        key={cell.key}
+                        className={
+                          "grid-cell" +
+                          (cell.beat % 4 === 0 ? " bar-start" : Number.isInteger(cell.beat) ? " beat-start" : "")
+                        }
+                        style={styleSpan(cell)}
+                        aria-label={t(
+                          "phrase.cell",
+                          pitchName(midi),
+                          1 + Math.floor(cell.beat / 4),
+                          1 + (cell.beat % 4),
+                        )}
+                        disabled={
+                          !canPlay || score.notes.length >= MAX_SCORE_NOTES
+                        }
+                        onClick={(e) => {
+                          cycleRef.current = cell.cycle;
+                          const r = e.currentTarget.getBoundingClientRect();
+                          const fraction = e.detail
+                            ? Math.min(
+                                0.999999,
+                                Math.max(0, (e.clientX - r.left) / r.width),
+                              )
+                            : 0.5;
+                          const source =
+                            (cell.left +
+                              fraction * cell.width -
+                              cell.window.origin) /
+                            cell.window.secondsPerBeat;
+                          add(
+                            midi,
+                            Math.max(
+                              cell.window.low,
+                              Math.floor(source / step) * step,
+                            ),
+                          );
+                        }}
+                      />
+                    ))}
+                    {windows.flatMap((w) =>
+                      blocks.map(({ note, left, right, lane, oneShot }) => {
+                        const span = placedSpan(w, left, right - left);
+                        if (!span) return null;
+                        const bad = !regions.get(note.id);
+                        return (
+                          <div
+                            key={w.cycle + ":" + note.id}
+                            className={
+                              "grid-event" +
+                              (note.id === selectedNote ? " picked" : "") +
+                              (bad ? " unmapped" : "") +
+                              (oneShot ? " hit" : "")
+                            }
+                            style={{
+                              ...styleSpan(span),
+                              flexDirection: layer.reverse
+                                ? "row-reverse"
+                                : "row",
+                              top: lane * 19 + 2,
+                            }}
+                          >
+                            <button
+                              type="button"
+                              className="grid-note"
+                              aria-label={t(
+                                "grid.note",
+                                pitchName(midi),
+                                note.start + 1,
+                              )}
+                              aria-pressed={note.id === selectedNote}
+                              title={t("grid.note", pitchName(midi), note.start + 1)}
+                              onPointerDown={(e) => {
+                                cycleRef.current = w.cycle;
+                                begin(e, note, "move");
+                              }}
+                              onClick={(e) => {
+                                if (!e.detail || !suppressClick.current) {
+                                  targetBar(note.start);
+                                  onSelectNote(note.id);
+                                  if (!bad) onAudition(note);
+                                }
+                                suppressClick.current = false;
+                              }}
+                              onKeyDown={(e) => {
+                                if (
+                                  ![
+                                    "ArrowUp",
+                                    "ArrowDown",
+                                    "ArrowLeft",
+                                    "ArrowRight",
+                                  ].includes(e.key)
+                                )
+                                  return;
+                                e.preventDefault();
+                                const delta =
+                                  e.key === "ArrowLeft"
+                                    ? -step
+                                    : e.key === "ArrowRight"
+                                      ? step
+                                      : 0;
+                                const direction =
+                                  e.key === "ArrowUp"
+                                    ? 1
+                                    : e.key === "ArrowDown"
+                                      ? -1
+                                      : 0;
+                                const pitch = direction
+                                  ? playable
+                                      .filter((m) => direction * (m - midi) > 0)
+                                      .sort((a, b) => direction * (a - b))[0]
+                                  : midi;
+                                const moved = editNote(
+                                  note,
+                                  "move",
+                                  layer.reverse ? -delta : delta,
+                                  (pitch ?? midi) - midi,
+                                  score.bpm,
+                                  step,
+                                );
+                                if (direction) moved.start = note.start;
+                                update(
+                                  constrainNotePitch(instrument, moved, note),
+                                );
+                              }}
+                            >
+                              {bad ? "!" : oneShot ? (span.width * scale >= 12 ? "●" : "") : (span.width * scale >= 32 ? pitchName(midi) : "")}
+                            </button>
+                            {!oneShot && right <= w.high + 0.000001 && (
+                              <button
+                                type="button"
+                                className="grid-resize"
+                                aria-label={t(
+                                  "grid.resize",
+                                  pitchName(midi),
+                                  note.start + 1,
+                                )}
+                                onPointerDown={(e) => {
+                                  cycleRef.current = w.cycle;
+                                  begin(e, note, "resize");
+                                }}
+                                onKeyDown={(e) => {
+                                  if (
+                                    e.key === "ArrowLeft" ||
+                                    e.key === "ArrowRight"
+                                  ) {
+                                    e.preventDefault();
+                                    const resized = editNote(
+                                      note,
+                                      "resize",
+                                      (e.key === "ArrowLeft" ? -step : step) *
+                                        (layer.reverse ? -1 : 1),
+                                      0,
+                                      score.bpm,
+                                      step,
+                                    );
+                                    update(
+                                      resized,
+                                      resized.start + resized.duration,
+                                    );
+                                  }
+                                }}
+                              />
+                            )}
+                          </div>
+                        );
+                      }),
+                    )}
+                    {cursorTime >= 0 && cursorTime <= timelineDuration && (
+                      <span
+                        className="grid-playhead"
+                        style={{
+                          left: (cursorTime / timelineDuration) * 100 + "%",
+                        }}
+                      />
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

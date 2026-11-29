@@ -4,7 +4,7 @@ import { packProject, readProjectFile } from './resourcePackage';
 import { ProjectResourceOrigins, type ResourceOrigin } from './resourceOrigin';
 import { prepareProjectSamples } from './prepareSamples';
 import { projectDocument } from './model';
-import { timeAtPath, timeFromPath, fitPlayerRange, resetPlayerRange, playerDuration } from "./playerPlayback";
+import { timeAtPath, timeFromPath, fitPlayerRange, resetPlayerRange, playerDuration, needsSourceTimeline } from "./playerPlayback";
 import {
   layerValue,
   withLayerValue,
@@ -12,7 +12,10 @@ import {
   type LayerValue,
 } from "./model";
 import { patchLayer, type LayerPatch } from "./model";
-import { NotesWorkspace } from "./NotesWorkspace";
+import { PHRASE_BEATS, writePhrase } from './phraseEditing';
+import { shouldLoopPlayback } from './playback';
+import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
+import { PhraseGrid } from "./PhraseGrid";
 import { Button } from "@momo/workbench/react";
 import { HelpDialog } from "./HelpDialog";
 import { SupportDialog } from "./SupportDialog";
@@ -40,12 +43,11 @@ import {
   normalizeGroups,
   nodeDocument,
   nodeParent,
-  pathOffset,
   type NodeAddress,
 } from "./nodeTree";
 import { bypassEffects } from "./nodeEffects";
 import { beforeSoundPolish, padAudition } from "./polishAudition";
-import { ScoreEditor } from "./ScoreEditor";
+
 import {
   noteEndSeconds,
   orderedNotes,
@@ -86,7 +88,7 @@ import { PlayheadTimeline } from "./PlayheadTimeline";
 import { fromPreset } from "./presets";
 import {
   SAMPLE_RATE,
-  MAX_ASSET_BYTES,
+  MAX_ASSET_BYTES, DEFAULT_PROJECT_DURATION,
   MAX_SAMPLE_FRAMES,
   clamp,
   encodeSamples,
@@ -130,7 +132,13 @@ import { language, t, useLanguage } from "./i18n";
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
 const db = (v: number) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : "−∞");
-export default function App() {
+export default function App({ initialProject, draftKey = "current", initialPanel, onHome, offline = false }: {
+  offline?: boolean;
+  initialProject?: Project;
+  draftKey?: string;
+  initialPanel?: "notes" | "library";
+  onHome?: (project:Project) => void;
+} = {}) {
   const lang = useLanguage();
   const [replacement, setReplacement] = useState<{
     base: Project;
@@ -159,6 +167,9 @@ export default function App() {
   current.current = project;
   rootCurrent.current = history.project;
   pathRef.current = context.path;
+  const [selectedNote,setSelectedNote]=useState('');
+  const [gridLocation, setGridLocation] = useState({key: "", beat: 0, revision: 0});
+
   const [selected, setSelected] = useState("ice-0"),
     [ready, setReady] = useState(false),
     [saveState, setSaveState] = useState("status.loading"),
@@ -192,8 +203,9 @@ export default function App() {
   } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [definitionEditor, setDefinitionEditor] = useState<{
-    base: Project; path: string[]; id?: string; initial?: SoundDefinition;
-    type?: "synth" | "instrument";
+    base: Project; path: string[]; id?: string; initial?: SoundDefinition; instrumentId?:string;
+    type?: "synth" | "instrument"; editInitial?: boolean;
+    phraseRange?: { start: number; end: number };
   }>();
   const [selection, setSelection] = useState<string[]>([]),
     [zoom, setZoom] = useState(1),
@@ -452,12 +464,15 @@ export default function App() {
     renderer.current = createRenderer();
     player.current = new AudioPlayer();
     let cancelled = false;
-    readDraft()
+    (initialProject ? Promise.resolve(initialProject) : readDraft(draftKey))
       .then((p) => {
         if (cancelled) return;
         if (p) {
           setHistory({ past: [], project: nodeDocument(p), future: [] });
-          setSelected(p.inputs[0]?.id ?? "");
+          const first = initialPanel === "notes" ? p.inputs.find(l => l.player.score) ?? p.inputs[0] : p.inputs[0];
+          setSelected(first?.id ?? "");
+          if (initialPanel === "notes" && first?.player.score)
+            setGridLocation({key: nodeKey({path:[], id:first.id}), beat:0, revision:0});
           flash("status.restored");
         }
         setSaveState("status.local");
@@ -468,13 +483,15 @@ export default function App() {
       .finally(() => {
         if (!cancelled) setReady(true);
       });
+    if (initialPanel === "notes") manager.current?.control([{ action:"preset", preset:"notes" }]);
+    if (initialPanel) manager.current?.show(initialPanel === "notes" ? "editor" : initialPanel);
     return () => {
       cancelled = true;
       alive.current = false;
       renderer.current?.dispose();
       player.current?.dispose();
     };
-  }, [flash]);
+  }, [flash, initialProject, initialPanel, draftKey]);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -494,7 +511,7 @@ export default function App() {
     setSaveState("status.saving");
     let cancelled = false;
     const timer = setTimeout(() => {
-      writeDraft(history.project)
+      writeDraft(history.project, draftKey)
         .then(() => {
           if (!cancelled) setSaveState("status.local");
         })
@@ -506,7 +523,7 @@ export default function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [history.project, ready]);
+  }, [history.project, ready, draftKey]);
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
@@ -540,8 +557,8 @@ export default function App() {
             if (!cancelled) {
               setRenderFailed(true);
               flash(
-                error?.message === "error.renderBudget"
-                  ? "error.renderBudget"
+                ["error.renderBudget","error.scRuntime","error.scVersion"].includes(error?.message)
+                  ? error.message
                   : "error.render",
               );
             }
@@ -608,7 +625,7 @@ export default function App() {
             : 0;
         const started = await player.current!.play(
           result,
-          id.startsWith("loop-") || loopRef.current,
+          shouldLoopPlayback(id, loopRef.current),
           monitor,
           () => {
             if (id === "main") updateCue(duration);
@@ -631,7 +648,7 @@ export default function App() {
         if (token === playToken.current)
           flash(
             error instanceof Error &&
-              error.message === "library.builtinLoadError"
+              ["library.builtinLoadError","error.scRuntime","error.scVersion","error.renderBudget"].includes(error.message)
               ? error.message
               : phase === "render"
                 ? "error.render"
@@ -671,9 +688,12 @@ export default function App() {
   const displayResult =
     auditionResult ??
     (sharesNode(history.project.inputs, previousIds) ? rendered?.result : null);
+  const phrasePlaybackStart = useRef(0);
+  const transportCue = playing?.startsWith("phrase-preview-")
+    ? phrasePlaybackStart.current + progress * playbackDuration.current : cue;
   const timelineDuration = history.project.duration;
   const layerTimelineDuration = timelineScope.project.duration;
-  const layerTimelineCue = timeAtPath(history.project, timelineScope.path, cue) ?? -1;
+  const layerTimelineCue = timeAtPath(history.project, timelineScope.path, transportCue) ?? -1;
   const selectedScopeCue = timeAtPath(history.project, context.path, cue) ?? 0;
   const comparePolish = (original: boolean) => {
     if (
@@ -754,9 +774,7 @@ export default function App() {
       void play(auditionResult, "main", true);
       return;
     }
-    player.current?.setLoop(
-      activePlaybackRef.current?.startsWith("loop-") || loop,
-    );
+    player.current?.setLoop(shouldLoopPlayback(activePlaybackRef.current, loop));
   }, [loop]);
   useEffect(() => {
     const listener = (e: KeyboardEvent) => {
@@ -897,9 +915,10 @@ export default function App() {
     const counters = new Map<string, number>();
     let region;
     for (const n of orderedNotes(score)) {
+      const event = n.id === note.id ? note : n;
       const chosen = selectRegion(
-        score.instruments.find((i) => i.id === n.instrumentId),
-        n,
+        score.instruments.find((i) => i.id === event.instrumentId),
+        event,
         layer.player.noiseSeed,
         counters,
       );
@@ -911,6 +930,7 @@ export default function App() {
     const instrument = score.instruments.find(
       (i) => i.id === note.instrumentId,
     );
+    if(!score.notes.some(n=>n.id===note.id)) region=selectRegion(instrument,note,layer.player.noiseSeed,new Map());
     if (!region || !instrument) {
       flash("roll.unmapped");
       return;
@@ -988,7 +1008,7 @@ export default function App() {
         const next = createTrack(rootCurrent.current, path, action, t(action === 'notes' ? 'add.notesName' : 'add.groupName'));
         editRoot(() => next.root);
         setEditPath(path); setSelected(next.id); setSelection([next.id]);
-        manager.current?.show('inspector');
+        if(action==='notes')expandTrack({path,id:next.id});else manager.current?.show('inspector');
       } catch (error) { flash(error instanceof Error ? error.message : 'error.project'); }
       return;
     }
@@ -997,11 +1017,49 @@ export default function App() {
     else if (action === 'audio') sampleInput.current?.click();
     else compositionInput.current?.click();
   }
-  function chooseNoteVoice(address: NodeAddress) {
-    treeSelect(address);
-    setDefinitionEditor({ base: rootCurrent.current, path: [...address.path], id: address.id, type: 'instrument' });
+  function expandTrack(address: NodeAddress, beat = 0) {
+    if (timelineScope.path.some((id,i)=>id!==address.path[i])) setTimelinePath(address.path);
+    else for (let i=timelineScope.path.length;i<address.path.length;i++) {
+      const group = nodeParent(rootCurrent.current,address.path.slice(0,i)).inputs.find(l=>l.id===address.path[i]);
+      if (group && needsSourceTimeline(group)) {setTimelinePath(address.path);break;}
+    }
+    setGridLocation(previous => ({key: nodeKey(address), beat, revision: previous.revision + 1}));
+    manager.current?.show("editor");
   }
-  function insertSound(child: Project) {
+  function openNoteGrid(address: NodeAddress, beat?: number) {
+    treeSelect(address);
+    const layer = nodeParent(rootCurrent.current,address.path).inputs.find(l=>l.id===address.id);
+    const localTime = timeAtPath(rootCurrent.current,address.path,cue);
+    const target = beat ?? (layer?.player.score && localTime !== undefined && localTime !== null &&
+      localTime >= layer.start && localTime < layer.start + layer.duration ? scoreBeatAtTime(layer,localTime) : 0);
+    expandTrack(address,Math.max(0,target));
+  }
+  function chooseNoteVoice(address: NodeAddress,voiceId?:string,editInitial = false, phrase?: {start: number; cycleOffset: number}) {
+    treeSelect(address);
+    const base=rootCurrent.current, parent=nodeParent(base,address.path);
+    const layer = parent.inputs.find(l=>l.id===address.id);
+    const voices = layer?.player.score?.instruments;
+    const instrument=voices?.find(i=>i.id===voiceId)??voices?.[0];
+    const dependencies=new Set(instrument?.regions.flatMap(r=>[r.assetId,r.releaseAssetId]));
+    const initial=instrument?parseDefinition({schema:'momo.instrument/v1',instrument,assets:Object.fromEntries(Object.entries(parent.assets).filter(([id])=>dependencies.has(id)))}):undefined;
+    let phraseRange;
+    if (phrase && layer?.player.score) {
+      const edge = (beat: number) => timeFromPath(base, address.path,
+        clamp(scoreTimeAtBeat(layer, beat) + phrase.cycleOffset, layer.start, layer.start + layer.duration), cue);
+      const a = edge(phrase.start), b = edge(phrase.start + PHRASE_BEATS);
+      const start = Math.max(0, Math.min(a, b)), end = Math.min(base.duration, Math.max(a, b));
+      if (end > start) phraseRange = { start, end };
+    }
+    setDefinitionEditor({base,path:[...address.path],id:address.id,type:'instrument',instrumentId:instrument?.id,initial,editInitial,phraseRange});
+  }
+  function projectWithBinding(definition: SoundDefinition) {
+    if (!definitionEditor?.id || rootCurrent.current !== definitionEditor.base) throw Error("error.scopeChanged");
+    const { base, path, id, instrumentId } = definitionEditor;
+    const next = updateProjectAtPath(base, path, p => bindDefinition(p, id, definition, instrumentId));
+    assertProjectLimits(next);
+    return next;
+  }
+  function insertSound(child: Project,kind?:import('./soundResources').ResourceKind) {
     if (current.current.inputs.length >= 16) throw Error("error.layers");
     if (
       child.inputs.length === 1 &&
@@ -1011,13 +1069,18 @@ export default function App() {
       !child.controls?.length
     ) {
       const layerId = uid();
-      const append = (p: Project) => appendInstrumentNode(p, child, layerId);
+      const append = (p:Project) => {
+        const next=appendInstrumentNode(p,child,layerId);
+        if (kind==='instrument' && !p.inputs.length && p.duration===DEFAULT_PROJECT_DURATION && !p.videoReference && !p.loopRegion)
+          next.duration=child.duration;
+        return next;
+      };
       assertProjectLimits(
         updateProjectAtPath(rootCurrent.current, pathRef.current, append),
       );
       edit(append);
-      setSelected(layerId);
-      manager.current?.show("inspector");
+      setSelected(layerId); setSelection([layerId]); setSelectedNote('');
+      if(kind==='sound')manager.current?.show('editor');else expandTrack({path:context.path,id:layerId});
       return;
     }
     const { input: layer, assets } = reusableInput(nodeDocument(child)),
@@ -1645,7 +1708,7 @@ export default function App() {
           />
         </label>
         <span className="time-readout">
-          {(previewLayer ? progress * playbackDuration.current : cue).toFixed(
+          {(previewLayer ? progress * playbackDuration.current : transportCue).toFixed(
             3,
           )}{" "}
           <span>/ {timelineDuration.toFixed(2)} s</span>
@@ -1666,7 +1729,7 @@ export default function App() {
         <PlayheadTimeline
           duration={timelineDuration}
           loopRegion={history.project.loopRegion}
-          position={cue}
+          position={transportCue}
           left={displayResult?.left}
           right={displayResult?.right}
           disabled={!auditionResult}
@@ -1742,7 +1805,7 @@ export default function App() {
           onAdd={action => addSound(action, timelineScope.path)} />
       </div>
       <TreeTimeline
-        renderAdd={path => <AddSoundMenu label={t("add.intoGroup")} disabled={ioBusy || !ready || nodeParent(history.project, path).inputs.length >= 16} onAdd={action => addSound(action, path)} />}
+        renderAdd={(path, name) => <AddSoundMenu groupName={name} disabled={ioBusy || !ready || nodeParent(history.project, path).inputs.length >= 16} onAdd={action => addSound(action, path)} />}
         onChooseNoteVoice={chooseNoteVoice}
         renderToolbar={(tools) => (
           <LayerToolbar
@@ -1883,7 +1946,6 @@ export default function App() {
         zoom={zoom}
         onZoom={setZoom}
         playing={playing}
-        previewTime={progress * playbackDuration.current}
         onSelect={treeSelect}
         onClearSelection={() => {
           setSelection([]);
@@ -1895,18 +1957,12 @@ export default function App() {
         onPatch={(address, patch) =>
           editRoot((root) => editNode(root, address, patch))
         }
-        onTiming={(address, patch) =>
+        onTiming={(address, patch, editDuration) =>
           editRoot((root) => {
             const parent = nodeParent(root, address.path),
               active = parent.inputs.find((l) => l.id === address.id)!;
             const inputs = transformLayers(
-              {
-                ...parent,
-                duration: Math.max(
-                  parent.duration,
-                  layerTimelineDuration - (pathOffset(root, address.path) - pathOffset(root, timelineScope.path)),
-                ),
-              },
+              { ...parent, duration: editDuration },
               active,
               patch,
             );
@@ -1920,14 +1976,22 @@ export default function App() {
         onSeekEnd={time => endSeek(timeFromPath(history.project, timelineScope.path, time, cue))}
         onMove={treeMove}
         onPreview={previewNode}
-        onNoteAudition={previewNote}
-        onOpenNotes={(address) => {
-          treeSelect(address);
-          const dock = manager.current;
-          if (!dock) return;
-          if (dock.has("notes")) dock.show("notes");
-          else dock.control([{ action: "preset", preset: "notes" }]);
-        }}
+        onOpenNotes={openNoteGrid}
+        expandedTrack={selectedLayer?.player.score && gridLocation.key === nodeKey({path:context.path,id:selected}) ? gridLocation.key : ""}
+        onCollapseNotes={()=>{stop();setGridLocation(previous=>({...previous,key:""}));}}
+        renderNotes={(timeline) => selectedLayer?.player.score && (
+          <PhraseGrid key={gridLocation.key + ":" + gridLocation.revision}
+                layer={selectedLayer} timeline={timeline}
+                initialBeat={gridLocation.beat}
+                follow={playing === "main"}
+                onSeekTime={time=>{beginSeek();endSeek(timeFromPath(history.project,timelineScope.path,time,cue));}}
+                selectedNote={selectedNote} onSelectNote={setSelectedNote}
+                project={project} onProject={next=>edit(()=>next)}
+                onChoose={(voiceId,editInitial,phrase)=>chooseNoteVoice({path:context.path,id:selectedLayer.id},voiceId,editInitial,phrase)}
+                onWrite={(notes,endBeat)=>{if(selectedLayer)edit(p=>writePhrase(p,selectedLayer.id,notes,endBeat));}}
+                onAudition={note=>previewNote({path:context.path,id:selected},note)}
+          />
+        )}
         onBegin={stop}
       />
       <MacroEditor
@@ -2053,6 +2117,10 @@ export default function App() {
           </span>
         </div>
         <div className="header-actions">
+          {onHome && <button className="text-button" disabled={!ready} onClick={async () => {
+            try { await writeDraft(rootCurrent.current, draftKey); onHome(rootCurrent.current); }
+            catch { flash("status.unavailable"); }
+          }}>{t("studio.home")}</button>}
           <button
             className="icon-button"
             disabled={!history.past.length}
@@ -2136,53 +2204,6 @@ export default function App() {
         <Workbench
           contents={{
             library,
-            notes: (
-              <NotesWorkspace
-                inputs={project.inputs}
-                selected={selected}
-                cue={timeAtPath(history.project, context.path, cue) ?? -1}
-                duration={project.duration}
-                offset={0}
-                onSeekStart={beginSeek}
-                onSeek={time => updateCue(timeFromPath(history.project, context.path, time, cue))}
-                onSeekEnd={time => endSeek(timeFromPath(history.project, context.path, time, cue))}
-                onSelect={(id) => treeSelect({ path: context.path, id })}
-                onBegin={stop}
-                onChange={(note) => {
-                  if (selectedLayer?.player.score)
-                    editRoot((root) =>
-                      editNode(
-                        root,
-                        { path: context.path, id: selectedLayer.id },
-                        {
-                          player: {
-                            score: {
-                              ...selectedLayer.player.score!,
-                              notes: selectedLayer.player.score!.notes.map(
-                                (n) => (n.id === note.id ? note : n),
-                              ),
-                            },
-                          },
-                        },
-                      ),
-                    );
-                }}
-                onAudition={(note) => {
-                  if (selectedLayer)
-                    previewNote(
-                      { path: context.path, id: selectedLayer.id },
-                      note,
-                    );
-                }}
-                ready={!!auditionResult}
-                playing={playing === "main"}
-                onToggle={() => {
-                  if (playing || pendingPlayback) stop();
-                  else if (auditionResult) void play(auditionResult, "main");
-                }}
-                onArrange={() => manager.current?.show("editor")}
-              />
-            ),
             video: (
               <VideoReferencePanel
                 reference={history.project.videoReference}
@@ -2236,8 +2257,8 @@ export default function App() {
                     <p className="inspector-resource-name">{selectedLayer.player.type === "synth" ? (selectedLayer.player.synth?.id === "builtin.oscillator" ? t("definition.defaultSynth") : selectedLayer.player.synth?.name) : selectedLayer.player.score?.instruments.map(i => i.name).join(" · ")}</p>
                     <button onClick={() => {
                       stop();
-                      const initial = selectedLayer.player.type === "synth" ? synthFromPlayer(project, selectedLayer.id)
-                        : selectedLayer.player.score?.instruments[0] ? parseDefinition({ schema: "momo.instrument/v1", instrument: selectedLayer.player.score.instruments[0], assets: project.assets }) : undefined;
+                      if(selectedLayer.player.type==='instrument'){chooseNoteVoice({path:context.path,id:selectedLayer.id});return;}
+                      const initial = synthFromPlayer(project, selectedLayer.id);
                       setDefinitionEditor({ base: rootCurrent.current, path: [...pathRef.current], id: selectedLayer.id, initial, type: selectedLayer.player.type as "instrument" | "synth" });
                     }} className="secondary">{t(selectedLayer.player.type === "instrument" ? (selectedLayer.player.score?.instruments.length ? "add.changeInstrument" : "add.chooseVoice") : "inspector.choose.synth")}</button>
                   </div>
@@ -2253,22 +2274,8 @@ export default function App() {
                       }
                     : undefined
                 }
-                sourceEditor={
-                  selectedLayer?.player.type === "instrument" ? (
-                    <ScoreEditor
-                      key={selectedLayer.id}
-                      project={project}
-                      layer={selectedLayer}
-                      onChange={(next) => edit(() => next)}
-                      onAudition={(note) =>
-                        previewNote(
-                          { path: context.path, id: selectedLayer.id },
-                          note,
-                        )
-                      }
-                    />
-                  ) : undefined
-                }
+                sourceEditor={selectedLayer?.player.score &&
+                  <Button variant="outline" onClick={()=>openNoteGrid({path:context.path,id:selectedLayer.id})}>{t("grid.open")}</Button>}
                 postProcessing={
                   selectedLayer && (
                     <SoundPolish
@@ -2311,7 +2318,7 @@ export default function App() {
           <Check size={12} />
           {t(saveState)}
         </span>
-        <span>{t("app.version")}</span>
+        <span>{t(offline?"studio.offline":"app.version")}</span>
       </footer>
       <input
         type="file"
@@ -2408,17 +2415,26 @@ export default function App() {
       )}
       {definitionEditor && <ResourceManager
         {...resourceProps} selectionOnly bindingType={definitionEditor.type}
-        initialDefinition={definitionEditor.initial}
+        initialDefinition={definitionEditor.initial} editInitial={definitionEditor.editInitial}
+        partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
         stale={history.project !== definitionEditor.base}
-        onClose={() => setDefinitionEditor(undefined)}
-        onInsert={p => {
+        onPreviewPhrase={definitionEditor.phraseRange && ((candidate, key) => {
+          const next = projectWithBinding(candidate);
+          const audition = originalAudition ? beforeSoundPolish(next, { path: definitionEditor.path, id: definitionEditor.id! }) : next;
+          const range = definitionEditor.phraseRange!;
+          phrasePlaybackStart.current = range.start;
+          void play(async () => makeLoop(await renderer.current!.render(audition), { ...range, crossfade: 0 }), key);
+        })}
+        onClose={() => { stop(); setDefinitionEditor(undefined); }}
+        onInsert={(p,kind) => {
           if (rootCurrent.current !== definitionEditor.base) throw Error("error.scopeChanged");
-          insertSound(p); setDefinitionEditor(undefined);
+          insertSound(p,kind); setDefinitionEditor(undefined);
         }}
         onBind={definitionEditor.id ? d => {
-          if (rootCurrent.current !== definitionEditor.base) throw Error("error.scopeChanged");
-          const next = updateProjectAtPath(definitionEditor.base, definitionEditor.path, p => bindDefinition(p, definitionEditor.id!, d));
-          assertProjectLimits(next); editRoot(() => next); setDefinitionEditor(undefined);
+          const next = projectWithBinding(d);
+          editRoot(() => next); setDefinitionEditor(undefined);
+          const address = {path:definitionEditor.path, id:definitionEditor.id!};
+          if(d.schema==="momo.instrument/v1" && gridLocation.key !== nodeKey(address)) expandTrack(address);
         } : undefined}
       />}
     </div>

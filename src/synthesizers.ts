@@ -1,3 +1,4 @@
+import { parseScProgram, type ScProgram } from "./supercollider/program";
 import type { Wave } from "./model";
 import { compileExpression, reservedVariables, type ExpressionContext } from './synthExpression';
 
@@ -11,12 +12,13 @@ export type SynthDefinition = {
   schema: "momo.synth/v1";
   id: string;
   name: string;
-  algorithm: "oscillator-v1" | "expression-v1";
+  algorithm: "oscillator-v1" | "expression-v1" | "supercollider-v1";
+  scProgram?: ScProgram;
   program?: { expression: string; parameters: SynthParameter[] };
   defaults: SynthDefaults;
 };
 // Algorithms are trusted engine implementations, never executable code in imported resources.
-export const SYNTH_ALGORITHMS = ["oscillator-v1", "expression-v1"] as const;
+export const SYNTH_ALGORITHMS = ["oscillator-v1", "expression-v1", "supercollider-v1"] as const;
 export const SYNTH_RANGES = {
   frequency: [20, 20000], endFrequency: [20, 20000], attack: [0, 3],
   release: [0, 5], decay: [0, 10], cutoff: [30, 22000], drive: [0, 10],
@@ -54,6 +56,7 @@ export function parseSynth(raw: unknown): SynthDefinition {
     program = {expression:s.program.expression,parameters};
   }
   return { schema: s.schema, id: s.id, name: s.name.trim(), algorithm: s.algorithm,
+    ...(s.algorithm==="supercollider-v1" ? {scProgram:parseScProgram(s.scProgram)} : {}),
     ...(program ? {program} : {}), defaults: { wave: s.defaults.wave, ...Object.fromEntries(Object.keys(SYNTH_RANGES).map(k => [k, s.defaults[k as keyof typeof SYNTH_RANGES]])) } as SynthDefaults };
 }
 export function synthValues(s: SynthDefinition, raw: Record<string, number> = {}): Record<string, number> {

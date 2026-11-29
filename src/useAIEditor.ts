@@ -106,11 +106,7 @@ export function useAIEditor(props: Props) {
           if(id.startsWith('recording:')||id.startsWith('builtin:'))return {resource:await remoteLegacyResource(id)};
           throw Error('resources.missing');
         }
-        const items=local?(await folderLibrary.list()).map(e=>({...e,id:'local:'+e.id})): [
-          {id:'generator:oscillator',name:t('resources.oscillator'),kind:'synth',category:'uncategorized'},
-          ...PRESETS.map(p=>({id:'preset:'+p.id,name:t('preset.'+p.id),kind:'sound',category:p.category})),
-          ...remoteEntries,
-        ];
+        const items=local?(await folderLibrary.list()).map(e=>({...e,id:'local:'+e.id})):remoteEntries;
         const q=String(args.query??'').toLowerCase(),filtered=items.filter(e=>(!args.kind||e.kind===args.kind)&&JSON.stringify(e).toLowerCase().includes(q));
         const offset=Math.max(0,Number(args.offset)||0);
         return {total:filtered.length,entries:filtered.slice(offset,offset+40),nextOffset:offset+40<filtered.length?offset+40:null,
@@ -148,10 +144,7 @@ export function useAIEditor(props: Props) {
       if (op === 'catalog') {
         const q = String(args.query ?? '').toLowerCase();
         const personal = args.scope === 'personal';
-        const entries = personal ? (await listSavedSounds()).filter(s => !s.deleted).map(s => ({ ...s, id: `saved:${s.id}` })) : [
-          ...PRESETS.map(p => ({ id: `preset:${p.id}`, name: t(`preset.${p.id}`), category: p.category, duration: p.duration })),
-          ...remoteEntries,
-        ];
+        const entries = personal ? (await listSavedSounds()).filter(s => !s.deleted).map(s => ({ ...s, id: `saved:${s.id}` })) : remoteEntries;
         const filtered = entries.filter(s => JSON.stringify(s).toLowerCase().includes(q));
         const offset = Math.max(0, Number(args.offset) || 0);
         return { total: filtered.length, entries: filtered.slice(offset, offset + 40), nextOffset: offset + 40 < filtered.length ? offset + 40 : null };

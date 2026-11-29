@@ -13,7 +13,6 @@ import {
 import JSZip from "jszip";
 import { t } from "./i18n";
 import type { ConnectionStatus } from "./aiConnection";
-import { PRESETS } from "./presets";
 import { download } from "./storage";
 import type { Project } from "./model";
 import { remoteLibraries } from "./remoteSubscriptions";
@@ -288,11 +287,7 @@ export function AITools({
                   JSON.stringify(
                     {
                       schema: "momo.soundforge.catalog/v1",
-                      presets: PRESETS.map((p) => ({
-                        ...p,
-                        inputs: undefined,
-                        id: `preset:${p.id}`,
-                      })),
+                      presets: [],
                       sounds: subscriptions.flatMap((subscription) => subscription.enabled && subscription.index
                         ? subscription.index.entries.map((entry) => ({
                             id: `remote:${subscription.id}:${entry.id}`,

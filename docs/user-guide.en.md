@@ -6,7 +6,7 @@ Create layered game sound effects in your browser using procedural synthesis and
 
 ## Track selection and compact notes
 
-Instrument tracks show a compact note thumbnail by default. Click Notes or double-click an instrument clip to expand the piano roll; Collapse all returns to compact tracks.
+Instrument tracks show a note preview. Click Notes or double-click a clip to unfold the grid inside the track. The tracks share one time ruler, horizontal scroll and zoom. A vertical guide follows the note you drag. With Snap enabled, drag close to a backing note to align onsets, or hold Shift to move freely. Each bar shows its position in seconds on the arrangement timeline. Notes can cross any bar line. Click a bar heading to set the start of the two-bar loop or duplicate range.
 
 Ctrl / Cmd-click toggles selection and Shift-click selects a contiguous range of sibling tracks. A plain click selects one clip. Click empty timeline space or press Esc to clear selection; during a drag, Esc cancels that drag. Drag a selected clip to move the selection together, preserving spacing at project boundaries. Hold Shift while dragging to disable snapping temporarily.
 
@@ -110,7 +110,7 @@ The layer area is an expandable node tree. Select siblings with Ctrl / Shift and
 
 Each sound and group has **Post-processing**. Children are processed first, mixed, then processed by their group. Group all nodes when you want a shared effect. The document root is neutral; final peak protection runs once. Before/after audition bypasses only the selected node, retaining child effects and leaving exports unchanged.
 
-Groups also support crop, speed, loop and reverse. Edit a transformed group on its local timeline using Edit content. A full read includes the child’s effect tail; an explicit crop may truncate it. Each effect tail is limited to four seconds with a fade and notice at the limit; overall rendering also has length and resource budgets.
+Cropped groups expand on the main timeline. Hatching on child clips and note grids marks the time excluded by the parent crop. You can edit the material inside the hatching. Use Edit content for groups with speed changes, looping or reverse playback. A full read includes the child’s effect tail; an explicit crop may truncate it. Each effect tail is limited to four seconds with a fade and notice at the limit; overall rendering also has length and resource budgets.
 
 Row playback starts at the node and includes its descendants and effects, excluding ancestors. Top playback and export always use the complete work. Playheads, snapping, multiselection movement, undo and variation locks remain available. Collapse and before/after states are not saved or recorded in undo.
 
@@ -149,7 +149,7 @@ Use **Add instrument part** to create a playable multi-sample part. Import a por
 
 Open `examples/instruments/flute/phrase.soundforge` for an editable five-note example using 18 real VSCO 2 CE flute recordings (CC0). The matching WAV, portable instrument, event JSON and conversion provenance are included. See [instrument format and integration guide](instruments.md). The 10-second project window and 24 MiB decoded asset budget remain in force. This is a note-event editor, not a full MIDI sequencer or a general SFZ engine; pitch shifting uses ordinary resampling.
 
-Preview, add or open instruments from the sound library. Each is a regular instrument node with notes, rhythm, velocity and sample mappings in the inspector; grouping, post-processing and saving to the library use the normal workflow.
+Preview, add or open instruments from the sound library. Each is a regular instrument node with performance editing in the beat grid and mappings in Edit instrument; grouping, post-processing and saving to the library use the normal workflow.
 
 ## Video reference
 
@@ -163,17 +163,17 @@ There is no fixed creative duration cap. Layer counts, nesting, decoded assets a
 
 ## Workspace layouts and shared controls
 
-The Layout menu provides Sound design, Video sound design and Note editing layouts. Video sound design places the reference picture and sound timeline in the center. Note editing gives the piano roll its own main workspace, with instrument-track selection and project playback. Double-click a note in a track to open the note workspace; return to arrangement through its tab. Layouts, docking, panel visibility, language and appearance are browser preferences and do not change the project, notes or undo history.
+The Layout menu provides Sound design, Video sound design and Music arrangement layouts. Music arrangement keeps the tracks together. Drag a clip header to move the whole part, or unfold Notes and drag one note against the backing track. Click the instrument name to change or edit it. Select a note to open Note properties. The grid’s Score tools (…) menu includes Extend by one bar. Layouts, docking, panel visibility, language and appearance are browser preferences and do not change the project, notes or undo history.
 
 Help and export use shared dialogs with contained Tab focus, Escape dismissal and focus restoration. Video and note toolbars use Workbench controls. Numeric fields allow incomplete text while editing and commit on Enter or blur; Escape cancels an uncommitted edit.
 
 The Work duration and Loop range buttons below the mix waveform open compact settings popovers. Work duration displays milliseconds and offers Keep full sound; a truncation notice stays visible beside the buttons. Loop range contains start/end values and cursor shortcuts, with crossfade and audition under Seam processing. Drag waveform range edges to preview a change and release to commit one undo step; Escape or pointer cancellation discards it. Arrow keys adjust by 0.01 seconds, or 0.001 with Shift. Popover visibility is a UI preference and does not enter project data or undo history.
 
-The Sound layers section has one compact toolbar for Crop, Snap, Duplicate selection, Delete selected, Selection, View and Editing help. Restore full clip appears only when the active layer is cropped; crop mode keeps a short instruction visible. Selection contains grouping, destination selection, alignment and numeric scaling. View contains timeline zoom, Fit width and Collapse all note editors. Shortcut and waveform explanations live in Editing help, while the processing state remains beside the heading with a tooltip. Opening these panels or changing view/snap preferences does not alter the project or undo history.
+The Sound layers section has one compact toolbar for Crop, Snap, Duplicate selection, Delete selected, Selection, View and Editing help. Restore full clip appears only when the active layer is cropped; crop mode keeps a short instruction visible. Selection contains grouping, destination selection, alignment and numeric scaling. View contains timeline zoom and Fit width. Shortcut and waveform explanations live in Editing help, while the processing state remains beside the heading with a tooltip. Opening these panels or changing view/snap preferences does not alter the project or undo history.
 
 Selection (N layers) shows the selected count. Delete selected removes the selected sibling layers in one undo step, including nested contents of selected groups. Selection clears afterward. Delete is scoped to the sound layers area and ignores text fields, popovers and note editors. The inspector delete button still removes only the active layer.
 
-Each layer row also has a trash icon that deletes only that row, independently of the current multi-selection. Nested child layers can be deleted individually, and Undo restores them.
+Use the controls below a track name to audition, mute or solo it. The **⋯** menu lets you lock its variation parameters or delete that track. Deletion applies to the track whose menu you opened and can be undone.
 
 ## Nature ambience
 

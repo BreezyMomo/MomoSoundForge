@@ -1,12 +1,6 @@
 import { createLayoutModel, type LayoutNode } from "@momo/workbench/layout";
 export const SOUND_PANELS = [
   { id: "video", title: "video.title", showEdge: "top", dockRatio: { y: 0.4 } },
-  {
-    id: "notes",
-    title: "notes.panel",
-    showEdge: "left",
-    dockRatio: { x: 0.65 },
-  },
   { id: "library", title: "panel.library", showEdge: "left" },
   { id: "editor", title: "panel.editor" },
   { id: "inspector", title: "panel.inspector", showEdge: "right" },
@@ -75,8 +69,8 @@ export function createSoundLayout(compact = false) {
       }),
       notes: () => ({
         root: compact
-          ? stack("compact-notes", ["notes", "editor", "inspector", "library"])
-          : columns(stack("note-main", ["notes", "editor"])),
+          ? stack("compact-notes", ["editor", "inspector", "library"])
+          : columns(stack("note-main", ["editor"])),
         floats: [],
       }),
     },

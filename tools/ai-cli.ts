@@ -1,6 +1,5 @@
 import { openResourceGraph } from '../src/resourceGraph';
 import { fetchRemoteIndex, createRemoteLoader, remoteIndexUrl } from '../src/remoteLibrary';
-import { PRIMARY_SOUND_LIBRARY_URL, relocatedSoundLibrary } from '../src/officialSoundLibraries';
 import { createSamplePreparer } from '../src/prepareSamples';
 import { packProject, unpackProject, packResource, unpackResource } from '../src/resourcePackage';
 import { createAudioReader } from '../src/sharedAudio';
@@ -11,6 +10,8 @@ import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { makeProject, makeLayer, parseProject, projectForSave, encodeSamples, MAX_ASSET_BYTES, MAX_SAMPLE_FRAMES, type Project } from '../src/model';
+import { prepareScEngine } from '../src/supercollider/runtime';
+import { usesSuperCollider } from '../src/supercollider/program';
 import { renderProject, encodeWav } from '../src/engine';
 import { applyEdits, AUTHORING_SCHEMA, projectScoreIssues } from '../src/aiAuthoring';
 import { fromPreset, PRESETS } from '../src/presets';
@@ -35,10 +36,20 @@ const sampleBase = () => {
 };
 const download = options['--site'] ? (url: string) =>
   fetch(url, { signal: AbortSignal.timeout(30000), redirect: 'error' }) : undefined;
-const prepare = createSamplePreparer(url => {
+const prepareSamples = createSamplePreparer(url => {
   if (!options['--site']) throw Error('Required recording is not embedded; pass --site EDITOR_URL to load it.');
   return download!(url);
 }, sampleBase());
+async function prepare(project: Project) {
+  if(usesSuperCollider(project)) await prepareScEngine(async () => {
+    const bytes = await readFile(new URL("./clockwork-scsynth.wasm",import.meta.url)).catch(error=>{
+      if(error.code!=="ENOENT")throw error;
+      return readFile(fileURLToPath(import.meta.resolve("supersonic-scsynth-core/wasm/clockwork-scsynth.wasm")));
+    });
+    return Uint8Array.from(bytes).buffer;
+  });
+  return prepareSamples(project);
+}
 const audioReader = createAudioReader(url => { if (!download) throw Error('Pass --site to collect built-in audio dependencies.'); return download(url); }, sampleBase());
 const save = async (p: Project) => write(need('--out'), await packProject(parseProject(projectForSave(p)),audioReader));
 
@@ -86,10 +97,8 @@ async function run() {
     return console.log(JSON.stringify({peak:audio.peak,rms:audio.rms,listeningVerified:false}));
   }
   if (command === 'catalog') {
-    const configured = remoteIndexUrl(options['--url'] || process.env.VITE_SOUND_LIBRARY_URL || PRIMARY_SOUND_LIBRARY_URL);
-    const url = relocatedSoundLibrary(configured)?.url ?? configured;
-    const index = await fetchRemoteIndex(url);
-    return console.log(JSON.stringify({ presets: PRESETS.map(p => ({ id: p.id, duration: p.duration })), sounds: index.entries.map(({ preview, ...entry }) => entry) }));
+    const index = options['--url'] ? await fetchRemoteIndex(remoteIndexUrl(options['--url'])) : undefined;
+    return console.log(JSON.stringify({ presets: [], sounds: index?.entries.map(({ preview, ...entry }) => entry) ?? [] }));
   }
   if (command === 'new') {
     if (options['--preset'] && !PRESETS.some(p => p.id === options['--preset'])) throw Error('Unknown preset');
@@ -155,7 +164,7 @@ async function run() {
     p.inputs = recipe.notes.map((n: any, i: number) => makeLayer({ id: `${recipe.id}-${i}`, name: `MIDI ${n.midi}`, start: n.startSeconds, duration: n.durationSeconds, wave: n.wave ?? bank.renderSettings.defaultWave,
       frequency: hz(n.midi), endFrequency: hz(n.endMidi ?? n.midi), gain: 0.35 * n.velocity / 127, attack: n.attackSeconds ?? Math.min(bank.renderSettings.defaultAttackSeconds, n.durationSeconds * 0.2),
       release: Math.min(bank.renderSettings.defaultReleaseSeconds, n.durationSeconds * 0.3), decay: n.decay ?? bank.renderSettings.defaultDecay, cutoff: bank.renderSettings.cutoffHz }));
-    const initial = renderProject(parseProject(p)); p.master = Math.min(1.5, bank.renderSettings.targetPeak / Math.max(1e-9, initial.peak));
+    const initial = renderProject(await prepare(parseProject(p))); p.master = Math.min(1.5, bank.renderSettings.targetPeak / Math.max(1e-9, initial.peak));
     return save(p);
   }
   throw Error('Unknown command. Run help.');

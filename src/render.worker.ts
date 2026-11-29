@@ -1,8 +1,16 @@
 import { renderProject } from "./engine";
 import type { Project } from "./model";
-self.onmessage = (event: MessageEvent<{ id: number; project: Project }>) => {
+import wasmUrl from "supersonic-scsynth-core/wasm/clockwork-scsynth.wasm?url";
+import { usesSuperCollider } from "./supercollider/program";
+import { prepareScEngine } from "./supercollider/runtime";
+self.onmessage = async (event: MessageEvent<{ id: number; project: Project }>) => {
   const { id, project } = event.data;
   try {
+    if (usesSuperCollider(project)) await prepareScEngine(async () => {
+      const response = await fetch(wasmUrl);
+      if (!response.ok) throw Error("error.scRuntime");
+      return response.arrayBuffer();
+    });
     const result = renderProject(project);
     self.postMessage(
       { id, result },
@@ -18,6 +26,6 @@ self.onmessage = (event: MessageEvent<{ id: number; project: Project }>) => {
       },
     );
   } catch (error) {
-    self.postMessage({ id, error: error instanceof Error && error.message === "error.renderBudget" ? error.message : "error.render" });
+    self.postMessage({ id, error: error instanceof Error && ["error.renderBudget","error.scVersion","error.scRuntime"].includes(error.message) ? error.message : "error.render" });
   }
 };

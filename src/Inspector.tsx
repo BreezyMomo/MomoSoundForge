@@ -251,7 +251,7 @@ export function Inspector({
           </InspectorSection>
           {type === "synth" && <InspectorSection key={`synthesis:${sourceKind}`} id={`synthesis:${sourceKind}`}
             title={t("inspector.synthesis")}>
-            {layer.player.synth?.algorithm !== "expression-v1" && <label className="text-field">
+            {(layer.player.synth?.algorithm ?? "oscillator-v1") === "oscillator-v1" && <label className="text-field">
               <span>{t("prop.wave")}</span>
               <select value={layer.player.wave} onChange={e => onChange("wave", e.target.value)}>
                 {["sine", "triangle", "saw", "square", "noise"].map(w => <option value={w} key={w}>{t(`wave.${w}`)}</option>)}
@@ -264,7 +264,7 @@ export function Inspector({
                 onValueCommit={value => onChange("synthValues", { ...layer.player.synthValues, [p.variable]: value })} />
             </label>)}
             {range("generatorDuration", "inspector.generatorDuration", 0.01, Math.max(10, layer.player.duration), 0.01, "s")}
-            {(layer.player.synth?.algorithm === "expression-v1" || layer.player.wave !== "noise") && <>
+            {(layer.player.synth?.algorithm !== "oscillator-v1" || layer.player.wave !== "noise") && <>
               {range("frequency", "prop.frequency", 20, 20000, 1, "Hz")}
               {range("endFrequency", "prop.endFrequency", 20, 20000, 1, "Hz")}
             </>}

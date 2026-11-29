@@ -1,5 +1,5 @@
 import { createRemoteLoader, fetchRemoteIndex, remoteIndexUrl, REMOTE_LIMITS, type RemoteIndex } from './remoteLibrary';
-import { PRIMARY_SOUND_LIBRARY_URL, relocatedSoundLibrary, SUPPLEMENTAL_SOUND_LIBRARY_URLS } from './officialSoundLibraries';
+import { isFormerDefault, relocatedSoundLibrary } from './officialSoundLibraries';
 
 export type Subscription = { id:string; name:string; url:string; enabled:boolean; libraryId?:string; official?:boolean; autoName?:boolean };
 export type RemoteState = Subscription & { index?:RemoteIndex; loading?:boolean; error?:string };
@@ -26,8 +26,9 @@ export class RemoteLibraries {
         moved ||= Boolean(relocation);
         return {id:s.id,name:s.name,url,enabled:s.enabled,libraryId:s.libraryId,official:s.id==='official',autoName:s.autoName===true,...relocation};
       });
-      if(moved){
-        try{this.persist(this.states);}catch{/* Storage can be read-only. Keep the relocated subscriptions in memory. */}
+      this.states=this.states.filter(s=>!isFormerDefault(s.id,s.url,s.libraryId));
+      if(moved||this.states.length!==saved.length){
+        try{this.persist(this.states);}catch{/* Keep the updated list in memory when storage is read-only. */}
       }
     }catch{this.states=defaults;}
   }
@@ -73,20 +74,5 @@ export class RemoteLibraries {
   start(){for(const s of this.states)if(s.enabled&&!s.index&&!s.loading)void this.refresh(s.id);}
   loader(s:RemoteState){if(!s.index)throw Error('remote.invalid');return createRemoteLoader(s.index,s.url,this.fetcher);}
 }
-export function parseRemoteLibraryUrls(raw:string, excluded=''){
-  const current=(value:string)=>{const url=remoteIndexUrl(value);return relocatedSoundLibrary(url)?.url??url;};
-  const excludedUrl=excluded?current(excluded):'';
-  return [...new Set(raw.split(/[\r\n,]+/).map(value=>value.trim()).filter(Boolean).map(current).filter(url=>url!==excludedUrl))];
-}
-// The editor is a framework; factory resources live in the published library
-// and are discovered from its self-describing index at runtime.
-const base=import.meta.env?.VITE_SOUND_LIBRARY_URL || PRIMARY_SOUND_LIBRARY_URL;
-const baseIndex=new URL('index.json',new URL(base,typeof document==='undefined'?'http://localhost/':document.baseURI)).href;
-const defaultUrl=relocatedSoundLibrary(baseIndex)?.url??baseIndex;
-const configuredUrls=parseRemoteLibraryUrls(
-  import.meta.env?.VITE_SOUND_LIBRARY_URLS ?? SUPPLEMENTAL_SOUND_LIBRARY_URLS.join(','),
-  defaultUrl,
-);
-const externalDefaults:Subscription[]=configuredUrls.map((url:string,index:number)=>({id:`external-${index+1}`,name:'External sound library',url,enabled:true,autoName:true}));
 let browserStorage:Storage|undefined;try{browserStorage=globalThis.localStorage;}catch{/* browsing without persistent preferences */}
-export const remoteLibraries=new RemoteLibraries([{id:'official',name:'Momo SoundForge',url:defaultUrl,enabled:true,libraryId:'momo-official-sounds',official:true},...externalDefaults],browserStorage);
+export const remoteLibraries=new RemoteLibraries([],browserStorage);

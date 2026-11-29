@@ -1,4 +1,4 @@
-import { resourceFromDefinition, parseResource, resourceProject, RESOURCE_BYTES, type SoundResource, type ResourceKind } from './soundResources';
+import { validMethod, generationMethod, type GenerationMethod, resourceFromDefinition, parseResource, resourceProject, RESOURCE_BYTES, type SoundResource, type ResourceKind } from './soundResources';
 import { sealResource, openResourceGraph, GRAPH_BYTES, type ResourceGraph } from './resourceGraph';
 import { AUDIO_BYTES, registerAudioProvider, audioReference, readAudio, canonical, cacheAudio, compressAudio, decompressAudio } from './sharedAudio';
 import { uid } from './model';
@@ -6,7 +6,7 @@ import { recordingResource, recordingSummaries, parseRecordingSummaries, type Re
 import type { InstrumentDefinition } from './soundDefinitions';
 import type { RecordingDefinition } from './recordingDefinition';
 
-export type ResourceEntry = Omit<SoundResource, 'schema' | 'payload'> & { contentId?:string; file: string; hash: string; updatedAt: number; duration?:number;layerCount?:number;recordings?:RecordingSummary[];sourceFingerprint?:string;sourceResourceIds?:string[] };
+export type ResourceEntry = Omit<SoundResource, 'schema' | 'payload'> & { generation?:GenerationMethod; contentId?:string; file: string; hash: string; updatedAt: number; duration?:number;layerCount?:number;recordings?:RecordingSummary[];sourceFingerprint?:string;sourceResourceIds?:string[] };
 export type LibraryIssue = { file: string; name?: string; reason: string };
 export class LibraryIssueError extends Error {
   constructor(public readonly issue: LibraryIssue) { super(issue.reason); }
@@ -108,7 +108,7 @@ export class FolderLibrary {
         if (!e || !pathOK.test(e.file) || typeof e.id !== 'string' || !/^[a-zA-Z0-9-]{1,120}$/.test(e.id) ||
           e.file !== `resources/${e.id}-v${e.version}-${e.hash}.sfresource` || !/^[a-f0-9]{64}$/.test(e.hash) || !Number.isSafeInteger(e.version) || e.version < 1 ||
           typeof e.name !== 'string' || !e.name.trim() || e.name.length > 120 || !['recording','synth','instrument','sound'].includes(e.kind) ||
-          typeof e.category !== 'string' || e.category.length > 120 || typeof e.description !== 'string' || e.description.length > 2000 || !Number.isFinite(e.updatedAt) ||
+          (e.generation!==undefined&&!validMethod(e.generation)) || typeof e.category !== 'string' || e.category.length > 120 || typeof e.description !== 'string' || e.description.length > 2000 || !Number.isFinite(e.updatedAt) ||
           !Array.isArray(e.preview) || e.preview.length > 160 || e.preview.some(x => !Number.isFinite(x) || Math.abs(x) > 1)) throw Error('resources.entryInvalid');
         if (counts.get(e.id)! > 1) throw Error('resources.entryDuplicate');
         if (e.kind==='sound' && (!Number.isFinite(e.duration)||e.duration!<0.1||!Number.isInteger(e.layerCount)||e.layerCount!<0||e.layerCount!>128)) throw Error('resources.entryInvalid');
@@ -205,7 +205,7 @@ export class FolderLibrary {
     const digest=await hash(bytes),file=`resources/${r.id}-v${r.version}-${digest}.sfresource`;
     await this.write(folder,file,bytes);
     const {payload:_payload,schema:_schema,...meta}=r;
-    const extra:Partial<ResourceEntry>={};
+    const extra:Partial<ResourceEntry>={generation:generationMethod(r)};
     if(r.kind==='recording'||r.kind==='synth')extra.sourceFingerprint=await this.sourceFingerprint(r);
     if(r.kind==='instrument')extra.recordings=recordingSummaries(r.payload as InstrumentDefinition);
     if(r.kind==='sound'){const p=resourceProject(r);const count=(p:ReturnType<typeof resourceProject>):number=>p.inputs.reduce((n,l)=>n+1+(l.player.mix?count(l.player.mix):0),0);extra.duration=p.duration;extra.layerCount=count(p);}

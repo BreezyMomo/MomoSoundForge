@@ -19,8 +19,8 @@ import {
 } from "./timeline";
 import { Waveform } from "./Waveform";
 import { t } from "./i18n";
-import { NoteRoll } from "./NoteRoll";
-import type { NoteEvent } from "./instruments";
+import { NotePreview } from "./NoteRoll";
+import { scoreBeatAtTime } from "./noteEditing";
 
 type Gesture = {
   pointerId: number;
@@ -41,10 +41,10 @@ export function TimelineClip({
   sampleRate = 48000,
   moveOnly = false,
   projectDuration,
+  editDuration = projectDuration,
   position,
   snapTargets = [],
   displayLayer,
-  constrain,
   disabledParameters = [],
   onPreview,
   data,
@@ -53,9 +53,7 @@ export function TimelineClip({
   onClearSelection,
   onBegin,
   onCommit,
-  onNoteChange,
-  onNoteAudition,
-  onExpandNotes,
+  onOpenNotes,
 }: {
   layer: PlayerInput;
   offset?: number;
@@ -63,10 +61,10 @@ export function TimelineClip({
   sampleRate?: number;
   moveOnly?: boolean;
   projectDuration: number;
+  editDuration?: number;
   position: number;
   snapTargets?: number[];
   displayLayer?: PlayerInput;
-  constrain?: (next: PlayerInput) => PlayerInput;
   disabledParameters?: string[];
   onPreview?: (next: PlayerInput | null) => void;
   data?: Float32Array;
@@ -79,9 +77,7 @@ export function TimelineClip({
   onClearSelection?: () => void;
   onBegin: () => void;
   onCommit: (timing: LayerPatch) => void;
-  onNoteChange?: (note: NoteEvent) => void;
-  onNoteAudition?: (note: NoteEvent) => void;
-  onExpandNotes?: () => void;
+  onOpenNotes?: (beat: number) => void;
 }) {
   // Keep the source identity stable during selection and drag-preview renders.
   // Only a real source edit or parent-group move should invalidate a gesture.
@@ -92,8 +88,12 @@ export function TimelineClip({
   const lane = useRef<HTMLDivElement>(null),
     gesture = useRef<Gesture | null>(null);
   const selectOnClick = useRef(false);
-  const waveform = useRef(data);
-  if (data) waveform.current = data;
+  // A committed trim can be shown before its new audio buffer arrives.
+  // Keep the old buffer paired with the source window it actually rendered.
+  const waveform = useRef<{ data: Float32Array; layer: PlayerInput; sampleRate: number } | null>(null);
+  if (data && waveform.current?.data !== data) {
+    waveform.current = { data, layer: sourceLayer, sampleRate };
+  }
   const [draft, setDraft] = useState<PlayerInput | null>(null);
   const timing = displayLayer ?? draft ?? layer;
   const changed = (a: PlayerInput, b: PlayerInput) =>
@@ -106,7 +106,6 @@ export function TimelineClip({
     original: PlayerInput,
     mode: ClipEdit | CropEdit | "attack" | "release",
     delta: number,
-    duration: number,
     step: number,
   ): PlayerInput => {
     if (mode === "attack" || mode === "release")
@@ -125,14 +124,12 @@ export function TimelineClip({
           ),
         },
       });
-    if (mode === "cropStart" || mode === "cropEnd")
-      return patchLayer(original, {
-        ...adjustCrop(original, mode, Math.round(delta / step) * step),
-      });
-    return patchLayer(
-      original,
-      editClip(original, mode, delta, duration, step),
-    );
+    // Pointer positions use the outer ruler. Clip edits and their bounds belong to the parent mix.
+    const local = { ...original, start: original.start - offset };
+    const patch = mode === "cropStart" || mode === "cropEnd"
+      ? adjustCrop(local, mode, Math.round(delta / step) * step)
+      : editClip(local, mode, delta, editDuration, step);
+    return patchLayer(original, { ...patch, start: (patch.start ?? local.start) + offset });
   };
   const finish = (commit: boolean) => {
     const active = gesture.current;
@@ -209,7 +206,6 @@ export function TimelineClip({
       active.layer,
       active.mode,
       (dx / active.width) * active.projectDuration,
-      active.projectDuration,
       event.shiftKey ? 0.001 : 0.01,
     );
     if (
@@ -251,11 +247,9 @@ export function TimelineClip({
         active.layer,
         active.mode,
         delta + shift,
-        active.projectDuration,
         0.000001,
       );
     }
-    active.timing = constrain?.(active.timing) ?? active.timing;
     setDraft(active.timing);
     onPreview?.(active.timing);
   };
@@ -285,7 +279,6 @@ export function TimelineClip({
         layer,
         mode,
         event.key === "ArrowLeft" ? -step : step,
-        projectDuration,
         step,
       );
     if (changed(layer, next)) onCommit(next);
@@ -322,7 +315,13 @@ export function TimelineClip({
   const showReference = !timing.loop && !moveOnly && !!draft && (gesture.current?.mode === 'start' || gesture.current?.mode === 'end');
   const croppedBefore = !timing.loop && reference.before > 0.000001;
   const croppedAfter = !timing.loop && reference.after > 0.000001;
-  const waveformStart = Math.round((layer.reverse ? layer.sourceEnd-timing.sourceEnd : timing.sourceStart-layer.sourceStart) / layer.speed * sampleRate);
+  const rendered = waveform.current;
+  const renderedLayer = rendered?.layer ?? layer;
+  const framesPerSourceSecond = (rendered?.sampleRate ?? sampleRate) / renderedLayer.speed;
+  const waveformStart = Math.round((renderedLayer.reverse
+    ? renderedLayer.sourceEnd - timing.sourceEnd
+    : timing.sourceStart - renderedLayer.sourceStart) * framesPerSourceSecond);
+  const waveformFrames = Math.round(visibleBody * timing.speed * framesPerSourceSecond);
   const bodyFrames = Math.round(layer.duration * sampleRate);
   const fadeIn = Math.min(1, timing.player.attack / (timing.player.duration || timing.duration));
   const fadeOut = Math.min(1, timing.player.release / (timing.player.duration || timing.duration));
@@ -367,8 +366,8 @@ export function TimelineClip({
       <div
         className={`layer-clip ${draft ? "is-dragging" : ""} ${croppedBefore ? "is-cropped-before" : ""} ${croppedAfter ? "is-cropped-after" : ""}`}
         style={{
-          left: `clamp(0px,${Math.min(100, (timing.start / projectDuration) * 100)}%,calc(100% - 28px))`,
-          width: `${Math.max(0, (Math.min(timing.duration, projectDuration - timing.start) / projectDuration) * 100)}%`,
+          left: `${(timing.start / projectDuration) * 100}%`,
+          width: `${(visibleBody / projectDuration) * 100}%`,
         }}
       >
         <button
@@ -380,7 +379,11 @@ export function TimelineClip({
               : "editor.clipDragHint",
           )}
           {...events("move")}
-          onDoubleClick={onExpandNotes}
+          onDoubleClick={onOpenNotes && (e => {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const seconds = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) * visibleBody;
+            onOpenNotes(scoreBeatAtTime(sourceLayer, sourceLayer.start + seconds));
+          })}
         >
           <span className="clip-label">
             {seconds(timing.start)} s · {seconds(timing.duration)} s
@@ -392,27 +395,15 @@ export function TimelineClip({
               ` · ${timing.speed.toFixed(2)}×`}
           </span>
           <Waveform
-            data={waveform.current}
+            data={rendered?.data}
             label={layer.name}
             startFrame={waveformStart}
-            endFrame={waveformStart + Math.round(visibleBody * sampleRate)}
+            endFrame={waveformStart + waveformFrames}
           />
         </button>
-        {sourceLayer.player.type === "instrument" &&
-          !sourceLayer.loop &&
-          sourceLayer.player.score &&
-          onNoteChange &&
-          onNoteAudition && (
-            <NoteRoll
-              layer={sourceLayer}
-              compact
-              onChange={onNoteChange}
-              onAudition={onNoteAudition}
-              onSelect={onSelect}
-              onBegin={onBegin}
-              onExpand={onExpandNotes}
-            />
-          )}
+        {timing.player.score && !timing.loop && visibleBody > 0 && (
+          <NotePreview layer={timing} visibleDuration={visibleBody} />
+        )}
         {!moveOnly && (
           <>
             <button
