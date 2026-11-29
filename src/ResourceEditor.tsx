@@ -1,5 +1,5 @@
 import { packResource } from './resourcePackage';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Button, Dialog, DialogContent, DialogTitle, DialogDescription, DialogHeader, DialogFooter, WorkbenchNumberInput } from '@momo/workbench/react';
 import { t } from './i18n';
 import { BASIC_SYNTH, SYNTH_RANGES, type SynthDefinition, type SynthParameter } from './synthesizers';
@@ -7,21 +7,26 @@ import { folderLibrary, LibraryIssueError } from './folderLibrary';
 import { createResourceDraft, changeResourceDraft, travelResourceDraft } from './resourceDraft';
 import { parseResource, resourceProject, type SoundResource } from './soundResources';
 import type { InstrumentDefinition } from './soundDefinitions';
-import { uid, type Project, type SampleAsset, type RenderResult } from './model';
-import { InstrumentEditor, type ChooseInstrumentSource } from './InstrumentEditor';
+import { uid, type Project, type RenderResult } from './model';
+import { InstrumentEditor, InstrumentRangeControls, type ChooseInstrumentSource } from './InstrumentEditor';
+import { editInstrumentCode, instrumentCodeProgram, sharedInstrumentVoice } from './instrumentEditing';
 import { download, safeFilename } from './storage';
 import { SOUND_CATEGORIES } from './libraryPreferences';
 import type { RecordingDefinition } from './recordingDefinition';
 import { pitchName } from './noteEditing';
+import { compileAuthoredSynth, MAX_SC_SOURCE, ScSyntaxError } from './supercollider/authoredSynth';
+import { withScSource } from './supercollider/parameters';
+import type { AuthoredProgram } from './supercollider/program';
+import { ScParameterEditor } from './ScParameterEditor';
 import './resources.css';
 
-export const resourceError = (e:unknown):string => e instanceof LibraryIssueError ? t('resources.fileProblem',e.issue.name??e.issue.file,e.issue.file,t(e.issue.reason==='resources.verify'?'resources.loadVerify':e.issue.reason)) : t(e instanceof Error && /^(remote\.|instrument\.|resources\.|library\.|error\.|score\.|definition\.)/.test(e.message) ? e.message : 'resources.error');
+export const resourceError = (e:unknown):string => e instanceof ScSyntaxError ? t('resources.scSyntax',e.line,e.near) : e instanceof LibraryIssueError ? t('resources.fileProblem',e.issue.name??e.issue.file,e.issue.file,t(e.issue.reason==='resources.verify'?'resources.loadVerify':e.issue.reason)) : t(e instanceof Error && /^(remote\.|instrument\.|resources\.|library\.|error\.|score\.|definition\.)/.test(e.message) ? e.message : 'resources.error');
 export function NumberSetting({label,value,min=-1e6,max=1e6,step=1,onChange}: {label:string;value:number;min?:number;max?:number;step?:number;onChange:(n:number)=>void}) {
   return <label className="resource-field"><span>{label}</span><WorkbenchNumberInput label={label} value={value} min={min} max={max} step={step} onValueCommit={onChange}/></label>;
 }
-export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,onOpen,onPreview,onStop,playback,binding=false,onChooseSource,onRender,onSaved,onPersisted,saveAndBindNote}: {
-  initial:SoundResource;owned?:boolean;onClose:()=>void;onUse:(r:SoundResource)=>Promise<void>|void;onPreview:(p:Project,key:string)=>void;onStop:()=>void;playback:string|null;
-  onImportAudio:(file:File)=>Promise<SampleAsset>;currentAssets?:Project['assets'];binding?:boolean;
+export function ResourceEditor({initial,currentAssets,owned=false,newInstrument=false,onClose,onUse,onOpen,onPreview,onStop,playback,binding=false,onChooseSource,onRender,onSaved,onPersisted,saveAndBindNote}: {
+  initial:SoundResource;owned?:boolean;newInstrument?:boolean;onClose:()=>void;onUse:(r:SoundResource)=>Promise<void>|void;onPreview:(p:Project,key:string)=>void;onStop:()=>void;playback:string|null;
+  currentAssets?:Project['assets'];binding?:boolean;
   onOpen?:(r:SoundResource,owned:boolean,destination:number)=>void;
   onPersisted?:(r:SoundResource,destination:number)=>void;
   onChooseSource:ChooseInstrumentSource;onRender:(p:Project)=>Promise<RenderResult>;
@@ -29,7 +34,26 @@ export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,
 }) {
   const [history,setHistory]=useState(()=>createResourceDraft(structuredClone(initial))), [closing,setClosing]=useState(false);
   const draft=history.present, dirty=draft!==history.baseline;
-  const emptyInstrument=draft.kind==='instrument'&&!(draft.payload as InstrumentDefinition).instrument.regions.length;
+  const instrument=draft.kind==='instrument'?draft.payload as InstrumentDefinition:undefined;
+  const emptyInstrument=instrument && !instrument.instrument.regions.length;
+  const instrumentProgram=useMemo(()=>instrument?.instrument.regions[0]?.synth?.scProgram?.voice==='authored-v1'
+    ? instrumentCodeProgram(sharedInstrumentVoice(instrument)) : undefined,[instrument]);
+  const [codeOpen,setCodeOpen]=useState(false);
+  const codeFile=useRef<HTMLInputElement>(null);
+  const codeField=useRef<HTMLTextAreaElement>(null);
+  useEffect(()=>{if (codeOpen && newInstrument) codeField.current?.select();},[codeOpen,newInstrument]);
+  const synth=draft.kind==='synth'?draft.payload as SynthDefinition:undefined;
+  const authored=instrumentProgram ?? (synth?.scProgram?.voice==='authored-v1'?synth.scProgram:undefined);
+  const scIssue=useMemo(()=>{
+    if(!authored)return null;
+    try{compileAuthoredSynth(authored.source);return null;}catch(e){return resourceError(e);}
+  },[authored?.source]);
+  const editingInstrumentCode=!!instrumentProgram && (codeOpen || !!scIssue);
+  const lastValidCode=useRef(instrumentProgram);
+  useEffect(()=>{
+    if (!scIssue) lastValidCode.current=instrumentProgram;
+  },[instrumentProgram,scIssue]);
+  const incomplete=emptyInstrument||!!scIssue;
   const editGroup=useRef<{element:Element|null;time:number}>({element:null,time:0});
   const [error,setError]=useState(''), [status,setStatus]=useState(''), [busy,setBusy]=useState(false), [target,setTarget]=useState(owned?{id:initial.id,version:initial.version}:undefined);
   const isOwn=!!target;
@@ -47,6 +71,29 @@ export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,
     setHistory(h=>changeResourceDraft(h,r,coalesce));setStatus('');setError('');
   };
   const travel=(redo=false)=>{if(busy||closing)return;onStop();editGroup.current={element:null,time:0};setHistory(h=>travelResourceDraft(h,redo));setStatus('');setError('');};
+  const editSc = (next:AuthoredProgram, importedName?:string) => {
+    if (instrument) {
+      const payload=editInstrumentCode(instrument,next,lastValidCode.current,importedName);
+      const name=newInstrument && draft.name===initial.name && importedName ? importedName : draft.name;
+      change({...draft,name,payload});
+      return;
+    }
+    if (!synth) return;
+    let defaults = synth.defaults;
+    try {
+      const freq = Math.min(20000,Math.max(20,compileAuthoredSynth(next.source).defaults.freq ?? 440));
+      next = withScSource(next,next.source);
+      defaults = {...defaults,frequency:freq,endFrequency:freq};
+    } catch { /* Keep incomplete source editable and undoable. */ }
+    change({...draft,payload:{...synth,defaults,scProgram:next}});
+  };
+  const importInstrumentCode=(file:File)=>void act(async()=>{
+    if (!instrumentProgram) return;
+    if (file.size>MAX_SC_SOURCE*4) throw Error('resources.scBudget');
+    const source=await file.text();
+    if (source.length>MAX_SC_SOURCE) throw Error('resources.scBudget');
+    if (alive.current) editSc({engine:instrumentProgram.engine,voice:'authored-v1',source},file.name.replace(/\.scd$/i,'').trim().slice(0,120));
+  });
   const clean=()=>{
     const payload=structuredClone(draft.payload) as SynthDefinition | InstrumentDefinition | Record<string,unknown>;
     if(draft.kind==='synth') (payload as SynthDefinition).name=draft.name;
@@ -66,7 +113,20 @@ export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,
     if(alive.current){const identity={id:r.id,version:entry.version};setTarget(identity);savedTarget.current=identity;setHistory(h=>({...h,baseline:h.present}));editGroup.current={element:null,time:0};setStatus(t('resources.saved'));onPersisted?.({...r,version:entry.version},destination.current);}
     if(alive.current&&onSaved){try{await onSaved({...r,version:entry.version});}catch{throw Error('instrument.savedBindFailed');}}
   });
+  const saveInstrumentFile=newInstrument&&!isOwn;
+  const exportFile=()=>void act(async()=>{
+    const r=clean(), filename=safeFilename(r.name)+'.sfresource';
+    const bytes=await packResource(r);
+    download(new Uint8Array(bytes).buffer,filename,'application/zip');
+    if (alive.current && saveInstrumentFile) {
+      setHistory(h=>({...h,baseline:draft}));
+      editGroup.current={element:null,time:0};
+      setStatus(t('instrument.fileReady',filename));
+    }
+  });
   const close=()=>{if(busy||closing)return;if(dirty){onStop();setClosing(true);}else onClose();};
+  const parameterEditor=authored&&!scIssue&&<ScParameterEditor program={authored} instrument={!!instrument} onProgram={editSc}
+    onSource={source=>editSc({...authored,source})} onError={e=>setError(resourceError(e))}/>;
   return <Dialog open onOpenChange={open=>{if(!open)close();}}><DialogContent className={'resource-dialog'+(draft.kind==='instrument'?' instrument-resource-dialog':'')} showCloseButton={false} onKeyDown={e=>{
       // Portal events bubble through parents: only the nearest resource dialog owns this shortcut.
       const owner=(e.target as HTMLElement).closest('.resource-dialog');
@@ -76,15 +136,16 @@ export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,
         e.preventDefault();e.stopPropagation();travel(e.shiftKey||e.key.toLowerCase()==='y');
       }
     }}>
-    <header className="resource-header"><DialogTitle>{draft.kind==='instrument'?t('grid.editInstrument'):t('resources.edit')+' · '+t('resources.'+draft.kind)}</DialogTitle><Button ref={closeButton} variant="ghost" onClick={close} disabled={busy}>{t('resources.close')}</Button></header>
+    <header className="resource-header"><DialogTitle>{instrument?t(newInstrument&&!isOwn?'definition.newInstrument':'grid.editInstrument'):authored?t('resources.scSource'):t('resources.edit')+' · '+t('resources.'+draft.kind)}</DialogTitle><Button ref={closeButton} variant="ghost" onClick={close} disabled={busy}>{t('resources.close')}</Button></header>
     <div className="button-group resource-history"><Button variant="outline" disabled={busy||!history.past.length} onClick={()=>travel()}>{t("resources.undo")}</Button><Button variant="outline" disabled={busy||!history.future.length} onClick={()=>travel(true)}>{t("resources.redo")}</Button></div>
     <div className="resource-editor-scroll"><fieldset disabled={busy} className="resource-editor-fields">
-      <p>{t('resources.'+draft.kind+'Help')}</p>
+      {(!authored||instrument&&!editingInstrumentCode)&&<p>{t('resources.'+draft.kind+'Help')}</p>}
       {draft.kind==='instrument'&&Object.values((draft.payload as InstrumentDefinition).assets).some(a=>a.reference)&&<p className="field-help">{t('resources.referencedInstrument')}</p>}
       <div className={draft.kind==='instrument'?'instrument-name-field':'resource-metadata'}>
         <label className="resource-field"><span>{t('resources.name')}</span><input maxLength={120} value={draft.name} onChange={e=>change({...draft,name:e.target.value})}/></label>
         {draft.kind!=='instrument'&&<label className="resource-field"><span>{t('resources.category')}</span><input maxLength={120} value={SOUND_CATEGORIES.includes(draft.category as never)?t('library.'+draft.category):draft.category} onChange={e=>change({...draft,category:e.target.value})}/></label>}
       </div>
+      {instrument&&<InstrumentRangeControls definition={instrument} onChange={d=>change({...draft,payload:d})}/>}
       {draft.kind==='instrument'?<details className="instrument-metadata"><summary>{t('instrument.optionalMetadata')}</summary><div className="resource-metadata">
         <label className="resource-field"><span>{t('resources.category')}</span><input maxLength={120} value={SOUND_CATEGORIES.includes(draft.category as never)?t('library.'+draft.category):draft.category} onChange={e=>change({...draft,category:e.target.value})}/></label>
         <label className="resource-field"><span>{t('resources.description')}</span><textarea rows={2} maxLength={2000} value={draft.description} onChange={e=>change({...draft,description:e.target.value})}/></label>
@@ -92,9 +153,27 @@ export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,
       {draft.kind==='sound'&&savedTarget.current&&<label className="resource-field"><span>{t('resources.saveTarget')}</span><select value={isOwn?'original':'new'} onChange={e=>setTarget(e.target.value==='original'?savedTarget.current:undefined)}>
         <option value="original">{initial.name} · {t('resources.update')}</option><option value="new">{t('resources.newResource')}</option>
       </select></label>}
-      {draft.kind==='synth'&&<SynthEditor synth={draft.payload as SynthDefinition} onChange={s=>change({...draft,payload:s})}/>}
+      {instrumentProgram&&<div className="instrument-code-actions">
+        <Button size="sm" variant={editingInstrumentCode?'outline':'default'} aria-expanded={editingInstrumentCode} disabled={!!scIssue}
+          onClick={()=>setCodeOpen(!editingInstrumentCode)}>{t(editingInstrumentCode?'instrument.collapseCode':newInstrument&&!isOwn?'instrument.createFromCode':'instrument.editCode')}</Button>
+        {editingInstrumentCode&&<><Button size="sm" variant="outline" onClick={()=>codeFile.current?.click()}>{t('instrument.importCode')}</Button>
+          <input ref={codeFile} type="file" hidden accept=".scd" onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importInstrumentCode(f);}}/></>}
+      </div>}
+      {authored&&(synth||editingInstrumentCode)?<section className="sc-source-editor">
+        {!instrument&&parameterEditor}
+        <label className="resource-field"><span>{t('resources.scCode')}</span>
+          <textarea ref={codeField} className="resource-code" rows={instrument?6:9} spellCheck={false} autoCapitalize="off" maxLength={MAX_SC_SOURCE} aria-invalid={!!scIssue}
+            value={authored.source} onChange={e=>editSc({...authored,source:e.target.value})}/>
+        </label>
+        {scIssue&&<p role="alert">{scIssue}</p>}
+        {instrument&&parameterEditor}
+        <details><summary>{t('resources.scGuide')}</summary><p className="field-help">{t('resources.scGuideText')}</p>
+          <code>SinOsc · LFTri · LFSaw · LFPulse · Saw · Pulse · WhiteNoise · PinkNoise · HPF · LPF · BPF · Hasher · Phasor · Line · XLine · Pan2 · EnvGen · Env.perc · Env.asr · Env.linen · Env.adsr</code>
+        </details>
+        {!instrument&&<Button size="sm" variant="outline" onClick={()=>download(new TextEncoder().encode(authored.source).buffer,safeFilename(draft.name)+'.scd','text/plain')}>{t('resources.scDownload')}</Button>}
+      </section>:synth&&<SynthEditor synth={synth} onChange={s=>change({...draft,payload:s})}/>}
       {draft.kind==='recording'&&<RecordingEditor recording={draft.payload as RecordingDefinition} onChange={r=>change({...draft,payload:r})}/>}
-      {draft.kind==='instrument'&&<InstrumentEditor availableAssets={currentAssets} definition={draft.payload as InstrumentDefinition} onChange={d=>change({...draft,payload:d})}
+      {instrument&&!scIssue&&<InstrumentEditor editingCode={editingInstrumentCode} availableAssets={currentAssets} definition={instrument} onChange={d=>change({...draft,payload:d})}
         onChooseSource={onChooseSource} onRender={onRender} onStop={onStop} onError={error=>setError(resourceError(error))} onPreview={onPreview} playback={playback} previewKey={previewKey}/>}
       {draft.kind==='sound'&&onOpen&&!onSaved&&<p className="field-help">{t('resources.soundHelp')} <Button variant="outline" onClick={()=>void act(()=>onOpen(clean(),isOwn,destination.current))}>{t('resources.open')}</Button></p>}
     </fieldset></div>
@@ -102,12 +181,12 @@ export function ResourceEditor({initial,currentAssets,owned=false,onClose,onUse,
       {emptyInstrument&&<p className="field-help" role="status">{t('instrument.emptyHelp')}</p>}
       {!folderLibrary.connected&&<p className="field-help">{t('resources.noFolder')} <Button variant="outline" onClick={()=>void act(async()=>{await folderLibrary.choose();destination.current=folderLibrary.destination;setTarget(undefined);savedTarget.current=undefined;})}>{t('resources.choose')}</Button></p>}
       <div className="button-group">
-        {draft.kind!=='instrument'&&<><Button variant="outline" disabled={busy} onClick={()=>void act(()=>onPreview(resourceProject(clean(),true),previewKey))}>{t('resources.listen')}</Button>
+        {draft.kind!=='instrument'&&<><Button variant="outline" disabled={busy||incomplete} onClick={()=>void act(()=>onPreview(resourceProject(clean(),true),previewKey))}>{t('resources.listen')}</Button>
         <Button variant="outline" onClick={onStop}>{t('resources.stop')}</Button></>}
-        <Button variant={onSaved?'default':'outline'} disabled={busy||emptyInstrument||!folderLibrary.connected} onClick={()=>save()}>{onSaved?t('instrument.saveAndBind',saveAndBindNote):t(isOwn?'resources.update':'resources.save')}</Button>
-        {!onSaved&&<Button variant="outline" disabled={busy||emptyInstrument||!folderLibrary.connected} onClick={()=>save(true)}>{t('resources.copy')}</Button>}
-        <Button variant="outline" disabled={busy||emptyInstrument} onClick={()=>void act(async()=>{const r=clean();download(new Uint8Array(await packResource(r)).buffer,safeFilename(r.name)+'.sfresource','application/zip');})}>{t('resources.export')}</Button>
-        <Button disabled={busy||emptyInstrument} onClick={()=>void act(()=>onUse(clean()))}>{onSaved?t('instrument.useDraft',saveAndBindNote):t(binding?(draft.kind==='instrument'?'grid.applyInstrument':'resources.bind'):draft.kind==='instrument'?'phrase.playVoice':draft.kind==='sound'?'phrase.insertClip':'phrase.addSource')}</Button>
+        <Button variant={onSaved?'default':'outline'} disabled={busy||incomplete||!folderLibrary.connected} onClick={()=>save()}>{onSaved?t('instrument.saveAndBind',saveAndBindNote):t(isOwn?'resources.update':'resources.save')}</Button>
+        {!onSaved&&<Button variant="outline" disabled={busy||incomplete||!folderLibrary.connected} onClick={()=>save(true)}>{t('resources.copy')}</Button>}
+        <Button variant="outline" disabled={busy||incomplete} onClick={exportFile}>{t(saveInstrumentFile?'instrument.saveFile':'resources.export')}</Button>
+        <Button disabled={busy||incomplete} onClick={()=>void act(()=>onUse(clean()))}>{onSaved?t('instrument.useDraft',saveAndBindNote):t(binding?(draft.kind==='instrument'?'grid.applyInstrument':'resources.bind'):draft.kind==='instrument'?'phrase.playVoice':draft.kind==='sound'?'phrase.insertClip':'phrase.addSource')}</Button>
       </div>
       {(error||status||busy)&&<p role={error?'alert':'status'}>{error|| (busy?t('resources.working'):status)}</p>}
     </footer>

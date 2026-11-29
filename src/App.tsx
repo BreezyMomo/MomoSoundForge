@@ -16,7 +16,7 @@ import { PHRASE_BEATS, writePhrase } from './phraseEditing';
 import { shouldLoopPlayback } from './playback';
 import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
 import { PhraseGrid } from "./PhraseGrid";
-import { Button, WorkbenchNumberInput } from "@momo/workbench/react";
+import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
 import { HelpDialog } from "./HelpDialog";
 import { SupportDialog } from "./SupportDialog";
@@ -27,6 +27,8 @@ import { ResourceManager } from "./SoundLibrary";
 import { readSavedSound } from "./localSoundStorage";
 import { bindDefinition, definitionProject, synthFromPlayer, parseDefinition, type SoundDefinition } from "./soundDefinitions";
 import { localContentCandidate } from "./contentReplacement";
+import { AUDIO_FILE_ACCEPT } from "./resourceFileImport";
+import { resourceFromRecording, resourceProject } from "./soundResources";
 import { generateVariants } from "./aiCapabilities";
 import { renderExport } from "./exportPipeline";
 import { flushSync } from "react-dom";
@@ -301,6 +303,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const menu = useRef<HTMLDivElement>(null),
     manager = useRef<DockWorkspace | null>(null),
     projectInput = useRef<HTMLInputElement>(null),
+    projectAudioInput = useRef<HTMLInputElement>(null),
     sampleInput = useRef<HTMLInputElement>(null),
     compositionInput = useRef<HTMLInputElement>(null);
   const renderer = useRef<ReturnType<typeof createRenderer> | null>(null),
@@ -559,7 +562,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             if (!cancelled) {
               setRenderFailed(true);
               flash(
-                ["error.renderBudget","error.scRuntime","error.scVersion"].includes(error?.message)
+                ["error.renderBudget","error.scRuntime","error.scVersion","error.scSignal"].includes(error?.message)
                   ? error.message
                   : "error.render",
               );
@@ -650,7 +653,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         if (token === playToken.current)
           flash(
             error instanceof Error &&
-              ["library.builtinLoadError","error.scRuntime","error.scVersion","error.renderBudget"].includes(error.message)
+              ["library.builtinLoadError","error.scRuntime","error.scVersion","error.scSignal","error.renderBudget"].includes(error.message)
               ? error.message
               : phase === "render"
                 ? "error.render"
@@ -1467,7 +1470,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setIoBusy(false);
     }
   }
-  async function importReplacement(file: File) {
+  async function decodeLocalAudio(file: File) {
     if (file.size > MAX_ASSET_BYTES) throw Error("error.fileSize");
     const buffer = await player.current!.decode(await file.arrayBuffer());
     if (
@@ -1475,8 +1478,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       buffer.length * Math.min(2, buffer.numberOfChannels) * 4 > MAX_ASSET_BYTES
     )
       throw Error("error.budget");
-    return localContentCandidate(
-      {
+    return {
+      duration: buffer.duration,
+      asset: {
         id: uid(),
         name: file.name.slice(0, 120),
         sampleRate: buffer.sampleRate,
@@ -1485,8 +1489,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           (_, i) => encodeSamples(buffer.getChannelData(i)),
         ),
       },
-      Math.max(0.01, buffer.duration),
-    );
+    };
+  }
+  async function importReplacement(file: File) {
+    const {asset, duration} = await decodeLocalAudio(file);
+    return localContentCandidate(asset, Math.max(0.01, duration));
   }
   async function generate() {
     if (!renderer.current || busy) return;
@@ -1590,6 +1597,25 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     setEditPath([]); setTimelinePath([]); setSelected(next.inputs[0]?.id ?? "");
     updateCue(0); setVariations([]); manager.current?.show("editor");
   };
+  function startProject(next: Project) {
+    openResourceProject(next);
+    setSelection([]);
+    setZoom(1);
+  }
+  async function startFromAudio(file: File) {
+    const base = rootCurrent.current, epoch = scopeEpoch.current;
+    setIoBusy(true);
+    try {
+      const {asset} = await decodeLocalAudio(file);
+      if (!alive.current) return;
+      if (base !== rootCurrent.current || epoch !== scopeEpoch.current) throw Error("error.scopeChanged");
+      startProject(resourceProject(resourceFromRecording(asset)));
+    } catch (error) {
+      if (alive.current) flash(error instanceof Error && error.message.startsWith("error.") ? error.message : "error.sample");
+    } finally {
+      if (alive.current) setIoBusy(false);
+    }
+  }
   const resourceProps = {
     project: history.project, ready: ready && !ioBusy, playback: playing ?? pendingPlayback,
     currentAssets: project.assets,
@@ -1598,10 +1624,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     onProjectSaved:(p:Project,origin:ResourceOrigin)=>{resourceOrigins.current.saved(p,origin);setHistory(h=>({...h}));},
     onPreview: (p: Project, key: string) => { void play(() => renderer.current!.render(p), key); },
     onStop: stop, onRender: (p: Project) => renderer.current!.render(p),
-    onImportAudio: async (file: File): Promise<Project> => {
-      const c = await importReplacement(file);
-      return {...makeProject(c.name), duration:c.duration, assets:c.assets, inputs:[makeLayer({name:c.name, player:c.player, gain:1})]};
-    },
+    onImportAudio: async (file: File) => (await decodeLocalAudio(file)).asset,
   };
   const library = <SoundLibrary {...resourceProps} saveHost={librarySaveHost}/>;
   const editor = (
@@ -2173,27 +2196,15 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             <Redo2 size={17} />
           </button>
           <span className="header-divider" />
-          <button
-            className="text-button"
-            title={t("file.new")}
-            aria-label={t("file.new")}
-            disabled={!ready || ioBusy}
-            onClick={() => {
-              editRoot(() => defaultProject(),"",null);
-              scopeEpoch.current++;
-              setEditPath([]);
-    setTimelinePath([]);
-              setSelected("");
-              setSelection([]);
-              setVariations([]);
-              updateCue(0);
-              setZoom(1);
-              manager.current?.show("editor");
-            }}
-          >
-            <FilePlus2 size={16} />
-            <span>{t("file.new")}</span>
-          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger className="text-button" title={t("file.new")} aria-label={t("file.new")} disabled={!ready || ioBusy}>
+              <FilePlus2 size={16} /><span>{t("file.new")}</span>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onClick={() => startProject(defaultProject())}>{t("file.startBlank")}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => projectAudioInput.current?.click()}>{t("file.startAudio")}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           <button
             className="text-button"
             aria-label={t("file.open")}
@@ -2357,6 +2368,17 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         </span>
         <span>{t(offline?"studio.offline":"app.version")}</span>
       </footer>
+      <input
+        type="file"
+        hidden
+        ref={projectAudioInput}
+        accept={AUDIO_FILE_ACCEPT}
+        onChange={e => {
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = "";
+          if (file) void startFromAudio(file);
+        }}
+      />
       <input
         type="file"
         hidden

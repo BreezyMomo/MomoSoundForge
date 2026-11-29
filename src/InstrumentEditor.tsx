@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, Popover, PopoverContent, PopoverTitle, PopoverTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
+import { Button, Popover, PopoverContent, PopoverTitle, PopoverTrigger, WorkbenchNumberInput, WorkbenchSlider } from "@momo/workbench/react";
 import { MoreHorizontal, Play, Square, X } from "lucide-react";
 import { t } from "./i18n";
 import { uid, type Project, type RenderResult } from "./model";
@@ -9,17 +9,53 @@ import { selectRegion, type Instrument, type SampleRegion } from "./instruments"
 import { articulationName } from "./NoteCoverageNotice";
 import { pitchName } from "./noteEditing";
 import { bindInstrumentNote, instrumentSource, noteMappings, playableNoteMappings } from "./instrumentMapping";
-import { sharedInstrumentVoice, setPlayableKeys, addInstrumentVariant, fillInstrumentRange, instrumentRange, missingVelocities, setInstrumentRange, setNotePlayback, type InstrumentVariant } from './instrumentEditing';
+import { sharedInstrumentVoice, setPlayableKeys, setInstrumentTimbre, addInstrumentVariant, fillInstrumentRange, instrumentRange, missingVelocities, setInstrumentRange, setNotePlayback, type InstrumentVariant } from './instrumentEditing';
 import { noteEndSeconds } from './instruments';
+import { synthParameters, type SynthParameter } from './synthesizers';
+import { compileAuthoredSynth } from './supercollider/authoredSynth';
+import { parameterLabel } from './ScParameterEditor';
 import "./instrument-editor.css";
 
 export type ChooseInstrumentSource = (midi: number, onSelect: (resource: SoundResource) => Promise<void>, label?:string) => void;
 
 const sourceName = (d: InstrumentDefinition, r: SampleRegion) => r.synth?.name ?? d.assets[r.assetId]?.name ?? "";
 const rangeName = (r: SampleRegion) => r.keyLow === r.keyHigh ? pitchName(r.keyLow) : `${pitchName(r.keyLow)}–${pitchName(r.keyHigh)}`;
+const pitches = Array.from({ length: 128 }, (_, midi) => midi);
 
-export function InstrumentEditor({ definition, availableAssets, onChange, onChooseSource, onRender, onPreview, onStop, onError, playback, previewKey }: {
+export function InstrumentRangeControls({definition,onChange}: {
+  definition:InstrumentDefinition; onChange:(d:InstrumentDefinition)=>void;
+}) {
+  const {low,high}=instrumentRange(definition);
+  const [problem,setProblem]=useState<{definition:InstrumentDefinition;message:string}|null>(null);
+  const resize=(nextLow:number,nextHigh:number)=>{
+    try {
+      const next=setInstrumentRange(definition,nextLow,nextHigh);
+      if (next!==definition) onChange(next);
+      setProblem(null);
+    } catch(e) {
+      setProblem({definition,message:t(e instanceof Error?e.message:'instrument.invalidRange')});
+    }
+  };
+  const options=pitches.map(midi=><option key={midi} value={midi}>{pitchName(midi)}</option>);
+  return <fieldset className="instrument-range-controls">
+    <legend>{t('instrument.keyboardRange')}</legend>
+    <div className="instrument-range-bar">
+      <label className="resource-field"><span>{t('instrument.rangeLow')}</span>
+        <select value={low} onChange={e=>{const n=Number(e.target.value);resize(n,Math.max(n,high));}}>{options}</select>
+      </label>
+      <label className="resource-field"><span>{t('instrument.rangeHigh')}</span>
+        <select value={high} onChange={e=>{const n=Number(e.target.value);resize(Math.min(low,n),n);}}>{options}</select>
+      </label>
+      <Button size="sm" variant="outline" disabled={low===0&&high===127}
+        onClick={()=>resize(0,127)}>{t('instrument.useFullRange')}</Button>
+    </div>
+    {problem?.definition===definition&&<p role="alert">{problem.message}</p>}
+  </fieldset>;
+}
+
+export function InstrumentEditor({ definition, editingCode=false, availableAssets, onChange, onChooseSource, onRender, onPreview, onStop, onError, playback, previewKey }: {
   definition: InstrumentDefinition;
+  editingCode?: boolean;
   availableAssets?: Project["assets"];
   onChange: (d: InstrumentDefinition) => void;
   onChooseSource: ChooseInstrumentSource;
@@ -71,10 +107,10 @@ export function InstrumentEditor({ definition, availableAssets, onChange, onChoo
     try { const next = fn(); onChange(next); setStatus(message ? { definition: next, text: message } : null); }
     catch (error) { onError(error); }
   };
-  const preview = (midi: number, setting:SampleRegion) => {
+  const preview = (midi: number, setting:SampleRegion, snapshot=latest.current) => {
     try {
       setActive(midi);
-      const clean = parseDefinition(structuredClone(latest.current)) as InstrumentDefinition;
+      const clean = parseDefinition(structuredClone(snapshot)) as InstrumentDefinition;
       const region = clean.instrument.regions.find(r=>r.id===setting.id);
       if (!region) return;
       const note = { id: `instrument-audition-${midi}`, instrumentId: clean.instrument.id, midi,
@@ -107,7 +143,6 @@ export function InstrumentEditor({ definition, availableAssets, onChange, onChoo
     setStatus({definition:next,text:t("instrument.removed")});
   };
   const region = definition.instrument.regions.find(r => r.id === selected) ?? definition.instrument.regions[0];
-  const pitches = Array.from({ length: 128 }, (_, midi) => midi);
   const range = instrumentRange(definition);
   const inRange = pitches.filter(midi => midi >= range.low && midi <= range.high);
   const missing = inRange.filter(midi => !playableNoteMappings(definition, midi).length);
@@ -117,53 +152,55 @@ export function InstrumentEditor({ definition, availableAssets, onChange, onChoo
       {pitches.map(midi => <option key={midi} value={midi}>{pitchName(midi)}</option>)}
     </select></label>;
   const voice=sharedInstrumentVoice(definition);
+  const timbre=synthParameters(voice?.synth);
   const keys=inRange.filter(midi=>!missing.includes(midi));
-  const continuous=voice&&keys.length===inRange.length;
-  const setRange=(low:number,high:number)=>apply(()=>{
-    if (!continuous) return setInstrumentRange(definition,low,high);
-    return parseDefinition({...definition,instrument:{...definition.instrument,keyRange:{low,high},
-      regions:[{...voice,keyLow:low,keyHigh:high}]}}) as InstrumentDefinition;
-  });
   const chooseDefault=()=>{
-    if(!voice)return;
+    if(!voice&&definition.instrument.regions.length)return;
     const base=definition;
+    const root=voice?.rootMidi??Math.max(range.low,Math.min(60,range.high));
     onStop();
-    onChooseSource(voice.rootMidi,async resource=>{
+    onChooseSource(root,async resource=>{
       const prepared=await instrumentSource(resource,onRender,base.assets);
       if(!alive.current||latest.current!==base)throw Error('error.scopeChanged');
-      const one={...base,assets:{...base.assets,...prepared.assets},instrument:{...base.instrument,regions:[voice]}};
-      const replaced=bindInstrumentNote(one,voice.rootMidi,prepared.source,voice.id,true);
+      const one={...base,assets:{...base.assets,...prepared.assets},instrument:{...base.instrument,regions:voice?[voice]:[]}};
+      const replaced=bindInstrumentNote(one,root,prepared.source,voice?.id,!!voice);
       const updated=replaced.instrument.regions[0];
-      onChange({...replaced,instrument:{...replaced.instrument,regions:base.instrument.regions.map(r=>({
-        ...updated,id:r.id,keyLow:r.keyLow,keyHigh:r.keyHigh
-      }))}});
+      const regions=voice?base.instrument.regions.map(r=>({...updated,id:r.id,keyLow:r.keyLow,keyHigh:r.keyHigh})):
+        [{...updated,keyLow:range.low,keyHigh:range.high}];
+      onChange({...replaced,instrument:{...replaced.instrument,regions}});
     },t('phrase.defaultSource'));
   };
+  const changeTimbre=(variable:string,value:number)=>{
+    try {
+      const next=setInstrumentTimbre(definition,variable,value);
+      const midi=active!==null&&keys.includes(active)?active:keys.find(k=>k>=60)??keys[0];
+      onChange(next);
+      preview(midi,playableNoteMappings(next,midi)[0],next);
+    } catch(error) {onError(error);}
+  };
   return <section className="instrument-editor">
-    <div className="instrument-voice-summary"><strong>{t('phrase.defaultSource')}</strong>
-      {voice?<Button variant="outline" onClick={chooseDefault}>{sourceName(definition,voice)}</Button>:<span>{t('phrase.perKey')}</span>}
+    <div className="instrument-voice-summary">{!editingCode&&<><strong>{t('phrase.defaultSource')}</strong>
+      {voice&&<span>{sourceName(definition,voice)}</span>}
+      {voice||!definition.instrument.regions.length?<Button size="sm" variant="outline" onClick={chooseDefault}>{t(voice?'instrument.replaceSource':'instrument.addSource')}</Button>:<span>{t('phrase.perKey')}</span>}</>}
       {voice&&<label className="resource-field"><span>{t('phrase.response')}</span><select value={voice.playback??'gate'} onChange={e=>{const playback=e.target.value as 'gate'|'one-shot';apply(()=>({...definition,instrument:{...definition.instrument,regions:definition.instrument.regions.map(r=>({...r,playback}))}}));}}>
-        <option value="gate">{t('phrase.hold')}</option><option value="one-shot">{t('phrase.ring')}</option></select></label>}
+        <option value="gate">{t('instrument.gate')}</option><option value="one-shot">{t('phrase.ring')}</option></select></label>}
     </div>
-    <div className="instrument-range-fields">
-      <label className="resource-field"><span>{t('instrument.rangeLow')}</span><select value={range.low} onChange={e => setRange(Number(e.target.value),range.high)}>
-        {pitches.map(midi => <option key={midi} value={midi}>{pitchName(midi)}</option>)}
-      </select></label>
-      <label className="resource-field"><span>{t('instrument.rangeHigh')}</span><select value={range.high} onChange={e => setRange(range.low,Number(e.target.value))}>
-        {pitches.map(midi => <option key={midi} value={midi}>{pitchName(midi)}</option>)}
-      </select></label>
-      <p className="field-help">{t('instrument.rangeHelp')}</p>
-    </div>
-    {voice&&<details className="instrument-pitch-picker"><summary>{t('phrase.editPitches')}</summary>
-      <div className="instrument-pads">{inRange.map(midi=>{
+    {!editingCode&&voice&&timbre.length>0&&<section className="instrument-timbre" aria-label={t('instrument.timbre')}>
+      <h3>{t('instrument.timbre')}</h3>
+      {timbre.map(p=><TimbreControl key={p.variable} parameter={p} value={voice.synthValues?.[p.variable]??p.default}
+        onCommit={v=>changeTimbre(p.variable,v)}/>)}
+    </section>}
+    {voice?.synth?.scProgram?.voice==='authored-v1'&&!Object.hasOwn(compileAuthoredSynth(voice.synth.scProgram.source).defaults,'freq')&&
+      <p className="field-help">{t('instrument.fixedSynthPitch')}</p>}
+    {keys.length>0&&<><h3>{t('phrase.pads')}</h3><div className="instrument-pads" role="group" aria-label={t('phrase.pads')}>{keys.map(midi=>
+      <button type="button" key={midi} aria-label={t('phrase.audition',pitchName(midi))} aria-pressed={!!playback?.startsWith(previewKey+':note:'+midi+':')} onClick={()=>preview(midi,playableNoteMappings(definition,midi)[0])}>{pitchName(midi)}</button>
+    )}</div></>}
+    {voice&&<details className="instrument-details"><summary>{t('phrase.editPitches')} · {keys.length} / {inRange.length}</summary>
+    <div className="instrument-pads" role="group" aria-label={t('phrase.editPitches')}>{inRange.map(midi=>{
         const enabled=keys.includes(midi);
         return <button type="button" key={midi} aria-pressed={enabled} aria-label={t('phrase.enabledPitch',pitchName(midi))} disabled={enabled&&keys.length===1}
           onClick={()=>apply(()=>setPlayableKeys(definition,enabled?keys.filter(k=>k!==midi):[...keys,midi]))}>{pitchName(midi)}</button>;
-      })}</div>
-    </details>}
-    <div className="instrument-pads" role="group" aria-label={t('phrase.pads')}>{keys.map(midi=>
-      <button type="button" key={midi} aria-label={t('phrase.audition',pitchName(midi))} onClick={()=>preview(midi,playableNoteMappings(definition,midi)[0])}>{pitchName(midi)}</button>
-    )}</div>
+    })}</div></details>}
     <details className="instrument-details"><summary>{t('phrase.mapping')}</summary>
     <header className="instrument-list-heading">
       <h3>{t("instrument.noteSources")}</h3><span className="field-help" role="status">{t('instrument.coverage', inRange.length - missing.length, inRange.length)}</span>
@@ -223,7 +260,7 @@ export function InstrumentEditor({ definition, availableAssets, onChange, onChoo
         <NumberSetting label={t("score.roundRobin")} value={region.roundRobin} min={0} max={127} onChange={value => update(region, { roundRobin: value })} />
         <NumberSetting label={t("score.tuneCents")} value={region.tuneCents} min={-1200} max={1200} onChange={value => update(region, { tuneCents: value })} />
         <NumberSetting label={t("score.gainDb")} value={region.gainDb} min={-60} max={24} step={0.1} onChange={value => update(region, { gainDb: value })} />
-        {region.synth?.program?.parameters.map(p => <NumberSetting key={p.variable} label={p.name} value={region.synthValues?.[p.variable] ?? p.default} min={p.min} max={p.max} step={p.step} onChange={value => update(region, { synthValues: { ...region.synthValues, [p.variable]: value } })} />)}
+        {(!voice||definition.instrument.regions.length>1)&&synthParameters(region.synth).map(p => <NumberSetting key={p.variable} label={parameterLabel(p)} value={region.synthValues?.[p.variable] ?? p.default} min={p.min} max={p.max} step={p.step} onChange={value => update(region, { synthValues: { ...region.synthValues, [p.variable]: value } })} />)}
       </div>
       {!region.synth && <SampleLoopSettings key={region.id+JSON.stringify([region.loop,region.releaseAssetId])} region={region}
         assets={{...availableAssets,...definition.assets}} onApply={(loop,asset)=>{
@@ -239,6 +276,17 @@ export function InstrumentEditor({ definition, availableAssets, onChange, onChoo
     </details>}
     </details>
   </section>;
+}
+
+function TimbreControl({parameter:p,value,onCommit}:{parameter:SynthParameter;value:number;onCommit:(value:number)=>void}) {
+  const label=parameterLabel(p);
+  const [drag,setDrag]=useState<number|null>(null);
+  const commit=(next:number)=>{setDrag(null);if(next!==value)onCommit(next);};
+  return <div className="instrument-timbre-control"><span>{label}</span>
+    <WorkbenchSlider label={t('control.slider',label)} value={drag??value} min={p.min} max={p.max} step={p.step}
+      onValueChange={setDrag} onValueCommit={commit}/>
+    <WorkbenchNumberInput label={label} value={drag??value} min={p.min} max={p.max} step={p.step} onValueCommit={commit}/>
+  </div>;
 }
 
 function NoteActions({ midi, region, range, target, mappings, onAdd, onPlayback, onFill, onRemove }: {

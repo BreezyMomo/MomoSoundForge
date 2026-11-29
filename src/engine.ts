@@ -1,6 +1,7 @@
 import { playerDuration, sourceTime, mixTail } from "./playerPlayback";
 import { effectTail, MAX_RENDER_SAMPLES } from "./nodeEffects";
 import { mixScNotes } from "./supercollider/performance";
+import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { renderScore } from "./instruments";
 import { synthSample, expressionVoice } from "./synthesizers";
 import { compileExpression } from './synthExpression';
@@ -211,12 +212,13 @@ function renderNested(
         : null;
     const sc = layer.player.type === "synth" && layer.player.synth?.scProgram;
     if (sc) {
-      context.synthOperations += n*12;
+      context.synthOperations += n*(sc.voice==="authored-v1"?Math.max(12,compileAuthoredSynth(sc.source).graph.units.length):12);
       if (context.synthOperations>60_000_000) throw Error("error.renderBudget");
       const release = Math.min(layer.duration/2, Math.max(0.005,layer.player.release));
-      mixScNotes([{voice:sc.voice,part:layer.id,frequency:layer.player.frequency,strength:0.8,
+      mixScNotes([{program:sc,part:layer.id,frequency:layer.player.frequency,strength:0.8,
         gain:1,seed:layer.player.noiseSeed & 65535,start:0,held:Math.max(0.005,layer.duration-release),
         release:sc.voice==="steelTongue"?layer.duration:release,oneShot:sc.voice==="steelTongue",
+        effectLength:layer.duration, synthValues:layer.player.synthValues,
         sweepRatio:layer.player.endFrequency/layer.player.frequency}],sampleRate,sourceLeft,sourceRight);
     }
     const channels = child ? [child.left, child.right] : performance

@@ -210,7 +210,11 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
     ),
     ...patch.player,
   };
-  if (player.type === "synth") { player.synth = parseSynth(player.synth ?? BASIC_SYNTH); if (player.synth.algorithm === 'expression-v1') player.synthValues = synthValues(player.synth,player.synthValues); }
+  if (player.type === "synth") {
+    player.synth = parseSynth(player.synth ?? BASIC_SYNTH);
+    if (player.synth.algorithm === 'expression-v1' || player.synth.scProgram?.voice === 'authored-v1')
+      player.synthValues = synthValues(player.synth,player.synthValues);
+  }
   else { delete player.synth; delete player.synthValues; }
   const outer = Object.fromEntries(
     Object.entries(patch).filter(
@@ -482,7 +486,12 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
       ]),
     ) as unknown as Player;
     player.duration = l.player.duration;
-    if (player.type === "synth") { player.synth = parseSynth(l.player.synth ?? BASIC_SYNTH); if (player.synth.algorithm === 'expression-v1') player.synthValues = synthValues(player.synth,player.synthValues); else delete player.synthValues; }
+    if (player.type === "synth") {
+      player.synth = parseSynth(l.player.synth ?? BASIC_SYNTH);
+      if (player.synth.algorithm === 'expression-v1' || player.synth.scProgram?.voice === 'authored-v1')
+        player.synthValues = synthValues(player.synth,player.synthValues);
+      else delete player.synthValues;
+    }
     else { delete player.synth; delete player.synthValues; }
     if (l.player.effects) player.effects = structuredClone(l.player.effects);
     if (player.type !== "sample") delete player.assetId;

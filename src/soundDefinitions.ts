@@ -1,4 +1,6 @@
 import { BASIC_SYNTH, parseSynth, synthValues, type SynthDefinition } from "./synthesizers";
+import { compileAuthoredSynth } from "./supercollider/authoredSynth";
+import { withScDefaults } from "./supercollider/parameters";
 import { emptyScore, noteEndSeconds, type Instrument } from "./instruments";
 import { makeLayer, makeProject, parseProject, projectForSave, uid, type Project, type SampleAsset } from "./model";
 export type InstrumentDefinition = {
@@ -33,6 +35,10 @@ export function definitionProject(raw: SoundDefinition, preview = false): Projec
   const d = parseDefinition(raw), p = makeProject(definitionName(d));
   p.master = 1; p.duration = d.schema === "momo.synth/v1" ? 0.5 : preview ? 2 : 4;
   if (d.schema === "momo.synth/v1") {
+    if (d.scProgram?.voice==="authored-v1") {
+      const {life}=compileAuthoredSynth(d.scProgram.source).defaults;
+      p.duration=Math.min(30,Math.max(0.1,life??1));
+    }
     p.inputs = [makeLayer({ name: d.name, synth: d, ...d.defaults, duration: p.duration })];
   } else {
     const instrument = structuredClone(d.instrument), score = { ...emptyScore(), instruments: [instrument] };
@@ -83,6 +89,8 @@ export function bindDefinition(project: Project, id: string, raw: SoundDefinitio
 export function synthFromPlayer(project: Project, id: string): SynthDefinition {
   const p = project.inputs.find(l => l.id === id)?.player;
   if (p?.type !== "synth") throw Error("definition.typeMismatch");
-  return parseSynth({ ...(p.synth ?? BASIC_SYNTH), ...(p.synth?.program?{program:{...p.synth.program,parameters:p.synth.program.parameters.map(x=>({...x,default:p.synthValues?.[x.variable]??x.default}))}}:{}), defaults: { wave: p.wave, frequency: p.frequency,
+  const sc = p.synth?.scProgram;
+  const authored = sc?.voice === 'authored-v1' ? {...sc,source:withScDefaults(sc.source,{...p.synthValues, freq:p.frequency, life:p.duration})} : undefined;
+  return parseSynth({ ...(p.synth ?? BASIC_SYNTH), ...(authored ? {scProgram:authored} : {}), ...(p.synth?.program?{program:{...p.synth.program,parameters:p.synth.program.parameters.map(x=>({...x,default:p.synthValues?.[x.variable]??x.default}))}}:{}), defaults: { wave: p.wave, frequency: p.frequency,
     endFrequency: p.endFrequency, attack: p.attack, release: p.release, decay: p.decay, cutoff: p.cutoff, drive: p.drive } });
 }

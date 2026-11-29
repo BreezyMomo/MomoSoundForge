@@ -11,6 +11,14 @@ import {
 import { renderProject, encodeWav } from "../src/engine";
 import { packProject, unpackProject } from "../src/resourcePackage";
 import { selectRegion } from "../src/instruments";
+import { resourceProject } from "../src/soundResources";
+import { authoredSynth, parseSynth, synthParameters, synthValues } from "../src/synthesizers";
+import { addScParameter, withScDefaults, withScSource } from "../src/supercollider/parameters";
+import { compileAuthoredSynth, ScSyntaxError, STARTER_SC_SOURCE } from "../src/supercollider/authoredSynth";
+import { packResource, unpackResource } from "../src/resourcePackage";
+import { resourceFromDefinition } from "../src/soundResources";
+import { noteTrackDefinition, synthFromPlayer } from "../src/soundDefinitions";
+import { editInstrumentCode, instrumentCodeProgram, setInstrumentTimbre, setPlayableKeys, sharedInstrumentVoice } from "../src/instrumentEditing";
 
 const rate = 16000;
 beforeAll(() =>
@@ -24,6 +32,157 @@ beforeAll(() =>
   ),
 );
 describe("offline scsynth instrument contract", () => {
+  it("authors a playable instrument from code, repairs a draft, and reopens the same tuned sound", async () => {
+    const base=setPlayableKeys(noteTrackDefinition(authoredSynth(STARTER_SC_SOURCE,"Bell","bell")),[60,64,67]);
+    const tuned=setInstrumentTimbre(base,"brightness",0.7);
+    const before=instrumentCodeProgram(sharedInstrumentVoice(tuned))!;
+    expect(compileAuthoredSynth(before.source).defaults.brightness).toBe(0.7);
+    const incomplete=editInstrumentCode(tuned,{...before,source:"SynthDef("},before);
+    expect(instrumentCodeProgram(sharedInstrumentVoice(incomplete))?.source).toBe("SynthDef(");
+    expect(()=>resourceFromDefinition(incomplete)).toThrow();
+    const source=String.raw`SynthDef(\hammer, { |out=0, freq=220, gate=1, hardness=0.3|
+      Out.ar(out, Pan2.ar(SinOsc.ar(freq) * hardness * EnvGen.kr(Env.asr(0.002,1,0.12),gate,doneAction:2)));
+    }).add;`
+    const piano=editInstrumentCode(incomplete,{...before,source},before,"Piano");
+    const program=instrumentCodeProgram(sharedInstrumentVoice(piano))!;
+    const controls=[{variable:"hardness",name:"琴槌硬度",min:0,max:1,step:0.01}];
+    const edited=editInstrumentCode(piano,{...program,controls,source:withScDefaults(source,{hardness:0.6})},program);
+    const opened=await unpackResource(await packResource(resourceFromDefinition(edited)));
+    const reopened=resourceProject(opened,true), score=reopened.inputs[0].player.score!;
+    expect(opened.kind).toBe("instrument");
+    expect(score.instruments[0].regions.map(r=>[r.keyLow,r.keyHigh,r.playback])).toEqual([[60,60,"gate"],[64,64,"gate"],[67,67,"gate"]]);
+    const voice=score.instruments[0].regions[0];
+    expect(voice.synth?.name).toBe("Piano");
+    expect(synthParameters(voice.synth)[0]).toMatchObject({name:"琴槌硬度",default:0.6});
+    const rendered=renderProject(reopened,rate);
+    expect(rendered.left.some(n=>Math.abs(n)>0.04)).toBe(true);
+    expect(Buffer.from(encodeWav(rendered)).equals(Buffer.from(encodeWav(renderProject(definitionProject(edited,true),rate))))).toBe(true);
+    const otherKey=structuredClone(reopened);
+    otherKey.inputs[0].player.score!.notes[0].midi=67;
+    expect(Buffer.from(encodeWav(rendered)).equals(Buffer.from(encodeWav(renderProject(otherKey,rate))))).toBe(false);
+  });
+  it("tunes a shared instrument across sparse keys, preserves its source and keeps the tuned sound after sharing", async () => {
+    const source=authoredSynth(STARTER_SC_SOURCE,"Bell","bell");
+    if(source.scProgram?.voice!=="authored-v1") throw Error("expected authored bell");
+    source.scProgram.controls=[{variable:"brightness",name:"金属感",min:0,max:1,step:0.01}];
+    const original=setPlayableKeys(noteTrackDefinition(source),[60,62,64]);
+    const tuned=setInstrumentTimbre(original,"brightness",0.82);
+    expect(tuned.instrument.regions.map(r=>[r.id,r.keyLow,r.keyHigh])).toEqual(original.instrument.regions.map(r=>[r.id,r.keyLow,r.keyHigh]));
+    expect(tuned.instrument.regions.map(r=>r.synthValues?.brightness)).toEqual([0.82,0.82,0.82]);
+    expect(original.instrument.regions[0].synthValues?.brightness).toBe(0.24);
+    expect(()=>setInstrumentTimbre(original,"brightness",2)).toThrow();
+    const mixed=structuredClone(original);
+    mixed.instrument.regions[1].synthValues!.brightness=1;
+    expect(()=>setInstrumentTimbre(mixed,"brightness",0.5)).toThrow("instrument.separateTimbres");
+    const resource=await unpackResource(await packResource(resourceFromDefinition(tuned)));
+    const project=resourceProject(resource,true), score=project.inputs[0].player.score!;
+    expect(synthParameters(score.instruments[0].regions[0].synth)[0].name).toBe("金属感");
+    score.notes[0].midi=64;
+    const originalProject=definitionProject(original,true);
+    originalProject.inputs[0].player.score!.notes[0].midi=64;
+    const wav=Buffer.from(encodeWav(renderProject(project,rate)));
+    expect(wav.equals(Buffer.from(encodeWav(renderProject(originalProject,rate))))).toBe(false);
+    expect(wav.equals(Buffer.from(encodeWav(renderProject(await unpackProject(await packProject(project)),rate))))).toBe(true);
+  });
+  it("edits declarations through the parameter panel without touching comments, locals or host arguments", () => {
+    const src = String.raw`SynthDef(\voice, { arg out=0, tone /* initial */, gain = -1e-1;
+      // tone=123
+      Out.ar(out, SinOsc.ar(330) * tone * gain)
+    })`;
+    const updated = addScParameter(withScDefaults(src,{tone:0.81,gain:-0.42}),"shimmer");
+    expect(updated).toContain("tone=0.81 /* initial */, gain = -0.42, shimmer=0.5;");
+    expect(updated).toContain("// tone=123");
+    expect(compileAuthoredSynth(updated).defaults).toEqual({out:0,tone:0.81,gain:-0.42,shimmer:0.5});
+    for (const variable of ["gate","tone","momoSeed","1foo"]) expect(()=>addScParameter(src,variable)).toThrow();
+    for (const args of ["", "||", "|freq=200|"])
+      expect(compileAuthoredSynth(addScParameter(String.raw`SynthDef(\tone, { `+args+" Out.ar(0, SinOsc.ar(220)) })","spark")).defaults.spark).toBe(0.5);
+  });
+  it("retains ranges and independent layer values across render, resource packaging and project reopening", async () => {
+    const synth = authoredSynth(STARTER_SC_SOURCE,"测试铃","parameter-bell");
+    if (synth.scProgram?.voice !== "authored-v1") throw Error("missing authored definition");
+    const settings = {variable:"brightness",name:"金属感",min:0.1,max:0.9,step:0.02};
+    synth.scProgram.controls=[settings];
+    expect(synthParameters(synth).map(p=>p.variable)).toEqual(["brightness","tail","amp"]);
+    expect(synthParameters(synth)[0]).toEqual({...settings,default:0.24});
+    for (const bad of [{min:0.3}, {step:0}, {variable:"freq"}, {variable:"missing"}])
+      expect(()=>parseSynth({...synth,scProgram:{...synth.scProgram,controls:[{...settings,...bad}]}})).toThrow();
+    expect(()=>synthValues(synth,{brightness:1})).toThrow();
+    expect(()=>synthValues(synth,{gate:0})).toThrow();
+    const wider = withScSource(synth.scProgram,withScDefaults(STARTER_SC_SOURCE,{brightness:1.2}));
+    expect(wider.controls?.[0]).toMatchObject({max:1.2,name:"金属感"});
+    const resource = await unpackResource(await packResource(resourceFromDefinition(synth)));
+    const project = resourceProject(resource), layer = project.inputs[0];
+    const before = renderProject(project,rate).left;
+    layer.player.synthValues = {...layer.player.synthValues,brightness:0.82,tail:0.12};
+    const actual = renderProject(project,rate).left;
+    expect(actual).not.toEqual(before);
+    const baked = synthFromPlayer(project,layer.id);
+    expect(synthParameters(baked)[0]).toEqual({...settings,default:0.82});
+    expect(renderProject(definitionProject(baked),rate).left).toEqual(actual);
+    expect(renderProject(resourceProject(resource),rate).left).toEqual(before);
+    const reopened = await unpackProject(await packProject(project));
+    expect(reopened.inputs[0].player.synthValues).toEqual(layer.player.synthValues);
+    expect(renderProject(reopened,rate).left).toEqual(actual);
+    const instrument = noteTrackDefinition(synth), score = definitionProject(instrument,true);
+    const region = score.inputs[0].player.score!.instruments[0].regions[0];
+    const sounding = renderProject(score,rate).rms;
+    region.synthValues = {...region.synthValues,amp:0};
+    expect(sounding).toBeGreaterThan(0.01);
+    expect(renderProject(await unpackProject(await packProject(score)),rate).rms).toBe(0);
+  });
+  it("renders authored code, reopens its editable source and uses the same sound after export", async () => {
+    const synth=authoredSynth(STARTER_SC_SOURCE,"User bell","user-bell");
+    const project=definitionProject(synth), reference=renderProject(project,rate);
+    expect(reference.rms).toBeGreaterThan(0.01);
+    const reopened=await unpackResource(await packResource(resourceFromDefinition(synth)));
+    expect(reopened.payload).toMatchObject({scProgram:{source:STARTER_SC_SOURCE}});
+    const restored=resourceProject(reopened);
+    expect(restored.assets).toEqual({});
+    const wav=Buffer.from(encodeWav(reference));
+    expect(Buffer.from(encodeWav(renderProject(restored,rate))).equals(wav)).toBe(true);
+    const changed=authoredSynth(STARTER_SC_SOURCE.replace("2.01","3.72"),"Other bell","other-bell");
+    expect(Buffer.from(encodeWav(renderProject(definitionProject(changed),rate))).equals(wav)).toBe(false);
+    expect(Buffer.from(encodeWav(renderProject(project,rate))).equals(wav)).toBe(true);
+  });
+  it("renders distinct authored graphs with identical SynthDef names together on one instrument track", async () => {
+    const build=(osc:string,id:string)=>noteTrackDefinition(authoredSynth(STARTER_SC_SOURCE.replaceAll("SinOsc",osc),id,id));
+    const sine=build("SinOsc","first"), triangle=build("LFTri","second");
+    const p=definitionProject(sine,true), score=p.inputs[0].player.score!;
+    score.instruments.push(triangle.instrument);
+    const note=score.notes[0];
+    score.notes.push({...note,id:"other-note",instrumentId:triangle.instrument.id});
+    const render=(notes:typeof score.notes)=>{score.notes=notes;return renderProject(p,rate).left;};
+    const both=[...score.notes], first=render([both[0]]), second=render([both[1]]);
+    expect(first).not.toEqual(second);
+    const mixed=render(both);
+    let difference=0;
+    for(let i=0;i<mixed.length;i++)difference=Math.max(difference,Math.abs(mixed[i]-first[i]-second[i]));
+    expect(difference).toBeLessThan(0.0001);
+    const reopened=await unpackProject(await packProject(p));
+    expect(renderProject(reopened,rate).left).toEqual(mixed);
+  });
+  it("restarts noise deterministically and respects authored pitch, gate and duration", () => {
+    const source=String.raw`(SynthDef(\hiss, { |out=0, freq=900, amp=0.3, gate=1, life=0.36|
+      var env = EnvGen.kr(Env.asr(0.005,1,0.01), gate, doneAction: Done.freeSelf);
+      Out.ar(out, Pan2.ar(LPF.ar(WhiteNoise.ar(amp),freq) * env));
+    }).add;)`;
+    const p=definitionProject(authoredSynth(source,"hiss","user-hiss"));
+    expect(p.duration).toBe(0.36);
+    expect(p.inputs[0].player.frequency).toBe(900);
+    const a=renderProject(p,rate);
+    expect(a.rms).toBeGreaterThan(0.005);
+    expect(renderProject(p,rate).left).toEqual(a.left);
+    const score=definitionProject(noteTrackDefinition(authoredSynth(source,"hiss","held-hiss")),true);
+    expect(renderProject(score,rate).left.subarray(rate).every(x=>x===0)).toBe(true);
+  });
+  it("reports an unsupported line and rejects invalid output routes, done actions and excessive graphs", () => {
+    try {compileAuthoredSynth(STARTER_SC_SOURCE.replace("SinOsc","UnknownTone"));throw Error("compiled");}
+    catch(e){expect(e).toBeInstanceOf(ScSyntaxError);expect(e).toMatchObject({line:2,near:"UnknownTone"});}
+    expect(()=>compileAuthoredSynth(STARTER_SC_SOURCE.replace("Out.ar(out","Out.ar(5"))).toThrow();
+    expect(()=>compileAuthoredSynth(STARTER_SC_SOURCE.replace("doneAction: 2","doneAction: 13"))).toThrow();
+    expect(()=>compileAuthoredSynth(STARTER_SC_SOURCE.repeat(120))).toThrow("resources.scBudget");
+    expect(()=>compileAuthoredSynth(STARTER_SC_SOURCE.replace("SinOsc.ar(freq)",Array(70).fill("SinOsc.ar(freq)").join(" + ")))).toThrow("resources.scBudget");
+  });
   it("rings on a strike, releases a held flute, and isolates alternating renders", () => {
     const drum = createStarterVoice("drum"),
       flute = createStarterVoice("flute");

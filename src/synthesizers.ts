@@ -1,4 +1,6 @@
-import { parseScProgram, type ScProgram } from "./supercollider/program";
+import { parseScProgram, SC_ENGINE, type ScProgram } from "./supercollider/program";
+import { compileAuthoredSynth } from "./supercollider/authoredSynth";
+import { authoredParameters } from "./supercollider/parameters";
 import type { Wave } from "./model";
 import { compileExpression, reservedVariables, type ExpressionContext } from './synthExpression';
 
@@ -29,6 +31,13 @@ export const BASIC_SYNTH: SynthDefinition = {
   defaults: { wave: "sine", frequency: 220, endFrequency: 110, attack: 0.005,
     release: 0.12, decay: 2, cutoff: 18000, drive: 0 },
 };
+export function authoredSynth(source:string, name:string, id:string):SynthDefinition {
+  const {defaults}=compileAuthoredSynth(source);
+  const pitch=Math.min(20000,Math.max(20,defaults.freq??440));
+  return {schema:"momo.synth/v1",id,name,algorithm:"supercollider-v1",
+    scProgram:{engine:SC_ENGINE, voice:"authored-v1",source},
+    defaults:{...BASIC_SYNTH.defaults,frequency:pitch,endFrequency:pitch,cutoff:22000,decay:0,attack:0,release:0.015}};
+}
 export function parseSynth(raw: unknown): SynthDefinition {
   const s = raw as SynthDefinition;
   if (!s || s.schema !== "momo.synth/v1" || !SYNTH_ALGORITHMS.includes(s.algorithm) ||
@@ -59,8 +68,12 @@ export function parseSynth(raw: unknown): SynthDefinition {
     ...(s.algorithm==="supercollider-v1" ? {scProgram:parseScProgram(s.scProgram)} : {}),
     ...(program ? {program} : {}), defaults: { wave: s.defaults.wave, ...Object.fromEntries(Object.keys(SYNTH_RANGES).map(k => [k, s.defaults[k as keyof typeof SYNTH_RANGES]])) } as SynthDefaults };
 }
+export function synthParameters(s: SynthDefinition | undefined): SynthParameter[] {
+  if (s?.scProgram?.voice === "authored-v1") return authoredParameters(s.scProgram);
+  return s?.program?.parameters ?? [];
+}
 export function synthValues(s: SynthDefinition, raw: Record<string, number> = {}): Record<string, number> {
-  const params = s.program?.parameters ?? [];
+  const params = synthParameters(s);
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || Object.keys(raw).some(k=>!params.some(p=>p.variable===k))) throw Error('resources.expression');
   return Object.fromEntries(params.map(p=>{ const n = Object.hasOwn(raw,p.variable) ? raw[p.variable] : p.default;
     if (typeof n !== 'number' || !Number.isFinite(n) || n < p.min || n > p.max) throw Error('resources.expression'); return [p.variable,n]; }));

@@ -1,9 +1,11 @@
-import type { ScVoice } from "./program";
-import { mixScEvents, SC_BLOCK, type ScEvent } from "./runtime";
+import type { ScProgram } from "./program";
+import { compileAuthoredSynth } from "./authoredSynth";
+import { isScUserParameter } from "./parameters";
+import { mixScEvents, MAX_AUTHORED_DEFS, SC_BLOCK, type ScEvent } from "./runtime";
 import { osc } from "./osc";
 
 export type ScNote = {
-  voice: ScVoice;
+  program: ScProgram;
   part: string;
   frequency: number;
   strength: number;
@@ -14,6 +16,8 @@ export type ScNote = {
   release: number;
   oneShot: boolean;
   sweepRatio?: number;
+  effectLength?: number;
+  synthValues?: Record<string,number>;
 };
 const quantize = (seconds: number, rate: number) =>
   Math.round((seconds * rate) / SC_BLOCK) * SC_BLOCK;
@@ -27,19 +31,41 @@ export function mixScNotes(
   right: Float32Array,
 ) {
   const events: ScEvent[] = [];
+  const sources = new Map<string,string>();
   const lastFlute = new Map<
     string,
     { end: number; release: ScEvent; node: number; pitch: number }
   >();
   let nextId = 1000;
   for (const note of notes) {
+    const voice = note.program.voice;
     const start = quantize(note.start, rate);
     if (start >= left.length) continue;
+    if (note.program.voice==="authored-v1") {
+      const {source}=note.program;
+      if (!sources.has(source)) {
+        if (sources.size>=MAX_AUTHORED_DEFS) throw Error("error.renderBudget");
+        sources.set(source,"momoUser"+sources.size);
+      }
+      const {defaults}=compileAuthoredSynth(source);
+      const id=nextId++, life=note.effectLength??(note.oneShot?note.release:note.held+note.release);
+      const args:(number|string)[]=["freq",note.frequency,"gate",1,"life",life,
+        "momoGain",note.gain*note.strength,"momoSeed",note.seed];
+      for (const [key,value] of Object.entries(note.synthValues ?? {})) {
+        if (isScUserParameter(key) && Object.hasOwn(defaults,key))
+          args.push(key,value);
+      }
+      events.push({frame:start,message:osc("/s_new",sources.get(source)!,id,0,0,...args)});
+      if (!note.oneShot && Object.hasOwn(defaults,"gate"))
+        events.push({frame:start+Math.max(SC_BLOCK,quantize(note.held,rate)),message:osc("/n_set",id,"gate",0)});
+      events.push({frame:start+Math.max(SC_BLOCK,quantize(life,rate)),message:osc("/n_free",id)});
+      continue;
+    }
     const held = note.oneShot
       ? Math.max(0.005, note.release * 0.75)
       : note.held;
     const end = Math.max(start + SC_BLOCK, quantize(note.start + held, rate));
-    const drum = note.voice === "steelTongue";
+    const drum = voice === "steelTongue";
     const amplitude = note.gain * (drum ? 0.92 : 0.62 * note.strength ** 0.8);
     const controls: (string | number)[] = [
       "freq",
@@ -82,7 +108,7 @@ export function mixScNotes(
       if (!drum) controls.push("seed", note.seed);
       events.push({
         frame: start,
-        message: osc("/s_new", note.voice, node, 0, 0, ...controls),
+        message: osc("/s_new", voice, node, 0, 0, ...controls),
       });
     }
     if (!drum || !note.oneShot) {
@@ -92,5 +118,5 @@ export function mixScNotes(
         lastFlute.set(note.part, { end, release, node, pitch: note.frequency });
     }
   }
-  mixScEvents(events, rate, left, right);
+  mixScEvents(events, rate, left, right, sources);
 }

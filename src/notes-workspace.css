@@ -80,4 +80,4 @@
 .instrument-pads,.instrument-voice-summary,.instrument-details { margin:8px 0; }
 .instrument-pads { max-height:150px; overflow:auto; }
 .instrument-pads button { min-width:36px; }
-.instrument-pitch-picker button[aria-pressed=true] { border-color:var(--ui-accent); background:var(--ui-selected); }
+.instrument-pads button[aria-pressed=true] { border-color:var(--ui-accent); background:var(--ui-selected); }

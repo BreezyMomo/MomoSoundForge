@@ -2,6 +2,12 @@ import { uid } from './model';
 import { parseDefinition, type InstrumentDefinition } from './soundDefinitions';
 import { sameRegionGroup, type SampleRegion } from './instruments';
 import { bindInstrumentNote, playableNoteMappings, type NoteSource } from './instrumentMapping';
+import { synthValues } from './synthesizers';
+import { compileAuthoredSynth } from './supercollider/authoredSynth';
+import { withScDefaults, withScSource } from './supercollider/parameters';
+import type { AuthoredProgram } from './supercollider/program';
+
+export const PIANO_KEY_RANGE = { low: 21, high: 108 } as const;
 
 export function instrumentRange(d: InstrumentDefinition) {
   return d.instrument.keyRange ?? (d.instrument.regions.length
@@ -15,7 +21,16 @@ function checkRange(low: number, high: number) {
 
 export function setInstrumentRange(d: InstrumentDefinition, low: number, high: number): InstrumentDefinition {
   checkRange(low, high);
-  if (d.instrument.regions.some(r => r.keyLow < low || r.keyHigh > high)) throw Error('instrument.rangeHasSources');
+  const current = instrumentRange(d);
+  if (low === current.low && high === current.high) return d;
+  const regions = d.instrument.regions;
+  const voice = sharedInstrumentVoice(d);
+  // A shared voice covering the whole keyboard follows both endpoints. Gaps and
+  // layered mappings are intentional and must survive a range edit.
+  if (voice && regions.reduce((n,r) => n + r.keyHigh - r.keyLow + 1, 0) === current.high - current.low + 1) {
+    return {...d, instrument:{...d.instrument, keyRange:{low,high}, regions:[{...voice,keyLow:low,keyHigh:high}]}};
+  }
+  if (regions.some(r => r.keyLow < low || r.keyHigh > high)) throw Error('instrument.rangeHasSources');
   return { ...d, instrument: { ...d.instrument, keyRange: { low, high } } };
 }
 
@@ -43,6 +58,46 @@ export function sharedInstrumentVoice(d:InstrumentDefinition):SampleRegion|undef
   const first=signature(ordered[0]);
   if (ordered.some((r,i)=>(i>0&&ordered[i-1].keyHigh>=r.keyLow)||signature(r)!==first)) return;
   return ordered[0];
+}
+
+/** The editor shows the values this instrument actually plays, including saved track overrides. */
+export function instrumentCodeProgram(voice:SampleRegion | undefined):AuthoredProgram | undefined {
+  const program = voice?.synth?.scProgram;
+  if (program?.voice !== 'authored-v1') return;
+  if (!voice?.synthValues || !Object.keys(voice.synthValues).length) return program;
+  const source = withScDefaults(program.source, voice.synthValues);
+  return source === program.source ? program : withScSource(program, source);
+}
+
+/** Incomplete text stays in the undoable draft. Only a compiled draft may be played or saved. */
+export function editInstrumentCode(d:InstrumentDefinition, program:AuthoredProgram, previous:AuthoredProgram | undefined, importedName?:string):InstrumentDefinition {
+  const voice = sharedInstrumentVoice(d);
+  const synth = voice?.synth;
+  if (!synth || synth.scProgram?.voice !== 'authored-v1') throw Error('instrument.separateTimbres');
+  let compiled;
+  try { compiled = compileAuthoredSynth(program.source); } catch { /* The editor reports the syntax error. */ }
+  let playback = voice.playback;
+  let updated = {...synth, scProgram:program};
+  if (compiled) {
+    const gated = Object.hasOwn(compiled.defaults, 'gate');
+    const before = previous && compileAuthoredSynth(previous.source);
+    if (!before || Object.hasOwn(before.defaults, 'gate') !== gated || importedName) playback = gated ? 'gate' : 'one-shot';
+    const pitch = Math.min(20000, Math.max(20, compiled.defaults.freq ?? 440));
+    const name = importedName || (before?.name === compiled.name ? synth.name : compiled.name);
+    updated = {...updated, name, scProgram:withScSource(program, program.source),
+      defaults:{...synth.defaults, frequency:pitch, endFrequency:pitch}};
+  }
+  return {...d, instrument:{...d.instrument, regions:d.instrument.regions.map(region=>({
+    ...region, synth:updated, synthValues:undefined, playback,
+  }))}};
+}
+
+/** A shared timbre can span disjoint playable ranges. Keep their mappings and IDs. */
+export function setInstrumentTimbre(d:InstrumentDefinition, variable:string, value:number):InstrumentDefinition {
+  const voice=sharedInstrumentVoice(d);
+  if(!voice?.synth)throw Error('instrument.separateTimbres');
+  const values=synthValues(voice.synth,{...voice.synthValues,[variable]:value});
+  return {...d,instrument:{...d.instrument,regions:d.instrument.regions.map(r=>({...r,synthValues:{...values}}))}};
 }
 
 export function setPlayableKeys(d:InstrumentDefinition,keys:number[]):InstrumentDefinition {

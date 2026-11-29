@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { addInstrumentVariant, fillInstrumentRange, instrumentRange, missingVelocities, setInstrumentRange, setNotePlayback } from '../src/instrumentEditing';
+import { PIANO_KEY_RANGE, addInstrumentVariant, fillInstrumentRange, instrumentRange, missingVelocities, setInstrumentRange, setNotePlayback } from '../src/instrumentEditing';
 import { playableNoteMappings } from '../src/instrumentMapping';
 import { selectRegion, renderScore, noteEndSeconds, scoreIssues, type NoteEvent } from '../src/instruments';
 import { BASIC_SYNTH } from '../src/synthesizers';
@@ -15,6 +15,24 @@ function definition(): InstrumentDefinition {
 }
 const note = (midi = 60, velocity = 100, articulation = 'sustain'): NoteEvent => ({ id: 'n', instrumentId: 'i', midi, velocity, articulation, start: 0, duration: .1 });
 const chosen = (d: InstrumentDefinition, midi = 60, velocity = 100, articulation = 'sustain') => selectRegion(d.instrument, note(midi, velocity, articulation), 42, new Map());
+
+it('resizes a shared voice from a single pitch to all MIDI keys and keeps the range when reopened', () => {
+  const original=definition();
+  original.instrument.regions[0].keyHigh=72;
+  const single=setInstrumentRange(original,96,96);
+  expect(chosen(single,96)?.id).toBe('a');
+  expect(chosen(single,60)).toBeUndefined();
+  const full=setInstrumentRange(single,0,127);
+  expect(chosen(full,0)?.id).toBe('a');
+  expect(chosen(full,127)?.id).toBe('a');
+  const piano=setInstrumentRange(full,PIANO_KEY_RANGE.low,PIANO_KEY_RANGE.high);
+  const reopened=parseProject(projectDocument(definitionProject(piano))).inputs[0].player.score!.instruments[0];
+  expect(reopened.keyRange).toEqual({low:21,high:108});
+  for(let midi=21;midi<=108;midi++) expect(selectRegion(reopened,note(midi),42,new Map())?.id).toBe('a');
+  expect(chosen(piano,20)).toBeUndefined();
+  expect(chosen(piano,109)).toBeUndefined();
+  expect(original.instrument.regions[0]).toMatchObject({keyLow:60,keyHigh:72});
+});
 
 it('keeps a deliberate range with unassigned notes through project serialization and rejects destructive narrowing', () => {
   const d = definition();

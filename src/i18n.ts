@@ -128,6 +128,8 @@ const words: Record<string, [string, string]> = {
   "notes.pauseProject": ["暂停试听", "Pause project"],
   "roll.openWorkspace": ["展开轨道网格", "Expand track grid"],
   "file.new": ["新建工程", "New project"],
+  "file.startBlank": ["空白开始", "Start blank"],
+  "file.startAudio": ["从音频开始", "Start from audio"],
   "file.untitled": ["未命名音效", "Untitled sound"],
   "editor.extendToContent": ["适应全部声音", "Fit all sounds"],
   "editor.durationToCue": ["设为游标位置 · {0} 秒", "Set to playhead · {0} s"],

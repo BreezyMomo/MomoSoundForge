@@ -1,11 +1,21 @@
 @layer utilities {
   .resource-dialog.instrument-resource-dialog[data-slot="dialog-content"] { width: min(800px, calc(100vw - 32px)); }
   .instrument-name-field { margin-bottom: 10px; }
+  .instrument-code-actions { display:flex; flex-wrap:wrap; gap:8px; margin: 6px 0 12px; }
   .instrument-metadata { margin: 8px 0 18px; color: var(--ui-muted); font-size: 12px; }
   .instrument-metadata summary, .instrument-advanced summary { cursor: pointer; }
   .instrument-list-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
   .resource-dialog .instrument-list-heading h3 { margin: 0; }
   .instrument-editor > .field-help { margin: 8px 0 12px; }
+  .instrument-editor h3 { margin: 10px 0 6px; font-size: 13px; }
+  .instrument-timbre { display: grid; gap: 6px; margin: 10px 0 14px; }
+  .instrument-timbre-control { display: grid; grid-template-columns: minmax(90px, 1fr) minmax(90px, 2fr) 76px; gap: 12px; align-items: center; }
+  .instrument-timbre-control > span { overflow-wrap: anywhere; }
+  .instrument-range-controls { min-width:0; padding:0; margin:12px 0; border:0; }
+  .instrument-range-controls legend { padding:0; margin-bottom:6px; font-size:13px; font-weight:600; }
+  .instrument-range-bar { display:flex; flex-wrap:wrap; align-items:flex-end; gap:8px 14px; }
+  .instrument-range-bar .resource-field { flex:0 1 92px; }
+  .instrument-range-controls [role=alert] { margin:6px 0 0; }
   .instrument-range-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin-bottom: 16px; }
   .instrument-range-fields > .field-help { grid-column: 1 / -1; margin: 0; }
   .instrument-missing-filter { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ui-muted); }
@@ -43,6 +53,8 @@
   .instrument-advanced > summary { font-size: 12px; color: var(--ui-muted); }
   .instrument-advanced > .resource-field { margin-top: 12px; }
   @media (max-width: 520px) {
+    .instrument-timbre-control { grid-template-columns: minmax(0, 1fr) 70px; gap: 4px 8px; }
+    .instrument-timbre-control > span { grid-column: 1 / -1; }
     .instrument-note-table tbody th { width: 66px; padding-inline: 10px; }
     .instrument-note-source { flex-wrap: wrap; }
     .instrument-editor .instrument-source-choice[data-slot="button"] { flex-basis: 65%; }

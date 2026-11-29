@@ -1,5 +1,7 @@
 import { osc } from "./osc";
-import { scProgram, type ScVoice } from "./program";
+import { scProgram, scVoices } from "./program";
+import { compileAuthoredSynth } from "./authoredSynth";
+export const MAX_AUTHORED_DEFS = 64;
 
 // Offline host for the pinned Clockwork/scsynth C ABI. The worker and the CLI drive
 // the same engine clock in exact 128-frame blocks, independently of wall time.
@@ -89,8 +91,9 @@ function openEngine(sampleRate: number) {
     throw Error("error.scVersion");
   // Arena v2 publishes a directory of 64-byte region descriptors after the area table.
   const entries = new Uint32Array(memory.buffer, base + 448, header[10] * 16);
+  const graphCapacity = 2 ** Math.ceil(Math.log2(scVoices.length + MAX_AUTHORED_DEFS + 1));
   const config = new TextEncoder().encode(
-    "numBuffers=4\nmaxNodes=512\nmaxGraphDefs=8\nmaxWireBufs=128\nnumAudioBusChannels=16\nnumControlBusChannels=32\nrealTimeMemorySize=4096\nnumRGens=64\nrandomSeed=1\nloadGraphDefs=0\nverbosity=0\n\0",
+    `numBuffers=4\nmaxNodes=512\nmaxGraphDefs=${graphCapacity}\nmaxWireBufs=128\nnumAudioBusChannels=16\nnumControlBusChannels=32\nrealTimeMemorySize=4096\nnumRGens=64\nrandomSeed=1\nloadGraphDefs=0\nverbosity=0\n\0`,
   );
   let configured = false;
   for (let i = 0; i < entries.length; i += 16) {
@@ -149,7 +152,7 @@ function openEngine(sampleRate: number) {
       throw Error("error.scRuntime");
     frame += SC_BLOCK;
   }
-  for (const voice of ["steelTongue", "bambooDizi"] as ScVoice[]) {
+  for (const voice of scVoices) {
     send(
       osc(
         "/d_recv",
@@ -174,6 +177,7 @@ export function mixScEvents(
   sampleRate: number,
   left: Float32Array,
   right: Float32Array,
+  sources: ReadonlyMap<string,string>,
 ) {
   if (!events.length) return;
   try {
@@ -182,6 +186,11 @@ export function mixScEvents(
     // Clear the previous phrase, including held notes cut off at the project boundary.
     dsp.send(osc("/g_freeAll", 0));
     dsp.tick();
+    // Slot names only apply to this performance. Equal user names may have different graphs.
+    for (const [source, slot] of sources) {
+      dsp.send(osc("/d_recv",compileAuthoredSynth(source).graph.bytes(slot)));
+      dsp.tick();
+    }
     events.sort((a, b) => a.frame - b.frame);
     let event = 0;
     for (let at = 0; at < left.length; at += SC_BLOCK) {
@@ -190,6 +199,8 @@ export function mixScEvents(
       dsp.tick();
       const count = Math.min(SC_BLOCK, left.length - at);
       for (let n = 0; n < count; n++) {
+        if (sources.size && (!Number.isFinite(dsp.stereo[n]) || !Number.isFinite(dsp.stereo[SC_BLOCK+n])))
+          throw Error("error.scSignal");
         left[at + n] += dsp.stereo[n];
         right[at + n] += dsp.stereo[SC_BLOCK + n];
       }

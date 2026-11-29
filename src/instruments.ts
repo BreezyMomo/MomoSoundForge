@@ -1,4 +1,5 @@
 import { mixScNotes, type ScNote } from "./supercollider/performance";
+import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import type { SampleAsset } from "./model";
 import { decodeSamples, stableHash, rng } from "./model";
 import { parseSynth, synthValues, expressionVoice, synthSample, type SynthDefinition } from './synthesizers';
@@ -383,10 +384,11 @@ export function renderScore(
       const frames = Math.ceil(duration*sampleRate), start = Math.round(beatsToSeconds(note.start,score.bpm)*sampleRate);
       if (s.algorithm === "supercollider-v1") {
         const audible = Math.max(0,Math.min(frames,left.length-start));
-        budget.synthOperations += audible * 12;
+        const program=s.scProgram!;
+        budget.synthOperations += audible * (program.voice==="authored-v1"?Math.max(12,compileAuthoredSynth(program.source).graph.units.length):12);
         if (frames > 8_000_000 || budget.synthOperations > 60_000_000) throw Error("error.renderBudget");
         if (audible) scNotes.push({
-          voice:s.scProgram!.voice, part:note.instrumentId, start:start/sampleRate, held, release:region.releaseSeconds,
+          program, synthValues:region.synthValues, part:note.instrumentId, start:start/sampleRate, held, release:region.releaseSeconds,
           frequency:440 * 2**((note.midi-69+region.tuneCents/100)/12), strength:note.velocity/127,
           gain:10**(region.gainDb/20), oneShot:region.playback==="one-shot", seed:(seed^stableHash(note.id))&65535,
         });

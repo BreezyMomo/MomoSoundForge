@@ -26,6 +26,6 @@ self.onmessage = async (event: MessageEvent<{ id: number; project: Project }>) =
       },
     );
   } catch (error) {
-    self.postMessage({ id, error: error instanceof Error && ["error.renderBudget","error.scVersion","error.scRuntime"].includes(error.message) ? error.message : "error.render" });
+    self.postMessage({ id, error: error instanceof Error && ["error.renderBudget","error.scVersion","error.scRuntime","error.scSignal"].includes(error.message) ? error.message : "error.render" });
   }
 };
