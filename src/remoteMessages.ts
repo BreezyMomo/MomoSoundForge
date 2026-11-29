@@ -21,6 +21,6 @@ export const REMOTE_MESSAGES:Record<string,[string,string]>={
  'remote.missing':['音库缺少此资源的完整音频依赖。','This library is missing audio dependencies required by the resource.'],
  'remote.budget':['音库或资源超过允许的大小／数量。','Library or resource exceeds size or count limits.'],
  'remote.download':['下载到本地库','Download to local library'], 'remote.downloaded':['本地已有相同内容','Same content available locally'],
- 'remote.loading':['正在加载音库…','Loading sound libraries…'], 'remote.problem':['部分音库不可用，请在“管理资源 → 订阅音库”查看。','Some libraries are unavailable. Check Manage resources → Library subscriptions.'],
+ 'remote.loading':['正在加载音库…','Loading sound libraries…'], 'remote.problem':['部分音库不可用，可在「管理资源」的「音库设置」中查看订阅状态。','Some libraries are unavailable. View their subscriptions in Manage resources → Library settings.'],
  'resources.remote':['外部音库','External library'],
 };

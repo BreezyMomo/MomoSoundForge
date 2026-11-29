@@ -221,7 +221,7 @@ function SynthEditor({synth:s,onChange}:{synth:SynthDefinition;onChange:(s:Synth
   return <>
     <label className="resource-field"><span>{t('resources.algorithm')}</span><select value={s.algorithm} onChange={e=>onChange({...s,algorithm:e.target.value as SynthDefinition['algorithm'],
       program:e.target.value==='expression-v1'?(s.program??{expression:'sin(2*pi*phase) * (1 + brightness * sin(4*pi*phase)) / (1 + brightness)',parameters:[{variable:'brightness',name:t('resources.brightness'),min:0,max:1,step:0.01,default:0.3}]}):undefined})}>
-      {s.algorithm==='supercollider-v1'&&<option value="supercollider-v1">SuperCollider · {t(s.scProgram?.voice==='steelTongue'?'phrase.drum':'phrase.flute')}</option>}
+      {s.algorithm==='supercollider-v1'&&<option value="supercollider-v1">SuperCollider · {t(s.scProgram?.voice==='steelTongue'?'phrase.drum':s.scProgram?.voice==='bambooDizi'?'phrase.flute':'sfx.'+s.scProgram?.voice)}</option>}
       <option value="oscillator-v1">{t('resources.oscillator')}</option><option value="expression-v1">{t('resources.expressionAlgorithm')}</option></select></label>
     {s.algorithm==='expression-v1'&&s.program&&<>
       <label className="resource-field"><span>{t('resources.expressionLabel')}</span><textarea className="resource-code" rows={4} maxLength={2048} value={s.program.expression} onChange={e=>onChange({...s,program:{...s.program!,expression:e.target.value}})}/></label>

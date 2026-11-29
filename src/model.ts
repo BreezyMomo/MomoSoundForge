@@ -128,8 +128,9 @@ export function withLayerValue(
   if (key === "generatorDuration") {
     const duration = value as number;
     const full = Math.abs(layer.sourceEnd - playerDuration(layer.player)) < 1e-6;
+    const sourceEnd = Math.max(layer.sourceStart + 0.01 * layer.speed, duration + effectTail(layer.player.effects));
     return { ...layer, player: { ...layer.player, duration },
-      ...(full ? { sourceEnd: duration + effectTail(layer.player.effects), duration: layer.loop ? layer.duration : (duration + effectTail(layer.player.effects) - layer.sourceStart) / layer.speed } : {}) };
+      ...(full ? { sourceEnd, duration: layer.loop ? layer.duration : Math.max(0.01,(sourceEnd - layer.sourceStart) / layer.speed) } : {}) };
   }
   const next = (CONTENT_KEYS as readonly string[]).includes(key)
     ? { ...layer, player: { ...layer.player, [key]: value } }

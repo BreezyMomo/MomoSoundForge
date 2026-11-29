@@ -1,4 +1,7 @@
 import { AddSoundMenu, type AddSoundAction } from './AddSoundMenu';
+import { GameEffectPicker } from './GameEffectPicker';
+import { followEffectLength } from './gameEffects';
+import { isGameEffect } from './supercollider/program';
 import { createTrack } from './createTrack';
 import { packProject, readProjectFile } from './resourcePackage';
 import { ProjectResourceOrigins, type ResourceOrigin } from './resourceOrigin';
@@ -174,6 +177,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [noteInspector, setNoteInspector] = useState<HTMLDivElement | null>(null);
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const [gridLocation, setGridLocation] = useState({key: "", beat: 0, revision: 0});
+  const [effectPicker, setEffectPicker] = useState<{base: Project; path: string[]}>();
 
   const [selected, setSelected] = useState("ice-0"),
     [ready, setReady] = useState(false),
@@ -1012,6 +1016,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }
   function addSound(action: AddSoundAction, path: string[]) {
     stop();
+    if (action === 'gameEffects') {
+      setEffectPicker({base: rootCurrent.current, path: [...path]});
+      return;
+    }
     if (action === 'notes') {
       setDefinitionEditor({base:rootCurrent.current, path:[...path], type:"instrument", newInstrumentTrack:true});
       return;
@@ -1110,35 +1118,33 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       if(kind==='sound')manager.current?.show('editor');else expandTrack({path,id:layerId});
       return;
     }
-    const { input: layer, assets } = reusableInput(nodeDocument(child)),
-      append = (p: Project) => ({
+    const { input: layer, assets } = reusableInput(nodeDocument(child));
+    const effect = isGameEffect(layer.player.synth?.scProgram?.voice);
+    const append = (p: Project) => ({
         ...p,
         assets: { ...p.assets, ...assets },
-        duration: Math.max(p.duration, layer.duration),
+        duration: effect && !p.inputs.length && p.duration === DEFAULT_PROJECT_DURATION && !p.videoReference && !p.loopRegion
+          ? layer.duration : Math.max(p.duration, layer.duration),
         inputs: [...p.inputs, layer],
       });
-    assertProjectLimits(
-      updateProjectAtPath(rootCurrent.current, pathRef.current, append),
-    );
-    edit(append);
-    setSelected(layer.id);
-    manager.current?.show("editor");
+    const next = updateProjectAtPath(rootCurrent.current, path, append);
+    assertProjectLimits(next);
+    editRoot(() => next);
+    setEditPath(path); setSelected(layer.id); setSelection([layer.id]); setSelectedNote("");
+    if (effect) setGridLocation(previous => ({...previous, key:""}));
+    manager.current?.show(effect ? "inspector" : "editor");
     flash("status.compositionImported", child.name);
   }
   const changeLayer = (key: LayerField, value: LayerValue) =>
     edit(
-      (p) => ({
-        ...p,
-        inputs: p.inputs.map((l) =>
-          l.id === selected && !boundControl(p, l.id, key)
-            ? withLayerValue(
-                l,
-                key,
-                value,
-              )
-            : l,
-        ),
-      }),
+      (p) => {
+        const before = p.inputs.find(l => l.id === selected);
+        if (!before || boundControl(p, before.id, key)) return p;
+        const after = withLayerValue(before, key, value);
+        const duration = key === "generatorDuration" && isGameEffect(before.player.synth?.scProgram?.voice)
+          ? followEffectLength(p, before, after) : p.duration;
+        return {...p, duration, inputs: p.inputs.map(l => l === before ? after : l)};
+      },
       `${selected}:${key}`,
     );
   const changeProject = (
@@ -1618,6 +1624,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }
   const resourceProps = {
     project: history.project, ready: ready && !ioBusy, playback: playing ?? pendingPlayback,
+    canInsert: project.inputs.length < 16,
     currentAssets: project.assets,
     onInsert: insertSound, onOpen: openResourceProject,
     origin: resourceOrigins.current.get(history.project),
@@ -2472,6 +2479,14 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           }}
         />
       )}
+      {effectPicker && <GameEffectPicker playback={resourceProps.playback} onPreview={resourceProps.onPreview}
+        canInsert={effectPicker.base === history.project && nodeParent(effectPicker.base, effectPicker.path).inputs.length < 16}
+        onClose={()=>{stop(); setEffectPicker(undefined);}}
+        onInsert={p=>{
+          if (rootCurrent.current !== effectPicker.base) {flash("error.scopeChanged"); return;}
+          try {insertSound(p, "synth", effectPicker.path); setEffectPicker(undefined);}
+          catch (error) {flash(error instanceof Error ? error.message : "error.project");}
+        }}/>}
       {definitionEditor && <ResourceManager
         {...resourceProps} selectionOnly bindingType={definitionEditor.type}
         newInstrumentTrack={definitionEditor.newInstrumentTrack}

@@ -11,7 +11,10 @@ import {
 import { renderProject, encodeWav } from "../src/engine";
 import { packProject, unpackProject } from "../src/resourcePackage";
 import { selectRegion } from "../src/instruments";
+import { effectChoices, gameEffects, gameEffectProject, gameEffectResource, followEffectLength } from "../src/gameEffects";
+import { withLayerValue, reusableInput } from "../src/model";
 import { resourceProject } from "../src/soundResources";
+import { sealResource } from "../src/resourceGraph";
 import { authoredSynth, parseSynth, synthParameters, synthValues } from "../src/synthesizers";
 import { addScParameter, withScDefaults, withScSource } from "../src/supercollider/parameters";
 import { compileAuthoredSynth, ScSyntaxError, STARTER_SC_SOURCE } from "../src/supercollider/authoredSynth";
@@ -31,6 +34,59 @@ beforeAll(() =>
       ).buffer,
   ),
 );
+describe("one-shot game effects", () => {
+  it("keeps a library preset's content identity across lookups and languages, and inserts independent layers", async () => {
+    const zh = gameEffectResource("coinPickup", "金币拾取");
+    const en = gameEffectResource("coinPickup", "Coin pickup");
+    const seal = (r: typeof zh) => sealResource(r, async () => { throw Error("unexpected sample"); });
+    expect((await seal(zh)).root).toBe((await seal(en)).root);
+    expect(zh.category).toBe("pickups");
+    const preview = resourceProject(zh, true);
+    const insert = resourceProject(zh);
+    expect(preview.duration).toBe(gameEffects.coinPickup.initial);
+    expect(renderProject(preview, rate).left).toEqual(renderProject(insert, rate).left);
+    expect(reusableInput(insert).input.id).not.toEqual(reusableInput(insert).input.id);
+  });
+  it.each(effectChoices)("renders %s offline across the full control range and survives sharing", async voice => {
+    const exportRate = 48000;
+    const {min, max, initial} = gameEffects[voice];
+    const make = (value: number) => gameEffectProject(voice, value, voice);
+    const project = make(initial);
+    const reference = encodeWav(renderProject(project, exportRate));
+    const variants = [min, max].map(value => renderProject(make(value), exportRate));
+    for (const result of variants) {
+      expect(result.rms).toBeGreaterThan(0.012);
+      expect(result.sourcePeak).toBeLessThan(0.95);
+      expect(Math.abs(result.left.at(-1)!)).toBeLessThan(0.025);
+    }
+    // Length controls move the acoustic event too, rather than simply appending silence.
+    const features = variants.map(({left}) => {
+      let power = 0, weighted = 0, motion = 0;
+      for (let i = 1; i < left.length; i++) {
+        const energy = left[i]**2;
+        power += energy; weighted += i*energy; motion += (left[i]-left[i-1])**2;
+      }
+      return { time: weighted/power, brightness: motion/power };
+    });
+    if (gameEffects[voice].field === "generatorDuration") expect(features[1].time).toBeGreaterThan(features[0].time*1.6);
+    else expect(features[1].brightness).toBeGreaterThan(features[0].brightness*1.12);
+    const reopened = await unpackProject(await packProject(project));
+    expect(reopened.assets).toEqual({});
+    expect(reopened.duration).toBe(project.duration);
+    expect(usesSuperCollider(reopened)).toBe(true);
+    expect(Buffer.from(encodeWav(renderProject(reopened, exportRate)))).toEqual(Buffer.from(reference));
+  });
+  it("follows the sole effect length without moving custom work bounds or producing invalid trimmed clips", () => {
+    const project = gameEffectProject("portalOpen", 1.12, "Portal");
+    const layer = project.inputs[0];
+    const after = withLayerValue(layer, "generatorDuration", 2.5);
+    expect(followEffectLength(project, layer, after)).toBe(2.5);
+    expect(followEffectLength({...project, duration: 4}, layer, after)).toBe(4);
+    const trimmed = withLayerValue({...layer, sourceStart: 0.9}, "generatorDuration", 0.35);
+    expect(trimmed.sourceEnd).toBeGreaterThan(trimmed.sourceStart);
+    expect(trimmed.duration).toBeGreaterThanOrEqual(0.01);
+  });
+});
 describe("offline scsynth instrument contract", () => {
   it("authors a playable instrument from code, repairs a draft, and reopens the same tuned sound", async () => {
     const base=setPlayableKeys(noteTrackDefinition(authoredSynth(STARTER_SC_SOURCE,"Bell","bell")),[60,64,67]);
@@ -129,6 +185,25 @@ describe("offline scsynth instrument contract", () => {
     region.synthValues = {...region.synthValues,amp:0};
     expect(sounding).toBeGreaterThan(0.01);
     expect(renderProject(await unpackProject(await packProject(score)),rate).rms).toBe(0);
+  });
+  it("recreates the eleven game SynthDefs from source against native sclang output", async () => {
+    const source=await readFile("src/supercollider/GameEffects.scd","utf8");
+    const rendered:string[]=[];
+    for (const [definition,name] of source.matchAll(/SynthDef\(\\(\w+)[\s\S]*?\n    \}\)/g)) {
+      const voice=effectChoices.find(v=>v===name)!;
+      const p=gameEffectProject(voice,gameEffects[voice].initial,name), player=p.inputs[0].player;
+      // Match the native preset's performance controls to the author's defaults.
+      player.noiseSeed=2048;player.cutoff=1200*Math.sqrt(8);
+      const native=renderProject(p,48000).left;
+      const custom=authoredSynth(definition.replace("amp=0.5","amp=1")+".add;",name,name);
+      player.synth=custom;
+      const actual=renderProject(p,48000).left;
+      let delta=0,energy=0;
+      for(let i=0;i<actual.length;i++){delta+=(actual[i]-native[i])**2;energy+=native[i]**2;}
+      expect(Math.sqrt(delta/energy),name).toBeLessThan(0.001);
+      rendered.push(name);
+    }
+    expect(rendered.sort()).toEqual([...effectChoices].sort());
   });
   it("renders authored code, reopens its editable source and uses the same sound after export", async () => {
     const synth=authoredSynth(STARTER_SC_SOURCE,"User bell","user-bell");

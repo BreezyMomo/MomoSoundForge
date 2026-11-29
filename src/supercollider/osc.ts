@@ -1,4 +1,4 @@
-// Only the OSC messages emitted by the two trusted instrument programs cross the engine boundary.
+// Encode the OSC messages used by the bundled synthesis programs.
 const encoder = new TextEncoder();
 const align = (length: number) => Math.ceil(length / 4) * 4;
 function stringBytes(text: string) {

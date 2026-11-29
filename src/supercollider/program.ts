@@ -5,6 +5,10 @@ import { parseScControls, type ScControl } from "./parameters";
 
 export type ScVoice = keyof typeof definitions;
 export const scVoices = Object.keys(definitions) as ScVoice[];
+export type GameEffect = Exclude<ScVoice, "steelTongue" | "bambooDizi">;
+export function isGameEffect(voice: ScProgram["voice"] | undefined): voice is GameEffect {
+  return voice !== undefined && voice !== "authored-v1" && voice !== "steelTongue" && voice !== "bambooDizi";
+}
 export const SC_ENGINE = "supersonic-scsynth/0.99.0";
 type BuiltinProgram = {
   engine: typeof SC_ENGINE;

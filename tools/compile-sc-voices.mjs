@@ -17,7 +17,10 @@ try {
     },
   );
   const definitions = {};
-  for (const name of ["steelTongue", "bambooDizi"]) {
+  for (const name of [
+    "steelTongue", "bambooDizi", "uiConfirm", "coinPickup", "arcadeJump", "airSwipe", "portalOpen",
+    "uiFocus", "uiBack", "uiReject", "energyAbsorb", "energyBolt", "metalParry",
+  ]) {
     definitions[name] = (
       await readFile(join(output, name + ".scsyndef"))
     ).toString("base64");

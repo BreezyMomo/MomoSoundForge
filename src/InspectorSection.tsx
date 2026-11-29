@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 const STORAGE_KEY = "momo-sound-forge:inspector:v1";
 export type InspectorTab = "sound" | "playback" | "mix" | "automation";
@@ -20,8 +20,11 @@ function savePreferences(value: ReturnType<typeof readPreferences>) {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(value)); } catch { /* Preferences are optional. */ }
 }
 
-export function useInspectorTab() {
+export function useInspectorTab(focusSoundFor?: string) {
   const [tab, setTab] = useState<InspectorTab>(() => readPreferences().tab ?? "sound");
+  useEffect(() => {
+    if (focusSoundFor) setTab("sound");
+  }, [focusSoundFor]);
   return [tab, (next: InspectorTab) => {
     setTab(next);
     savePreferences({ ...readPreferences(), tab: next });

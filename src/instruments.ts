@@ -1,4 +1,5 @@
 import { mixScNotes, type ScNote } from "./supercollider/performance";
+import { isGameEffect } from "./supercollider/program";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import type { SampleAsset } from "./model";
 import { decodeSamples, stableHash, rng } from "./model";
@@ -391,6 +392,7 @@ export function renderScore(
           program, synthValues:region.synthValues, part:note.instrumentId, start:start/sampleRate, held, release:region.releaseSeconds,
           frequency:440 * 2**((note.midi-69+region.tuneCents/100)/12), strength:note.velocity/127,
           gain:10**(region.gainDb/20), oneShot:region.playback==="one-shot", seed:(seed^stableHash(note.id))&65535,
+          ...(isGameEffect(s.scProgram!.voice) && {cutoff:defaults.cutoff, sweepRatio:defaults.endFrequency/defaults.frequency}),
         });
         continue;
       }

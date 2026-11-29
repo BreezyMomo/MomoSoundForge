@@ -41,7 +41,7 @@
 .grid-secondary-tools { margin-inline-start: auto; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .inline-grid-controls .grid-warning { font-size: 12px; }
 .track-grid-body { align-content:start; }
-.phrase-toolbar,.phrase-starters .button-group,.instrument-pads,.instrument-voice-summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.phrase-toolbar,.instrument-pads,.instrument-voice-summary { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .phrase-toolbar strong { font-size:14px; }
 .phrase-toolbar button[aria-pressed=true] { border-color:var(--ui-accent); }
 .grid-lane,.grid-time-scale { grid-column:2; position:relative; overflow:hidden; min-width:0; }
@@ -75,8 +75,7 @@
 .grid-tools .phrase-toolbar label { display:inline-flex; align-items:center; gap:5px; }
 .grid-tools .phrase-toolbar label { max-width:120px; }
 .layer-tool-popover .basic-note { margin:0; padding:0; border:0; }
-.phrase-starters { display:grid; gap:6px; margin:10px 0; }
-.phrase-starters strong,.instrument-details summary { font-size:13px; }
+.instrument-details summary { font-size:13px; }
 .instrument-pads,.instrument-voice-summary,.instrument-details { margin:8px 0; }
 .instrument-pads { max-height:150px; overflow:auto; }
 .instrument-pads button { min-width:36px; }
