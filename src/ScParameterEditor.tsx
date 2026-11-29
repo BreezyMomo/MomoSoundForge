@@ -10,6 +10,8 @@ import { addScParameter, authoredParameters, parseScControls, SC_NUMBER_LIMIT, w
 export function parameterLabel(p: SynthParameter) {
   if (p.name) return p.name;
   switch (p.variable) {
+    case "strikePosition": case "ringAmount": case "breathAmount": case "blowPressure":
+      return t('resources.'+p.variable);
     case "brightness": return t("resources.brightness");
     case "tail": return t("resources.scTail");
     case "amp": return t("resources.scAmplitude");

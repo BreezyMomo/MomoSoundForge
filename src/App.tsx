@@ -1,5 +1,4 @@
 import { AddSoundMenu, type AddSoundAction } from './AddSoundMenu';
-import { GameEffectPicker } from './GameEffectPicker';
 import { followEffectLength } from './gameEffects';
 import { isGameEffect } from './supercollider/program';
 import { createTrack } from './createTrack';
@@ -1091,7 +1090,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     assertProjectLimits(next);
     return next;
   }
-  function insertSound(child: Project,kind?:import('./soundResources').ResourceKind, path = context.path) {
+  function insertSound(child: Project,kind?:import('./soundResources').InsertKind, path = context.path) {
     const parent = nodeParent(rootCurrent.current, path);
     if (parent.inputs.length >= 16) throw Error("error.layers");
     if (
@@ -1119,7 +1118,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       return;
     }
     const { input: layer, assets } = reusableInput(nodeDocument(child));
-    const effect = isGameEffect(layer.player.synth?.scProgram?.voice);
+    const effect = kind==='gameEffect' || isGameEffect(layer.player.synth?.scProgram?.voice);
     const append = (p: Project) => ({
         ...p,
         assets: { ...p.assets, ...assets },
@@ -2479,12 +2478,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           }}
         />
       )}
-      {effectPicker && <GameEffectPicker playback={resourceProps.playback} onPreview={resourceProps.onPreview}
+      {effectPicker && <ResourceManager {...resourceProps} selectionOnly effectsOnly stale={effectPicker.base !== history.project}
         canInsert={effectPicker.base === history.project && nodeParent(effectPicker.base, effectPicker.path).inputs.length < 16}
         onClose={()=>{stop(); setEffectPicker(undefined);}}
-        onInsert={p=>{
+        onInsert={(p,kind)=>{
           if (rootCurrent.current !== effectPicker.base) {flash("error.scopeChanged"); return;}
-          try {insertSound(p, "synth", effectPicker.path); setEffectPicker(undefined);}
+          try {insertSound(p, kind, effectPicker.path); setEffectPicker(undefined);}
           catch (error) {flash(error instanceof Error ? error.message : "error.project");}
         }}/>}
       {definitionEditor && <ResourceManager

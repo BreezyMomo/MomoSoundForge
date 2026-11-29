@@ -70,6 +70,9 @@ export function parseSynth(raw: unknown): SynthDefinition {
 }
 export function synthParameters(s: SynthDefinition | undefined): SynthParameter[] {
   if (s?.scProgram?.voice === "authored-v1") return authoredParameters(s.scProgram);
+  const knobs = s?.scProgram?.voice === 'steelTongue' ? [['strikePosition',0.5],['ringAmount',0.92]] as const :
+    s?.scProgram?.voice === 'bambooDizi' ? [['breathAmount',0.5],['blowPressure',0.5]] as const : undefined;
+  if(knobs)return knobs.map(([variable,initial])=>({variable,name:'',min:0,max:1,step:0.01,default:initial}));
   return s?.program?.parameters ?? [];
 }
 export function synthValues(s: SynthDefinition, raw: Record<string, number> = {}): Record<string, number> {

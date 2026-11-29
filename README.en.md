@@ -88,7 +88,7 @@ npm run dev
 
 Open the printed URL, normally `http://127.0.0.1:5180/`, or run `start.bat` on Windows. The pinned MomoWorkbench package is included in `vendor/`; sibling repositories are not required.
 
-The editor starts with an empty sound library. Create sounds offline, import your own files, or subscribe to a catalog in Manage resources. Audio from a subscription loads when you use it.
+The editor includes 24 sound sources, 144 game effects and 72 playable instruments. Search using English or Chinese names, adjust and audition an effect, or write notes on an instrument track. Once the application has cached its first online visit, these SuperCollider sounds work offline. Import personal files or subscribe to other catalogs in Manage resources.
 
 ```sh
 npm test

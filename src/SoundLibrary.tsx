@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { Button, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@momo/workbench/react';
 import { ChevronDown, Ellipsis, Grid2X2, List, Play, Plus, Settings2, Square } from 'lucide-react';
 import { effectChoices, gameEffectResource, gameEffects } from './gameEffects';
+import { bundledEntries } from './bundledLibrary';
+import { SynthAudition } from './SynthAudition';
 import { GameEffectPicker } from './GameEffectPicker';
 import type { GameEffect } from './supercollider/program';
 import { createStarterVoice } from './phraseEditing';
@@ -15,7 +17,7 @@ import { t, language } from './i18n';
 import { remoteLibraries } from './remoteSubscriptions';
 import { RemoteLibrarySettings } from './RemoteLibrarySettings';
 import { folderLibrary, libraryReady, onLibraryChange, type ResourceEntry, type LibraryIssue } from './folderLibrary';
-import { type GenerationMethod, resourceFromDefinition, resourceFromProject, resourceProject, type SoundResource, type ResourceKind } from './soundResources';
+import { type GenerationMethod, resourceFromDefinition, resourceFromProject, resourceProject, type SoundResource, type ResourceKind, type InsertKind } from './soundResources';
 import { resourceOrigin, type ResourceOrigin } from './resourceOrigin';
 import { ResourceEditor, resourceError } from './ResourceEditor';
 import { uid, type Project, type RenderResult, type SampleAsset } from './model';
@@ -34,10 +36,11 @@ import './resources.css';
 type Props = {
   project: Project; ready: boolean; playback: string|null; saveHost?:HTMLElement|null;
   currentAssets?: Project['assets'];
-  onInsert:(p:Project,kind?:ResourceKind)=>void;onOpen:(p:Project,origin?:ResourceOrigin)=>void;
+  onInsert:(p:Project,kind?:InsertKind)=>void;onOpen:(p:Project,origin?:ResourceOrigin)=>void;
   origin?:ResourceOrigin;onProjectSaved?:(p:Project,origin:ResourceOrigin)=>void;onPreview:(p:Project,key:string)=>void;onStop:()=>void;
   onRender:(p:Project)=>Promise<RenderResult>;onImportAudio:(file:File)=>Promise<SampleAsset>;
   selectionOnly?: boolean;
+  effectsOnly?: boolean;
   canInsert?: boolean;
   newInstrumentTrack?: boolean;
   bindingType?: 'synth'|'instrument'; onBind?:(d:SoundDefinition)=>void; stale?:boolean;
@@ -57,7 +60,7 @@ function fresh(kind:'synth'|'instrument'):SoundResource {
 }
 type LibraryKind='instrument'|'source'|'sound'|'gameEffect';
 const cardAction=(kind:ResourceKind)=>kind==='instrument'?'phrase.playVoice':kind==='sound'?'phrase.insertClip':'phrase.addSource';
-type Card = {generation?:GenerationMethod;key:string;relatedKeys?:string[];name:string;kind:ResourceKind;source:'local'|'remote'|'engine'|'project';sourceLabel?:string;effect?:GameEffect;contentId?:string;category:string;description:string;preview:number[];load:(complete?:boolean,options?:RemoteLoadOptions)=>Promise<SoundResource>;entry?:ResourceEntry;recording?:RecordingSummary;variants?:Card[]};
+type Card = {role?:'source'|'effect'|'instrument';search?:string;generation?:GenerationMethod;key:string;relatedKeys?:string[];name:string;kind:ResourceKind;source:'local'|'remote'|'engine'|'project';sourceLabel?:string;effect?:GameEffect;contentId?:string;category:string;description:string;preview:number[];load:(complete?:boolean,options?:RemoteLoadOptions)=>Promise<SoundResource>;entry?:ResourceEntry;recording?:RecordingSummary;variants?:Card[]};
 const filterKeys=(card:Card)=>[card.key,...card.relatedKeys??[]];
 function projectSynthCards(project:Project, path:string[]=[], groups:string[]=[]):Card[] {
   return project.inputs.flatMap<Card>(layer=>{
@@ -100,13 +103,14 @@ export function SoundLibrary(props:Props) {
 }
 export function ResourceManager({onClose,...props}:Props&{onClose:()=>void}) {
   return <Dialog open onOpenChange={open=>{if(!open)onClose();}}><DialogContent className="resource-dialog resource-manager" showCloseButton={false}>
-    <header className="resource-header"><DialogTitle>{props.sourceSelection?t('instrument.chooseFor',props.sourceSelection.note):t(props.newInstrumentTrack?'add.notes':props.bindingType==='instrument'?'add.chooseVoice':props.bindingType==='synth'?'inspector.choose.synth':props.selectionOnly?'add.library':'resources.title')}</DialogTitle><Button variant="ghost" onClick={onClose}>{t('resources.close')}</Button></header>
+    <header className="resource-header"><DialogTitle>{props.effectsOnly?t('add.gameEffects'):props.sourceSelection?t('instrument.chooseFor',props.sourceSelection.note):t(props.newInstrumentTrack?'add.notes':props.bindingType==='instrument'?'add.chooseVoice':props.bindingType==='synth'?'inspector.choose.synth':props.selectionOnly?'add.library':'resources.title')}</DialogTitle><Button variant="ghost" onClick={onClose}>{t('resources.close')}</Button></header>
     <ResourceBrowser {...props} onCloseEdit={props.editInitial?onClose:undefined} sourceSelection={props.sourceSelection?{...props.sourceSelection,onSelect:async r=>{await props.sourceSelection!.onSelect(r);onClose();}}:undefined} saveHost={null} expanded={!props.selectionOnly} onOpen={(p,origin)=>{props.onOpen(p,origin);onClose();}} onInsert={(p,kind)=>{props.onInsert(p,kind);onClose();}} onBind={props.onBind?d=>{props.onBind!(d);onClose();}:undefined}/>
   </DialogContent></Dialog>;
 }
 function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onCloseEdit?:()=>void}) {
   const {project,ready,playback,onInsert,onOpen,onPreview,onStop,onImportAudio,onRender,bindingType,onBind,stale,sourceSelection}=props;
   const [entries,setEntries]=useState<ResourceEntry[]>([]),[query,setQuery]=useState(''),[kind,setKind]=useState<LibraryKind|''>(sourceSelection||bindingType==='synth'?'source':bindingType??''),[source,setSource]=useState('');
+  const [tuning,setTuning]=useState<{resource:SoundResource;base:Project;effect:boolean}|null>(null);
   const [method,setMethod]=useState('');
   const [libraryIssues,setLibraryIssues]=useState<LibraryIssue[]>([]),[libraryError,setLibraryError]=useState('');
   const [error,setError]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false);
@@ -129,11 +133,11 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const openEditor=(resource:SoundResource,owned=false,base=latest.current,current=false)=>setEditor({resource,owned,base,current});
   const newInstrument=()=>setEditor({resource:fresh('instrument'),owned:false,base:latest.current,newInstrument:true});
   const openScSource=(source:string,name:string)=>openEditor(resourceFromDefinition(authoredSynth(source,name,uid())));
-  const useResource=async(r:SoundResource,base:Project=latest.current)=>{
+  const useResource=async(r:SoundResource,base:Project=latest.current,effect=false)=>{
     if(stale||base!==latest.current)throw Error('error.scopeChanged');
     onStop();if(sourceSelection){if(r.kind!=='recording'&&r.kind!=='synth')throw Error('instrument.invalidSource');await sourceSelection.onSelect(r);}
     else if(bindingType){if(r.kind!==bindingType||!onBind)throw Error('definition.typeMismatch');onBind(parseDefinition(r.payload));}
-    else onInsert(resourceProject(r),r.kind);setEditor(null);
+    else onInsert(resourceProject(r),effect?'gameEffect':r.kind);setEditor(null);
   };
   const subscriptions=useSyncExternalStore(remoteLibraries.subscribe,remoteLibraries.snapshot);
   useEffect(()=>{remoteLibraries.start();},[]);
@@ -195,22 +199,34 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       source:'engine', sourceLabel:'SuperCollider', description:t(voice==='drum'?'phrase.ring':'phrase.hold'), preview:[],
       load:async()=>({...resourceFromDefinition(createStarterVoice(voice, props.partNotes)),category})};
   });
+  const english=!language.interfaceLanguage().startsWith('zh');
+  const presets=bundledEntries.filter(e=>!e.enginePreset).map<Card>(e=>({
+    key:e.id,kind:e.kind,role:e.role,name:e.names[english?'en':'zh'],category:english?e.family:e.category,
+    source:'engine',sourceLabel:'SuperCollider',description:e.describe(english),search:e.search,generation:'synth',preview:[],
+    load:()=>e.load(english)
+  }));
+  for (const entry of bundledEntries) {
+    if(!entry.enginePreset)continue;
+    const card=effects.find(c=>c.effect===entry.enginePreset)??voices.find(c=>c.key==='starter-'+entry.enginePreset);
+    if(card){card.search=entry.search;card.category=english?entry.family:entry.category;
+      if(card.kind==='instrument')card.role='instrument';}
+  }
   const projectSources=sourceSelection ? projectSynthCards(project) : [];
-  const cards=[...projectSources,...effects,...voices,...remoteCards.values(),...locals];
-  const libraryIsEmpty=!projectSources.length&&!effects.length&&!voices.length&&entries.length===0&&!subscriptions.some(s=>s.enabled&&s.index?.entries.length);
+  const cards=[...projectSources,...effects,...voices,...presets,...remoteCards.values(),...locals];
+  const libraryIsEmpty=!projectSources.length&&!effects.length&&!voices.length&&!presets.length&&entries.length===0&&!subscriptions.some(s=>s.enabled&&s.index?.entries.length);
   const libraryStatusVisible=subscriptions.some(s=>s.enabled&&(s.loading||s.error));
   const [category,setCategory]=useState('');
   useEffect(()=>setDisplayLimit(48),[query,kind,method,source,category,preferences.filter]);
   const matches=(c:Card)=>(!sourceSelection||c.kind==='recording'||c.kind==='synth')&&(!bindingType||c.kind===bindingType)&&(!method||(c.kind==='synth'||c.kind==='recording'?c.kind:c.generation??'unknown')===method)&&(!source||c.source===source||source.startsWith('remote:')&&c.source==='remote')&&(!category||c.category===category)&&
-    `${c.name} ${c.description} ${c.category} ${c.sourceLabel ?? ''} ${c.effect ? t('add.gameEffects')+' '+t('sfx.control.'+c.effect) : ''} ${SOUND_CATEGORIES.includes(c.category as never)?t('library.'+c.category):''}`.toLowerCase().includes(query.trim().toLowerCase())&&
+    `${c.name} ${c.search??''} ${c.description} ${c.category} ${c.sourceLabel ?? ''} ${c.effect ? t('add.gameEffects')+' '+t('sfx.control.'+c.effect) : ''} ${SOUND_CATEGORIES.includes(c.category as never)?t('library.'+c.category):''}`.toLowerCase().includes(query.trim().toLowerCase())&&
     (preferences.filter==='all'||filterKeys(c).some(key=>(preferences.filter==='favorites'?preferences.favorites:preferences.recent).includes(key)));
   const matchingInstruments=!sourceSelection&&!bindingType&&query.trim()&&kind!==''&&kind!=='instrument'?cards.filter(c=>c.kind==='instrument'&&matches(c)).length:0;
-  const matchesKind=(c:Card)=>!kind||c.kind===kind||kind==='gameEffect'&&!!c.effect||kind==='source'&&(c.kind==='recording'||c.kind==='synth');
+  const isEffect=(c:Card)=>!!c.effect||c.role==='effect';
+  const matchesKind=(c:Card)=>props.effectsOnly?isEffect(c):!kind||c.kind===kind||kind==='gameEffect'&&isEffect(c)||kind==='source'&&(c.kind==='recording'||c.kind==='synth')&&(!isEffect(c)||!!sourceSelection||!!bindingType);
   const candidates=cards.filter(matchesKind);
   const visibleRaw=candidates.filter(matches);
-  const categories=new Map<string,boolean>();
-  for(const c of candidates) categories.set(c.category, (categories.get(c.category)??true) && !!c.effect);
-  const categoryLabel=(id:string)=>categories.get(id)?t('sfx.category.'+id):SOUND_CATEGORIES.includes(id as never)?t('library.'+id):id;
+  const categories=new Set(candidates.map(c=>c.category));
+  const categoryLabel=(id:string)=>SOUND_CATEGORIES.includes(id as never)?t('library.'+id):id;
   const visible=groupInstrumentCards(visibleRaw)
     .sort((a,b)=>preferences.filter==='recent'?Math.min(...filterKeys(a).map(k=>preferences.recent.indexOf(k)).filter(i=>i>=0))-Math.min(...filterKeys(b).map(k=>preferences.recent.indexOf(k)).filter(i=>i>=0)):0);
   const recordingCount=visible.filter(c=>c.kind==='recording').length;
@@ -259,7 +275,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <RemoteLibrarySettings/>
     </section>}
     <div className="resource-filters">
-      {!bindingType&&!sourceSelection&&<select aria-label={t('resources.all')} value={kind} onChange={e=>{setKind(e.target.value as LibraryKind|'');setCategory('');}}><option value="">{t('phrase.all')}</option><option value="gameEffect">{t('add.gameEffects')}</option><option value="source">{t('phrase.source')}</option><option value="instrument">{t('resources.instrument')}</option><option value="sound">{t('phrase.clip')}</option></select>}
+      {!props.effectsOnly&&!bindingType&&!sourceSelection&&<select aria-label={t('resources.all')} value={kind} onChange={e=>{setKind(e.target.value as LibraryKind|'');setCategory('');}}><option value="">{t('phrase.all')}</option><option value="gameEffect">{t('add.gameEffects')}</option><option value="source">{t('phrase.source')}</option><option value="instrument">{t('resources.instrument')}</option><option value="sound">{t('phrase.clip')}</option></select>}
       <select aria-label={t('resources.category')} value={category} onChange={e=>setCategory(e.target.value)}><option value="">{t('resources.allCategories')}</option>{[...categories.keys()].sort().map(c=><option key={c} value={c}>{categoryLabel(c)}</option>)}</select>
       {!bindingType&&<select aria-label={t('phrase.technique')} value={method} onChange={e=>setMethod(e.target.value)}>
         <option value="">{t('phrase.technique')}</option>{['synth','recording','mixed','unknown'].map(m=><option key={m} value={m}>{t('phrase.method.'+m)}</option>)}
@@ -324,19 +340,25 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
           </DropdownMenuContent>
         </DropdownMenu>}
       </header>
-      <div className="resource-badges"><span>{c.effect ? c.description : t(c.kind==='sound'?'phrase.clip':c.kind==='recording'||c.kind==='synth'?'phrase.source':'resources.instrument')}</span>
+      <div className="resource-badges"><span>{c.role==='effect'?t('add.gameEffects'):c.effect ? c.description : t(c.kind==='sound'?'phrase.clip':c.kind==='recording'||c.kind==='synth'?'phrase.source':'resources.instrument')}</span>
         <span>{c.effect?t('resources.adjustable',t('sfx.control.'+c.effect)):c.source==='engine'?c.description:c.sourceLabel??t('resources.'+c.source)}</span>{c.entry&&<span>{t('resources.version',c.entry.version)}</span>}</div>
       {c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}
       {c.description && c.source!=='engine' && <p className="field-help">{c.description}</p>}{c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{sourceSelection?t('instrument.bind',sourceSelection.note):t(props.newInstrumentTrack?'add.notes':bindingType==='instrument'?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button></div></div>)}</div></details>}<div className="button-group">
         {c.effect ? <Button variant="secondary" size="sm" disabled={busy||!ready||!!stale} onClick={()=>{
           if (!c.effect) return;
           onStop(); remember(c.key); setAdjusting({effect:c.effect,base:latest.current});
-        }}>{t('sfx.adjust')}</Button> : c.source!=='engine' && cardPreview(c)}
-        <Button variant={c.effect?'ghost':'default'} size={c.source==='engine'?'sm':'default'} disabled={busy||!ready||!!stale||(c.source==='engine'&&(!bindingType||props.newInstrumentTrack)&&props.canInsert===false)} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(r,base);})}>{c.effect&&<Plus size={13}/ >}{sourceSelection?t('instrument.bind',sourceSelection.note):t(c.effect?'sfx.insert':props.newInstrumentTrack?'add.notes':bindingType==='instrument'?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button>
+        }}>{t('sfx.adjust')}</Button> : c.role ? <Button variant="secondary" size="sm" disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{
+          const base=latest.current,resource=await loadCard(c);if(base!==latest.current)throw Error('error.scopeChanged');
+          onStop();remember(c.key);
+          if(resource.kind==='synth'&&!bindingType&&!sourceSelection)setTuning({resource,base,effect:isEffect(c)});else openEditor(resource,false,base);
+        })}>{t(c.kind==='instrument'?'grid.editInstrument':'sfx.adjust')}</Button> : c.source!=='engine' && cardPreview(c)}
+        <Button variant={isEffect(c)?'ghost':'default'} size={c.source==='engine'?'sm':'default'} disabled={busy||!ready||!!stale||(c.source==='engine'&&(!bindingType||props.newInstrumentTrack)&&props.canInsert===false)} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(r,base,isEffect(c));})}>{isEffect(c)&&<Plus size={13}/> }{sourceSelection?t('instrument.bind',sourceSelection.note):t(isEffect(c)?'sfx.insert':props.newInstrumentTrack?'add.notes':bindingType==='instrument'?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button>
       </div>
     </article>)}</div>
     {visible.length>displayLimit&&<Button variant="outline" className="resource-load-more" onClick={()=>setDisplayLimit(n=>n+48)}>{t('resources.showMore',Math.min(48,visible.length-displayLimit),visible.length-displayLimit)}</Button>}
     {!visible.length&&(!libraryIsEmpty||!libraryStatusVisible)&&<p>{t(libraryIsEmpty?'phrase.savedLibraryEmpty':'resources.empty')}</p>}
+    {tuning && <SynthAudition resource={tuning.resource} onPreview={onPreview} canUse={ready&&!busy&&!stale&&props.canInsert!==false&&tuning.base===project}
+      onClose={()=>{onStop();setTuning(null);}} onUse={r=>void run(async()=>{await useResource(r,tuning.base,tuning.effect);setTuning(null);})}/>}
     {adjusting && <GameEffectPicker effect={adjusting.effect} playback={playback} onPreview={onPreview}
       canInsert={ready && !busy && !stale && props.canInsert!==false && adjusting.base===project}
       onClose={()=>{onStop();setAdjusting(null);}}

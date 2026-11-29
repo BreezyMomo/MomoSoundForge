@@ -4,6 +4,7 @@ import { parseRecording, recordingProject, type RecordingDefinition } from './re
 import type { SampleAsset } from './model';
 
 export type ResourceKind = 'recording' | 'synth' | 'instrument' | 'sound';
+export type InsertKind = ResourceKind | 'gameEffect';
 // Origin belongs to a catalog entry, not to the portable sound algorithm.
 // A future remote provider can implement this interface without changing resource payloads.
 export type ResourceSource = {kind:'builtin';id:string} | {kind:'local';libraryId:string} | {kind:'remote';libraryId:string;catalogUrl:string};

@@ -82,24 +82,31 @@ export function mixScNotes(
       "amp",
       amplitude,
     ];
-    if (drum)
+    const knobs=note.synthValues??{};
+    if (drum) {
+      const position=knobs.strikePosition??0.5;
       controls.push(
         "strength",
-        note.strength,
+        Math.min(1,note.strength * (0.65 + position * 0.7)),
         "touch",
-        note.seed / 65536,
+        Math.max(0,Math.min(1,note.seed / 65536 + position - 0.5)),
+        "damp",1 - (knobs.ringAmount??0.92),
         "life",
         note.oneShot ? note.release : note.held + note.release,
         "release",
         note.release,
       );
-    else
+    } else {
+      // Tonguing shapes the initial breath burst. The membrane contribution colors the held note.
+      const breath=knobs.breathAmount??0.5;
       controls.push(
-        "pressure",
-        0.12 + 0.88 * note.strength,
+        "tongue", Math.min(1,0.12+0.96*breath),
+        "membrane", 0.96-0.66*breath,
+        "pressure",Math.min(1,(0.12+0.88*note.strength)*(0.48+1.04*(knobs.blowPressure??0.5))),
         "release",
         note.oneShot ? Math.max(0.005, note.release - held) : note.release,
       );
+    }
     if (note.sweepRatio)
       controls.push("sweepRatio", note.sweepRatio, "sweepTime", note.held);
     let node = nextId++;
