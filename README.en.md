@@ -33,7 +33,7 @@ SoundForge registers its own Sound night · Violet & cyan theme with Workbench: 
 
 1. Search and preview in **Sound resources**. Use **Create with synthesizer**, **Write notes with instrument** or **Add to work** for the selected resource.
 2. Drag clips in the center to arrange their timing. Each track has an individual audition button.
-3. Adjust the selected sound in the inspector. Choose **Notes** on an instrument track to open the beat grid. Click a cell to add a note or import note JSON under **Score tools (…) → Tempo and score files**.
+3. Adjust the selected sound in the inspector. Choose **Notes** on an instrument track to open the beat grid. Click a cell to add a note or import note JSON under **Score tools (…) → Score files and duration**.
 4. Audition the full work. Use **Keep full sound** to retain effect tails.
 5. **Save project** keeps editable content and samples. **Export…** produces audio for your game.
 

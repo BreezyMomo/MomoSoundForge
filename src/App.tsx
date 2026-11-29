@@ -16,7 +16,8 @@ import { PHRASE_BEATS, writePhrase } from './phraseEditing';
 import { shouldLoopPlayback } from './playback';
 import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
 import { PhraseGrid } from "./PhraseGrid";
-import { Button } from "@momo/workbench/react";
+import { Button, WorkbenchNumberInput } from "@momo/workbench/react";
+import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
 import { HelpDialog } from "./HelpDialog";
 import { SupportDialog } from "./SupportDialog";
 import { AITools } from "./AITools";
@@ -24,7 +25,7 @@ import { useAIEditor } from "./useAIEditor";
 import { ContentReplacementDialog } from "./ContentReplacementDialog";
 import { ResourceManager } from "./SoundLibrary";
 import { readSavedSound } from "./localSoundStorage";
-import { bindDefinition, synthFromPlayer, parseDefinition, type SoundDefinition } from "./soundDefinitions";
+import { bindDefinition, definitionProject, synthFromPlayer, parseDefinition, type SoundDefinition } from "./soundDefinitions";
 import { localContentCandidate } from "./contentReplacement";
 import { generateVariants } from "./aiCapabilities";
 import { renderExport } from "./exportPipeline";
@@ -168,6 +169,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   rootCurrent.current = history.project;
   pathRef.current = context.path;
   const [selectedNote,setSelectedNote]=useState('');
+  const [noteInspector, setNoteInspector] = useState<HTMLDivElement | null>(null);
+  const [inspectorVisible, setInspectorVisible] = useState(false);
   const [gridLocation, setGridLocation] = useState({key: "", beat: 0, revision: 0});
 
   const [selected, setSelected] = useState("ice-0"),
@@ -204,7 +207,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [exportOpen, setExportOpen] = useState(false);
   const [definitionEditor, setDefinitionEditor] = useState<{
     base: Project; path: string[]; id?: string; initial?: SoundDefinition; instrumentId?:string;
-    type?: "synth" | "instrument"; editInitial?: boolean;
+    type?: "synth" | "instrument"; editInitial?: boolean; newInstrumentTrack?: boolean;
     phraseRange?: { start: number; end: number };
   }>();
   const [selection, setSelection] = useState<string[]>([]),
@@ -483,7 +486,6 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       .finally(() => {
         if (!cancelled) setReady(true);
       });
-    if (initialPanel === "notes") manager.current?.control([{ action:"preset", preset:"notes" }]);
     if (initialPanel) manager.current?.show(initialPanel === "notes" ? "editor" : initialPanel);
     return () => {
       cancelled = true;
@@ -821,6 +823,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     redo,
   ]);
   const selectedLayer = project.inputs.find((l) => l.id === selected);
+  const expandedTrack = selectedLayer?.player.score && gridLocation.key === nodeKey({path:context.path,id:selected}) ? gridLocation.key : "";
+  const inspectingNote = !!expandedTrack && !!selectedLayer?.player.score?.notes.some(n => n.id === selectedNote);
+  const tempo = projectTempo(history.project);
   const navigate = (path: string[]) => {
     stop();
     scopeEpoch.current++;
@@ -868,6 +873,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       shiftKey: boolean;
     },
   ) => {
+    setSelectedNote("");
     stop();
     if (JSON.stringify(address.path) === JSON.stringify(context.path))
       selectLayer(address.id, event);
@@ -1003,12 +1009,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }
   function addSound(action: AddSoundAction, path: string[]) {
     stop();
-    if (action === 'notes' || action === 'group') {
+    if (action === 'notes') {
+      setDefinitionEditor({base:rootCurrent.current, path:[...path], type:"instrument", newInstrumentTrack:true});
+      return;
+    }
+    if (action === 'group') {
       try {
-        const next = createTrack(rootCurrent.current, path, action, t(action === 'notes' ? 'add.notesName' : 'add.groupName'));
+        const next = createTrack(rootCurrent.current, path, action, t('add.groupName'));
         editRoot(() => next.root);
         setEditPath(path); setSelected(next.id); setSelection([next.id]);
-        if(action==='notes')expandTrack({path,id:next.id});else manager.current?.show('inspector');
+        manager.current?.show('inspector');
       } catch (error) { flash(error instanceof Error ? error.message : 'error.project'); }
       return;
     }
@@ -1018,6 +1028,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     else compositionInput.current?.click();
   }
   function expandTrack(address: NodeAddress, beat = 0) {
+    setSelectedNote("");
     if (timelineScope.path.some((id,i)=>id!==address.path[i])) setTimelinePath(address.path);
     else for (let i=timelineScope.path.length;i<address.path.length;i++) {
       const group = nodeParent(rootCurrent.current,address.path.slice(0,i)).inputs.find(l=>l.id===address.path[i]);
@@ -1030,8 +1041,18 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     treeSelect(address);
     const layer = nodeParent(rootCurrent.current,address.path).inputs.find(l=>l.id===address.id);
     const localTime = timeAtPath(rootCurrent.current,address.path,cue);
-    const target = beat ?? (layer?.player.score && localTime !== undefined && localTime !== null &&
+    let target = beat ?? (layer?.player.score && localTime !== undefined && localTime !== null &&
       localTime >= layer.start && localTime < layer.start + layer.duration ? scoreBeatAtTime(layer,localTime) : 0);
+    if (beat === undefined && layer?.player.score) {
+      const score = layer.player.score;
+      const firstBeat = layer.sourceStart * score.bpm / 60;
+      const lastBeat = layer.sourceEnd * score.bpm / 60;
+      const notes = score.notes.filter(n => n.start < lastBeat && n.start + n.duration > firstBeat);
+      if (notes.length && !notes.some(n => n.start + n.duration > target && n.start < target + PHRASE_BEATS)) {
+        const nearest = notes.reduce((a,b) => Math.abs(a.start - target) <= Math.abs(b.start - target) ? a : b);
+        target = Math.max(firstBeat, nearest.start);
+      }
+    }
     expandTrack(address,Math.max(0,target));
   }
   function chooseNoteVoice(address: NodeAddress,voiceId?:string,editInitial = false, phrase?: {start: number; cycleOffset: number}) {
@@ -1059,8 +1080,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     assertProjectLimits(next);
     return next;
   }
-  function insertSound(child: Project,kind?:import('./soundResources').ResourceKind) {
-    if (current.current.inputs.length >= 16) throw Error("error.layers");
+  function insertSound(child: Project,kind?:import('./soundResources').ResourceKind, path = context.path) {
+    const parent = nodeParent(rootCurrent.current, path);
+    if (parent.inputs.length >= 16) throw Error("error.layers");
     if (
       child.inputs.length === 1 &&
       child.inputs[0].player.type === "instrument" &&
@@ -1070,17 +1092,19 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     ) {
       const layerId = uid();
       const append = (p:Project) => {
-        const next=appendInstrumentNode(p,child,layerId);
+        const next=appendInstrumentNode(p,child,layerId,kind === 'instrument' ? projectTempo(rootCurrent.current) ?? 120 : undefined);
         if (kind==='instrument' && !p.inputs.length && p.duration===DEFAULT_PROJECT_DURATION && !p.videoReference && !p.loopRegion)
-          next.duration=child.duration;
+          next.duration=next.inputs[next.inputs.length - 1].duration;
         return next;
       };
-      assertProjectLimits(
-        updateProjectAtPath(rootCurrent.current, pathRef.current, append),
-      );
-      edit(append);
+      const updated = updateProjectAtPath(rootCurrent.current, path, append);
+      const next = kind === "instrument" && updated.bpm === undefined
+        ? { ...updated, bpm: projectTempo(updated) ?? 120 } : updated;
+      assertProjectLimits(next);
+      editRoot(() => next);
+      setEditPath(path);
       setSelected(layerId); setSelection([layerId]); setSelectedNote('');
-      if(kind==='sound')manager.current?.show('editor');else expandTrack({path:context.path,id:layerId});
+      if(kind==='sound')manager.current?.show('editor');else expandTrack({path,id:layerId});
       return;
     }
     const { input: layer, assets } = reusableInput(nodeDocument(child)),
@@ -1581,7 +1605,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   };
   const library = <SoundLibrary {...resourceProps} saveHost={librarySaveHost}/>;
   const editor = (
-    <div className="editor-content">
+    <div className={expandedTrack ? "editor-content note-focus" : "editor-content"}>
       {timelineScope.path.length > 0 && (
         <div className="composition-navigation">
           <nav aria-label={t("composition.breadcrumbs")}>
@@ -1695,6 +1719,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           {t("editor.loop")}
         </label>
         <span className="transport-spacer" />
+        {tempo !== undefined && <label className="work-tempo">
+          <span>{t("music.tempo")} <small>BPM</small></span>
+          <WorkbenchNumberInput className="work-tempo-value" label={t("music.tempo")} value={tempo} min={20} max={300} step={1}
+            onValueCommit={value => editRoot(p => setProjectTempo(p, value), "work-tempo")} />
+          <small>{t("music.bars", barCount(history.project.duration, tempo))}</small>
+        </label>}
         <label className="monitor" title={t("editor.gain")}>
           <Volume2 size={15} />
           <input
@@ -1977,7 +2007,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onMove={treeMove}
         onPreview={previewNode}
         onOpenNotes={openNoteGrid}
-        expandedTrack={selectedLayer?.player.score && gridLocation.key === nodeKey({path:context.path,id:selected}) ? gridLocation.key : ""}
+        expandedTrack={expandedTrack}
         onCollapseNotes={()=>{stop();setGridLocation(previous=>({...previous,key:""}));}}
         renderNotes={(timeline) => selectedLayer?.player.score && (
           <PhraseGrid key={gridLocation.key + ":" + gridLocation.revision}
@@ -1986,6 +2016,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 follow={playing === "main"}
                 onSeekTime={time=>{beginSeek();endSeek(timeFromPath(history.project,timelineScope.path,time,cue));}}
                 selectedNote={selectedNote} onSelectNote={setSelectedNote}
+                inspectorHost={noteInspector} inspectorVisible={inspectorVisible}
+                onShowInspector={() => manager.current?.show("inspector")}
+                onReturnToTrack={() => {setSelectedNote(""); manager.current?.show("editor");}}
                 project={project} onProject={next=>edit(()=>next)}
                 onChoose={(voiceId,editInitial,phrase)=>chooseNoteVoice({path:context.path,id:selectedLayer.id},voiceId,editInitial,phrase)}
                 onWrite={(notes,endBeat)=>{if(selectedLayer)edit(p=>writePhrase(p,selectedLayer.id,notes,endBeat));}}
@@ -2250,7 +2283,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
               />
             ),
             editor,
-            inspector: (
+            inspector: inspectingNote ? (
+              <div className="track-note-inspector" ref={setNoteInspector} />
+            ) : (
               <Inspector
                 definitionControl={selectedLayer && (selectedLayer.player.type === "synth" || selectedLayer.player.type === "instrument") ? (
                   <div className="inspector-definition">
@@ -2274,7 +2309,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                       }
                     : undefined
                 }
-                sourceEditor={selectedLayer?.player.score &&
+                sourceEditor={!expandedTrack && selectedLayer?.player.score &&
                   <Button variant="outline" onClick={()=>openNoteGrid({path:context.path,id:selectedLayer.id})}>{t("grid.open")}</Button>}
                 postProcessing={
                   selectedLayer && (
@@ -2308,6 +2343,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           }}
           menuHost={menu}
           managerRef={manager}
+          noteFocus={!!expandedTrack}
+          onInspectorVisibility={setInspectorVisible}
           onMessage={(message) => flash(message)}
         />
       </main>
@@ -2415,6 +2452,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       )}
       {definitionEditor && <ResourceManager
         {...resourceProps} selectionOnly bindingType={definitionEditor.type}
+        newInstrumentTrack={definitionEditor.newInstrumentTrack}
         initialDefinition={definitionEditor.initial} editInitial={definitionEditor.editInitial}
         partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
         stale={history.project !== definitionEditor.base}
@@ -2430,7 +2468,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           if (rootCurrent.current !== definitionEditor.base) throw Error("error.scopeChanged");
           insertSound(p,kind); setDefinitionEditor(undefined);
         }}
-        onBind={definitionEditor.id ? d => {
+        onBind={definitionEditor.newInstrumentTrack ? d => {
+          if (rootCurrent.current !== definitionEditor.base || d.schema !== "momo.instrument/v1") throw Error("error.scopeChanged");
+          insertSound(definitionProject(d), "instrument", definitionEditor.path);
+        } : definitionEditor.id ? d => {
           const next = projectWithBinding(d);
           editRoot(() => next); setDefinitionEditor(undefined);
           const address = {path:definitionEditor.path, id:definitionEditor.id!};

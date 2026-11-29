@@ -30,6 +30,7 @@ type Props = {
   origin?:ResourceOrigin;onProjectSaved?:(p:Project,origin:ResourceOrigin)=>void;onPreview:(p:Project,key:string)=>void;onStop:()=>void;
   onRender:(p:Project)=>Promise<RenderResult>;onImportAudio:(file:File)=>Promise<Project>;
   selectionOnly?: boolean;
+  newInstrumentTrack?: boolean;
   bindingType?: 'synth'|'instrument'; onBind?:(d:SoundDefinition)=>void; stale?:boolean;
   initialDefinition?:SoundDefinition;
   editInitial?:boolean;
@@ -78,7 +79,7 @@ export function SoundLibrary(props:Props) {
 }
 export function ResourceManager({onClose,...props}:Props&{onClose:()=>void}) {
   return <Dialog open onOpenChange={open=>{if(!open)onClose();}}><DialogContent className="resource-dialog resource-manager" showCloseButton={false}>
-    <header className="resource-header"><DialogTitle>{props.sourceSelection?t('instrument.chooseFor',props.sourceSelection.note):t(props.bindingType==='instrument'?'add.chooseVoice':props.bindingType==='synth'?'inspector.choose.synth':props.selectionOnly?'add.library':'resources.title')}</DialogTitle><Button variant="ghost" onClick={onClose}>{t('resources.close')}</Button></header>
+    <header className="resource-header"><DialogTitle>{props.sourceSelection?t('instrument.chooseFor',props.sourceSelection.note):t(props.newInstrumentTrack?'add.notes':props.bindingType==='instrument'?'add.chooseVoice':props.bindingType==='synth'?'inspector.choose.synth':props.selectionOnly?'add.library':'resources.title')}</DialogTitle><Button variant="ghost" onClick={onClose}>{t('resources.close')}</Button></header>
     <ResourceBrowser {...props} onCloseEdit={props.editInitial?onClose:undefined} sourceSelection={props.sourceSelection?{...props.sourceSelection,onSelect:async r=>{await props.sourceSelection!.onSelect(r);onClose();}}:undefined} saveHost={null} expanded={!props.selectionOnly} onOpen={(p,origin)=>{props.onOpen(p,origin);onClose();}} onInsert={(p,kind)=>{props.onInsert(p,kind);onClose();}} onBind={props.onBind?d=>{props.onBind!(d);onClose();}:undefined}/>
   </DialogContent></Dialog>;
 }
@@ -209,7 +210,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <small>{t('resources.problemFilesPreserved')}</small>
       </details>
     </section>}
-    {bindingType&&<p className="field-help">{t(bindingType==='instrument'?'add.voiceHint':'resources.bindingHint')}</p>}
+    {bindingType&&!props.newInstrumentTrack&&<p className="field-help">{t(bindingType==='instrument'?'add.voiceHint':'resources.bindingHint')}</p>}
     {stale&&<p className="field-help" role="alert">{t('error.scopeChanged')}</p>}
     {props.initialDefinition&&<Button variant="outline" disabled={busy} onClick={()=>openEditor(resourceFromDefinition(props.initialDefinition!))}>{t(bindingType==='instrument'?'phrase.editVoice':'resources.fromCurrent')}</Button>}
     {sourceSelection&&<p className="field-help">{t('instrument.libraryHelp',sourceSelection.note)}</p>}
@@ -237,10 +238,10 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
         const name = t('phrase.' + voice);
         const resource = () => resourceFromDefinition(createStarterVoice(voice, props.partNotes));
         const apply = () => void run(() => useResource(resource()));
-        return previewPhrase ? <div key={voice} role="group" aria-label={name} className="resource-variant">
+        return bindingType === 'instrument' ? <div key={voice} role="group" aria-label={name} className="resource-variant">
           <span>{name}</span><div className="button-group">
             {previewButton('starter-' + voice, resource)}
-            <Button disabled={busy || !ready || !!stale} onClick={apply}>{t('grid.applyInstrument')}</Button>
+            <Button disabled={busy || !ready || !!stale} onClick={apply}>{t(props.newInstrumentTrack ? 'add.notes' : 'grid.applyInstrument')}</Button>
           </div>
         </div> : <Button key={voice} variant="outline" disabled={busy || !ready || !!stale} onClick={apply}>{name}</Button>;
       })}</div></section>}
@@ -248,9 +249,9 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <header><strong>{c.name}</strong><button aria-label={t(preferences.favorites.includes(c.key)?'library.unfavorite':'library.favorite',c.name)} aria-pressed={preferences.favorites.includes(c.key)} onClick={()=>setPreferences(p=>({...p,favorites:p.favorites.includes(c.key)?p.favorites.filter(k=>k!==(c.key)):[...p.favorites,c.key]}))}>{preferences.favorites.includes(c.key)?'★':'☆'}</button></header>
       <div className="resource-badges"><span>{t(c.kind==='sound'?'phrase.clip':c.kind==='recording'||c.kind==='synth'?'phrase.source':'resources.instrument')}</span><span>{c.sourceLabel??t('resources.'+c.source)}</span>{c.entry&&<span>{t('resources.version',c.entry.version)}</span>}</div>
       {c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}
-      <p className="field-help">{c.description}</p>{c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{sourceSelection?t('instrument.bind',sourceSelection.note):t(previewPhrase?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button></div></div>)}</div></details>}<div className="button-group">
+      <p className="field-help">{c.description}</p>{c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{sourceSelection?t('instrument.bind',sourceSelection.note):t(props.newInstrumentTrack?'add.notes':previewPhrase?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button></div></div>)}</div></details>}<div className="button-group">
         {cardPreview(c)}
-        <Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(r,base);})}>{sourceSelection?t('instrument.bind',sourceSelection.note):t(previewPhrase?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button>
+        <Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(r,base);})}>{sourceSelection?t('instrument.bind',sourceSelection.note):t(props.newInstrumentTrack?'add.notes':previewPhrase?'grid.applyInstrument':bindingType?'resources.bind':cardAction(c.kind))}</Button>
       </div>{!sourceSelection&&!props.selectionOnly&&<details><summary>{t('resources.actions')}</summary><div className="button-group">
         <Button variant="outline" disabled={busy} onClick={()=>void run(async()=>{const destination=folderLibrary.destination,r=await loadCard(c);if(c.entry&&destination!==folderLibrary.destination)throw Error('resources.conflict');openEditor(r,!!c.entry);})}>{t('resources.edit')}</Button>
         {c.kind==='sound'&&!bindingType&&<Button variant="outline" disabled={busy||!ready} onClick={()=>void run(async()=>{const base=latest.current,destination=folderLibrary.destination,r=await loadCard(c);if(base!==latest.current||destination!==folderLibrary.destination)throw Error('error.scopeChanged');onOpen(resourceProject(r),c.entry?resourceOrigin(r,destination):undefined);})}>{t('resources.open')}</Button>}

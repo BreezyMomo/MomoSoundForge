@@ -155,6 +155,7 @@ export type SampleAsset = {
   channels: string[];
 };
 export type Project = {
+  bpm?: number;
   videoReference?: VideoReference;
   schema: "momo.soundforge/v4";
   name: string;
@@ -353,6 +354,7 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
   if (
     r.schema !== "momo.soundforge/v4" ||
     !str(r.name) ||
+    (r.bpm !== undefined && !num(r.bpm, 20, 300)) ||
     !num(r.seed, 0, 4294967295) ||
     !Number.isInteger(r.seed) ||
     !num(r.duration, 0.1, Number.MAX_VALUE) ||
@@ -519,6 +521,7 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
       : {}),
     schema: "momo.soundforge/v4",
     name: r.name,
+    ...(r.bpm !== undefined ? { bpm: r.bpm } : {}),
     seed: r.seed,
     duration: r.duration,
     master: r.master,

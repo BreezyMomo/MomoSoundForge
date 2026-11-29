@@ -215,7 +215,7 @@ export function TreeTimeline({
           !reorder.active &&
           ids.length &&
           !(event.target as HTMLElement).closest(
-            'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="dialog"], [role="menu"], .track-quick-actions, .note-roll, .tree-note-editor, .tree-note-toggle',
+            'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="combobox"], [role="listbox"], [role="dialog"], [role="menu"], .track-note-inspector, .track-quick-actions, .note-roll, .tree-note-editor, .tree-note-toggle',
           )
         ) {
           event.preventDefault();

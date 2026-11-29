@@ -230,6 +230,7 @@ export function Inspector({
           <InspectorSection key={`source:${sourceKind}`} id={`source:${sourceKind}`}
             title={t(`inspector.source.${type}`)} scope={t("inspector.contentScope")}>
             {definitionControl}
+            {type === "instrument" && range("gain", "prop.volume", 0, 1.5, 0.01)}
             {type === "sample" && <>
               <p className="inspector-resource-name">{sample?.name}</p>
               {sample?.source && <p className="field-help">

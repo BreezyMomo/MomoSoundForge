@@ -702,7 +702,7 @@ const words: Record<string, [string, string]> = {
   "add.title": ["添加", "Add"],
   "add.library": ["从声音库添加…", "Add from sound library…"],
   "add.audio": ["从文件添加音频…", "Add audio from file…"],
-  "add.notes": ["新建音符轨道", "New note track"],
+  "add.notes": ["添加乐器轨", "Add instrument track"],
   "add.group": ["新建分组", "New group"],
   "add.project": ["添加已有音效工程…", "Add existing sound project…"],
   "add.audioHelp": ["仅添加到当前作品，不会自动保存到音库。", "Add only to the current work; this does not save it to your sound library."],

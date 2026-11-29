@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 
 function isTrackControl(target: EventTarget) {
-  return target instanceof Element && !!target.closest('.track-quick-actions, .inline-grid-controls, .grid-ruler-key, [role="menu"], [role="dialog"]');
+  return target instanceof Element && !!target.closest('.track-quick-actions, .inline-grid-controls, .grid-ruler-key, .track-note-inspector, [role="menu"], [role="dialog"]');
 }
 
 export function useTimelineNavigation(zoom: number, maxZoom: number, onZoom: (value: number) => void) {

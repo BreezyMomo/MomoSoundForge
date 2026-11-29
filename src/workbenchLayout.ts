@@ -24,7 +24,7 @@ const split = (
   first: LayoutNode,
   second: LayoutNode,
 ): LayoutNode => ({ kind: "split", id, axis, ratio, first, second });
-export function createSoundLayout(compact = false) {
+export function createSoundLayout(compact = false, noteFocus = false) {
   const columns = (main: LayoutNode) =>
     split(
       "columns",
@@ -37,7 +37,7 @@ export function createSoundLayout(compact = false) {
     panels: SOUND_PANELS.map((panel) => ({ ...panel })),
     anchorPanel: "editor",
     storageKey: "momo-sound-forge:layout:v1",
-    defaultPreset: "default",
+    defaultPreset: noteFocus ? "notes" : "default",
     presets: {
       default: () => ({
         root: compact

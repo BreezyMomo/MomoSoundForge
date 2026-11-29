@@ -5,6 +5,7 @@ export function appendInstrumentNode(
   parent: Project,
   child: Project,
   id: string = uid(),
+  bpm?: number,
 ): Project {
   const layer = structuredClone(child.inputs[0]);
   if (
@@ -15,6 +16,13 @@ export function appendInstrumentNode(
     throw Error("error.project");
   layer.id = id;
   layer.name = child.name;
+  if (bpm !== undefined && !layer.player.score.notes.length) {
+    const factor = layer.player.score.bpm / bpm;
+    layer.player.score.bpm = bpm;
+    layer.player.duration *= factor;
+    layer.sourceEnd *= factor;
+    layer.duration *= factor;
+  }
   // Keep the preset's master level inside its content. Multiplying outer gain
   // can exceed the layer's 1.5 limit even when both source values are valid.
   layer.player.level *= child.master;

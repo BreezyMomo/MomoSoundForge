@@ -163,7 +163,7 @@ There is no fixed creative duration cap. Layer counts, nesting, decoded assets a
 
 ## Workspace layouts and shared controls
 
-The Layout menu provides Sound design, Video sound design and Music arrangement layouts. Music arrangement keeps the tracks together. Drag a clip header to move the whole part, or unfold Notes and drag one note against the backing track. Click the instrument name to change or edit it. Select a note to open Note properties. The grid’s Score tools (…) menu includes Extend by one bar. Layouts, docking, panel visibility, language and appearance are browser preferences and do not change the project, notes or undo history.
+The Layout menu provides Sound design, Video sound design and Music arrangement layouts. Music arrangement keeps the tracks together. Drag a clip header to move the whole part, or unfold Notes and drag one note against the backing track. Click the instrument name to change or edit it. Select a note to edit it in the inspector. The pitch range menu shows note counts by octave. Choose Find melody to return to the written pitches. Work tempo sets the tempo for instrument tracks. The grid’s Score tools (…) menu includes Extend by one bar. Layouts, docking, panel visibility, language and appearance are browser preferences and do not change the project, notes or undo history.
 
 Help and export use shared dialogs with contained Tab focus, Escape dismissal and focus restoration. Video and note toolbars use Workbench controls. Numeric fields allow incomplete text while editing and commit on Enter or blur; Escape cancels an uncommitted edit.
 

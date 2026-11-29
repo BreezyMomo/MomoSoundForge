@@ -6,6 +6,7 @@ import {
   padNote,
   playableKeys,
   phrasePitchOffset,
+  melodyPitchRows,
   writePhrase,
 } from "../src/phraseEditing";
 import { bindDefinition, definitionProject } from "../src/soundDefinitions";
@@ -77,6 +78,10 @@ describe("two-bar instrument phrases", () => {
       ),
     ).toEqual([71, 72, 73, 74, 75, 76, 77, 78]);
     expect(phrasePitchOffset(pitches, [], flute.id)).toBe(0);
+    const wide = [60, 67, 84].map((midi, i) => padNote(flute, midi, i));
+    expect(melodyPitchRows(pitches, wide, flute.id)).toEqual([60, 67, 84]);
+    expect(melodyPitchRows(pitches, notes, flute.id)).toEqual([71, 72, 73, 74, 75, 76, 77, 78]);
+    expect(melodyPitchRows(pitches, [], flute.id)).toHaveLength(8);
   });
   it("edits playable pitches together and protects an authored velocity mapping", () => {
     const voice = createStarterVoice("flute");

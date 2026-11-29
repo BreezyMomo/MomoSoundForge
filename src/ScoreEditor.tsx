@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Button, WorkbenchNumberInput } from "@momo/workbench/react";
+import { Button } from "@momo/workbench/react";
 import {
   parseProject,
   uid,
@@ -143,7 +143,7 @@ export function ScoreTools({
         inst?.id ?? "",
         inst?.regions[0]?.articulation ?? "sustain",
       );
-      commit(next);
+      commit({ ...next, bpm: score.bpm });
     } catch {
       setError(t("score.invalid"));
     }
@@ -187,17 +187,6 @@ export function ScoreTools({
     <details className="grid-tools">
       <summary>{t("grid.tools")}</summary>
       <div className="phrase-toolbar">
-        <label>
-          BPM{" "}
-          <WorkbenchNumberInput
-            label="BPM"
-            value={score.bpm}
-            min={20}
-            max={300}
-            step={1}
-            onValueCommit={(bpm) => commit({ ...score, bpm })}
-          />
-        </label>
         <Button
           variant="outline"
           disabled={!score.notes.length}

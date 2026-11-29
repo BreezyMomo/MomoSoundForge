@@ -98,6 +98,17 @@ export function phrasePitchOffset(
   return offset;
 }
 
+/** Show the melody together. Keep nearby playable pitches when they fit,
+ * and fold unused gaps when the part spans several octaves. */
+export function melodyPitchRows(pitches: number[], notes: NoteEvent[], instrumentId?: string) {
+  const used = [...new Set(notes.filter(n => n.instrumentId === instrumentId).map(n => n.midi))].sort((a, b) => a - b);
+  const span = used.length ? pitches.filter(p => p >= used[0] && p <= used[used.length - 1]) : [];
+  if (span.length > 9) return used;
+  if (span.length >= 8) return span;
+  const first = phrasePitchOffset(pitches, notes, instrumentId);
+  return pitches.slice(first, first + 8);
+}
+
 export function padNote(
   instrument: Instrument,
   midi: number,

@@ -15,6 +15,7 @@ import {
 import { Range } from "./Inspector";
 import { t } from "./i18n";
 import type { Project } from "./model";
+import { barCount, projectTempo } from "./projectTempo";
 import { Waveform } from "./Waveform";
 import {
   EXPORT_FORMATS,
@@ -55,6 +56,7 @@ export function ExportDialog({
   onClose: () => void;
 }) {
   const region = project.loopRegion;
+  const tempo = projectTempo(project);
   const loopOnly = settings.loopOnly && !!region;
   return (
     <Dialog
@@ -198,6 +200,7 @@ export function ExportDialog({
                 (output.left.length / output.sampleRate).toFixed(3),
               )}
             </strong>
+            {tempo && <span> · {t("music.bars", barCount(output.left.length / output.sampleRate, tempo))}</span>}
             <Waveform
               data={output.left}
               right={output.right}

@@ -23,11 +23,15 @@ export function Workbench({
   contents,
   menuHost,
   managerRef,
+  onInspectorVisibility,
+  noteFocus,
   onMessage,
 }: {
   contents: Record<(typeof panels)[number]["id"], ReactNode>;
   menuHost: RefObject<HTMLDivElement | null>;
   managerRef: RefObject<DockWorkspace | null>;
+  onInspectorVisibility: (visible: boolean) => void;
+  noteFocus: boolean;
   onMessage: (message: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
@@ -57,7 +61,7 @@ export function Workbench({
   );
   useLayoutEffect(() => {
     if (!host.current || !menuHost.current) return;
-    const model = createSoundLayout(compact);
+    const model = createSoundLayout(compact, noteFocus);
     const manager = createDockWorkspace({
       host: host.current,
       menuHost: menuHost.current,
@@ -65,10 +69,11 @@ export function Workbench({
       model,
       renderMenu: (options) =>
         mountDockMenu({ ...options, appearance, language }),
-      storageKey: `momo-sound-forge:layout:v1${compact ? ":compact" : ""}`,
+      storageKey: `momo-sound-forge:layout:v1${compact ? ":compact" : ""}${noteFocus ? ":notes" : ""}`,
       ui: { text: t, format: t, onLanguageChange: language.onLanguageChange },
       menuPresets: [...SOUND_TASK_LAYOUTS],
       onMessage: (message) => notify.current(message),
+      onVisibility: (id, visible) => { if (id === "inspector") onInspectorVisibility(visible); },
     });
     managerRef.current = manager;
     if (previousPanel.current) {
@@ -82,7 +87,7 @@ export function Workbench({
       manager.dispose();
       managerRef.current = null;
     };
-  }, [containers, menuHost, managerRef, compact]);
+  }, [containers, menuHost, managerRef, compact, noteFocus, onInspectorVisibility]);
   return (
     <>
       <div ref={host} className="workbench" aria-label="Momo Sound Forge" />

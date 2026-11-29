@@ -3,6 +3,7 @@
 /* Product layout rules live in a named layer so shared control isolation preserves them.
    Colors, control dimensions and interaction styling remain owned by Workbench. */
 @layer utilities {
+  .work-tempo-value[data-slot="input"] { width: 58px; flex: 0 0 58px; }
   .layer-tool-popover[data-slot="popover-content"] {
     width: min(360px, calc(100vw - 24px)); max-height: min(420px, var(--available-height));
     overflow-y: auto; padding: 12px; gap: 12px;

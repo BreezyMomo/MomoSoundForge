@@ -12,7 +12,8 @@ import {
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent,
   PopoverTrigger,
 } from "@momo/workbench/react";
-import { ChevronDown, ChevronUp, Ellipsis, Music2 } from "lucide-react";
+import { ChevronDown, Ellipsis, Music2 } from "lucide-react";
+import { createPortal } from "react-dom";
 import { t } from "./i18n";
 import {
   MAX_SCORE_NOTES,
@@ -34,7 +35,7 @@ import {
   PHRASE_BEATS,
   playableKeys,
   padNote,
-  phrasePitchOffset,
+  melodyPitchRows,
 } from "./phraseEditing";
 
 export type GridActions = {
@@ -51,6 +52,10 @@ export type GridActions = {
   ) => void;
 };
 type Props = GridActions & {
+  inspectorHost: HTMLDivElement | null;
+  inspectorVisible: boolean;
+  onShowInspector: () => void;
+  onReturnToTrack: () => void;
   layer: PlayerInput;
   initialBeat: number;
   timeline: TrackTimeline;
@@ -69,7 +74,6 @@ type Gesture = {
   mode: "move" | "resize";
   score: PlayerInput["player"]["score"];
 };
-const rowCount = 8;
 export function PhraseGrid(props: Props) {
   const {
     layer,
@@ -82,8 +86,14 @@ export function PhraseGrid(props: Props) {
   const score = layer.player.score!;
   const [start, setStart] = useState(Math.floor(props.initialBeat / 4) * 4);
   const [step, setStep] = useState(0.5);
-  const [voiceIndex, setVoiceIndex] = useState(0);
-  const [offset, setOffset] = useState<number | null>(null);
+  const [voiceIndex, setVoiceIndex] = useState(() => {
+    const nearest = score.notes.reduce<NoteEvent | undefined>((best, n) =>
+      !best || Math.abs(n.start - props.initialBeat) < Math.abs(best.start - props.initialBeat) ? n : best, undefined);
+    return Math.max(0, score.instruments.findIndex(i => i.id === nearest?.instrumentId));
+  });
+  const [octave, setOctave] = useState<number | null>(null);
+  const pitchList = useRef<HTMLDivElement>(null);
+  const pendingPitch = useRef<number | null>(null);
   const [draft, setDraft] = useState<NoteEvent>();
   const gesture = useRef<Gesture | null>(null);
   const matrix = useRef<HTMLDivElement>(null);
@@ -151,12 +161,38 @@ export function PhraseGrid(props: Props) {
   const pitches = Array.from(
     new Set([...playable, ...voiceNotes.map((n) => n.midi)]),
   ).sort((a, b) => a - b);
-  const maxOffset = Math.max(0, pitches.length - rowCount);
-  const first = Math.min(
-    maxOffset,
-    offset ?? phrasePitchOffset(pitches, voiceNotes, instrument?.id),
-  );
-  const keys = pitches.slice(first, first + rowCount).reverse();
+  const octaves = [...new Set(pitches.map(p => Math.floor(p / 12)))];
+  const keys = (octave === null ? melodyPitchRows(pitches, voiceNotes, instrument?.id)
+    : pitches.filter(p => Math.floor(p / 12) === octave)).reverse();
+  function revealPendingPitch() {
+    const list = pitchList.current;
+    if (!list || pendingPitch.current === null) return;
+    const row = list.querySelector<HTMLElement>(`[data-grid-pitch="${pendingPitch.current}"]`);
+    if (row) {
+      const delta = row.getBoundingClientRect().top - list.getBoundingClientRect().top;
+      if (delta < 0 || delta + row.offsetHeight > list.clientHeight)
+        list.scrollTop += delta - (list.clientHeight - row.offsetHeight) / 2;
+    }
+    if (row) pendingPitch.current = null;
+  }
+  useLayoutEffect(revealPendingPitch);
+  function returnToMelody() {
+    setOctave(null);
+    const visible = voiceNotes.filter(n => windows.some(w => n.start >= w.low && n.start < w.high));
+    const audibleNotes = voiceNotes.filter(n => {
+      const end = regions.get(n.id)?.playback === "one-shot" ? n.start : n.start + n.duration;
+      return end >= secondsToBeats(layer.sourceStart, score.bpm) && n.start < secondsToBeats(layer.sourceEnd, score.bpm);
+    });
+    const candidates = visible.length ? visible : audibleNotes;
+    const note = candidates.find(n => n.id === selectedNote) ?? candidates.reduce<NoteEvent | undefined>(
+      (best, n) => !best || Math.abs(timeOf(n.start) - cue) < Math.abs(timeOf(best.start) - cue) ? n : best, undefined);
+    if (pitchList.current) pitchList.current.scrollTop = 0;
+    if (note) {
+      pendingPitch.current = note.midi;
+      if (!visible.length) revealBeat(Math.max(note.start, secondsToBeats(layer.sourceStart, score.bpm)));
+      if (octave === null) revealPendingPitch();
+    }
+  }
   // Keep the ruler legible at overview zoom. Note timing and drag snap retain their precision.
   const drawStep = Math.max(step, 2 ** Math.ceil(Math.log2(3 / beatWidth)));
   const columns = windows.flatMap((w) => {
@@ -210,20 +246,12 @@ export function PhraseGrid(props: Props) {
     if (idx >= 0) setVoiceIndex(idx);
     targetBar(note.start);
     revealBeat(note.start);
-    const voice = score.instruments[idx];
-    const keys = Array.from(
-      new Set([
-        ...(voice ? playableKeys(voice) : []),
-        ...score.notes
-          .filter((n) => n.instrumentId === note.instrumentId)
-          .map((n) => n.midi),
-        note.midi,
-      ]),
-    ).sort((a, b) => a - b);
-    setOffset(Math.max(0, keys.indexOf(note.midi) - 3));
+    setOctave(null);
+    pendingPitch.current = note.midi;
     onSelectNote(note.id);
   }
   function update(note: NoteEvent, focusBeat = note.start) {
+    pendingPitch.current = note.midi;
     onWrite(
       score.notes.map((n) => (n.id === note.id ? note : n)),
       note.start + note.duration,
@@ -385,7 +413,7 @@ export function PhraseGrid(props: Props) {
   return (
     <section
       className="phrase-workspace tree-note-editor"
-      style={{ "--view-width": viewportWidth + "px" } as CSSProperties}
+      style={{ "--view-width": viewportWidth + "px", "--pitch-pan": (viewport.current?.scrollLeft ?? 0) + "px" } as CSSProperties}
     >
       <div className="inline-grid-controls" role="group" aria-label={t("grid.open")}>
         {instrument ? (
@@ -397,7 +425,7 @@ export function PhraseGrid(props: Props) {
               {score.instruments.length > 1 && <>
                 <DropdownMenuRadioGroup value={instrument.id} onValueChange={id => {
                   setVoiceIndex(score.instruments.findIndex(i => i.id === id));
-                  setOffset(null);
+                  setOctave(null);
                   onSelectNote("");
                 }}>
                   {score.instruments.map(i => <DropdownMenuRadioItem key={i.id} value={i.id}>{i.name}</DropdownMenuRadioItem>)}
@@ -430,13 +458,12 @@ export function PhraseGrid(props: Props) {
               )}</div>
             </PopoverContent>
           </Popover>}
-          {selected && <Popover>
-            <PopoverTrigger className="grid-tool-trigger">{t("grid.noteProperties")}</PopoverTrigger>
-            <PopoverContent align="end" className="layer-tool-popover" aria-label={t("grid.noteProperties")}>
+          {selected && !props.inspectorVisible && <button className="grid-tool-trigger" onClick={props.onShowInspector}>{t("grid.noteProperties")}</button>}
+          {selected && props.inspectorHost && createPortal(<>
+              <button className="text-button" onClick={props.onReturnToTrack}>{t("grid.backToTrack", layer.name)}</button>
               <SelectedNoteProperties key={selected.id} score={score} note={selected} region={regions.get(selected.id)}
                 onAudition={onAudition} onUpdate={(_, patch) => update({ ...selected, ...patch })} onRemove={remove} />
-            </PopoverContent>
-          </Popover>}
+            </>, props.inspectorHost)}
           <Popover>
             <PopoverTrigger className="grid-tool-trigger" aria-label={t("grid.moreTools")} title={t("grid.moreTools")}>
               <Ellipsis size={16} aria-hidden="true" />
@@ -498,12 +525,21 @@ export function PhraseGrid(props: Props) {
           >
             <div className={`grid-ruler${showBeatTicks ? " with-beats" : ""}`}>
               <div className="grid-ruler-key">
-                {pitches.length > rowCount && <>
-                  <span>{t("grid.pitchRange")}</span>
-                  <button type="button" disabled={!first} aria-label={t("phrase.lower")} title={t("phrase.lower")}
-                    onClick={() => setOffset(Math.max(0, first - rowCount))}><ChevronDown size={14} /></button>
-                  <button type="button" disabled={first === maxOffset} aria-label={t("phrase.higher")} title={t("phrase.higher")}
-                    onClick={() => setOffset(Math.min(maxOffset, first + rowCount))}><ChevronUp size={14} /></button>
+                {octaves.length > 0 && <>
+                  {voiceNotes.length > 0 && <button className="melody-return" onClick={returnToMelody}>{t("grid.findNotes")}</button>}
+                  <select aria-label={t("grid.pitchRange")} value={octave ?? "fit"} onChange={e => {
+                    if (e.target.value === "fit") { returnToMelody(); return; }
+                    setOctave(Number(e.target.value));
+                    if (pitchList.current) pitchList.current.scrollTop = 0;
+                  }}>
+                    <option value="fit">{t(voiceNotes.length ? "grid.melodyRange" : "grid.startRange")}</option>
+                    {octaves.map(o => {
+                      const band = pitches.filter(p => Math.floor(p / 12) === o);
+                      const range = pitchName(band[0]) + "–" + pitchName(band[band.length - 1]);
+                      const hits = voiceNotes.filter(n => Math.floor(n.midi / 12) === o).length;
+                      return <option key={o} value={o}>{hits ? t("grid.populatedRange", range, hits) : range}</option>;
+                    })}
+                  </select>
                 </>}
               </div>
               <div className="grid-time-scale">
@@ -554,6 +590,7 @@ export function PhraseGrid(props: Props) {
                 ))}
               </div>
             </div>
+            <div className="grid-pitch-list" ref={pitchList}>
             {keys.map((midi) => {
               const canPlay = playable.includes(midi);
               const rowNotes = notes
@@ -770,6 +807,7 @@ export function PhraseGrid(props: Props) {
                 </div>
               );
             })}
+            </div>
           </div>
         </div>
       )}
