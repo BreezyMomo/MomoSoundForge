@@ -1,4 +1,4 @@
-import { isGameEffect, type ScProgram } from "./program";
+import type { ScProgram } from "./program";
 import { compileAuthoredSynth } from "./authoredSynth";
 import { isScUserParameter } from "./parameters";
 import { mixScEvents, MAX_AUTHORED_DEFS, SC_BLOCK, type ScEvent } from "./runtime";
@@ -17,7 +17,6 @@ export type ScNote = {
   oneShot: boolean;
   sweepRatio?: number;
   effectLength?: number;
-  cutoff?: number;
   synthValues?: Record<string,number>;
 };
 const quantize = (seconds: number, rate: number) =>
@@ -59,15 +58,10 @@ export function mixScNotes(
       events.push({frame:start,message:osc("/s_new",sources.get(source)!,id,0,0,...args)});
       if (!note.oneShot && Object.hasOwn(defaults,"gate"))
         events.push({frame:start+Math.max(SC_BLOCK,quantize(note.held,rate)),message:osc("/n_set",id,"gate",0)});
-      events.push({frame:start+Math.max(SC_BLOCK,quantize(life,rate)),message:osc("/n_free",id)});
-      continue;
-    }
-    if (isGameEffect(voice)) {
-      const life = note.effectLength ?? (note.oneShot ? note.release : note.held + note.release);
-      const color = Math.max(0, Math.min(1, Math.log((note.cutoff ?? 4800) / 1200) / Math.log(8)));
-      events.push({ frame: start, message: osc("/s_new", voice, nextId++, 0, 0,
-        "freq", note.frequency, "endFreq", note.frequency * (note.sweepRatio ?? 1),
-        "life", Math.max(0.01, life), "amp", note.gain * note.strength, "seed", note.seed, "color", color) });
+      // A standalone render ends with its output buffer. Freeing at the nearest block
+      // boundary could silence up to half a block of a one-shot's natural decay.
+      if (note.effectLength === undefined)
+        events.push({frame:start+Math.max(SC_BLOCK,quantize(life,rate)),message:osc("/n_free",id)});
       continue;
     }
     const held = note.oneShot

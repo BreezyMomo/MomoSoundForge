@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Button,
   Dialog,
   DialogContent,
   DialogTitle,
-  Slider,
 } from "@momo/workbench/react";
+import { SynthParameterSlider } from "./SynthParameterSlider";
 import { t } from "./i18n";
 import type { Project } from "./model";
 import { resourceProject, type SoundResource } from "./soundResources";
@@ -25,6 +25,7 @@ export function SynthAudition({
   onUse: (resource: SoundResource) => void;
   canUse: boolean;
 }) {
+  const auditionNumber = useRef(0);
   const definition = resource.payload as SynthDefinition;
   const parameters = synthParameters(definition);
   const [values, setValues] = useState<Record<string, number>>(() =>
@@ -47,7 +48,7 @@ export function SynthAudition({
   const preview = (settings: Record<string, number>) =>
     onPreview(
       resourceProject(tuned(settings)),
-      resource.id + "-" + Object.values(settings).join("-"),
+      "resource-preview-" + resource.id + "-" + ++auditionNumber.current,
     );
   return (
     <Dialog
@@ -59,38 +60,16 @@ export function SynthAudition({
       <DialogContent className="resource-dialog">
         <DialogTitle>{resource.name}</DialogTitle>
         {parameters.map((p) => (
-          <div className="effect-control" key={p.variable}>
-            <div>
-              <strong>{p.name || p.variable}</strong>
-              <output>{Number(values[p.variable].toFixed(3))}</output>
-            </div>
-            <Slider
-              aria-label={p.name || p.variable}
-              min={p.min}
-              max={p.max}
-              step={p.step}
-              value={[values[p.variable]]}
-              onValueChange={(v) =>
-                setValues((prev) => ({
-                  ...prev,
-                  [p.variable]: Array.isArray(v) ? v[0] : v,
-                }))
-              }
-              onValueCommitted={(v) =>
-                preview({
-                  ...values,
-                  [p.variable]: Array.isArray(v) ? v[0] : v,
-                })
-              }
-            />
-          </div>
+          <SynthParameterSlider key={p.variable} parameter={p} value={values[p.variable]}
+            onChange={v => setValues(prev => ({...prev,[p.variable]:v}))}
+            onCommit={v => preview({...values,[p.variable]:v})}/>
         ))}
         <div className="button-group">
           <Button variant="outline" onClick={() => preview(values)}>
             {t("resources.listen")}
           </Button>
           <Button disabled={!canUse} onClick={() => onUse(tuned(values))}>
-            {t("sfx.insert")}
+            {t("resources.use")}
           </Button>
         </div>
       </DialogContent>

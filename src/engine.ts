@@ -3,7 +3,7 @@ import { effectTail, MAX_RENDER_SAMPLES } from "./nodeEffects";
 import { mixScNotes } from "./supercollider/performance";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { renderScore } from "./instruments";
-import { synthSample, expressionVoice } from "./synthesizers";
+import { synthSample, expressionVoice, playerSynthValues } from "./synthesizers";
 import { compileExpression } from './synthExpression';
 import { sampleFrames, embeddedFrames } from './sampleReference';
 import { resolveControls, curveValue, processEffects } from "./advanced";
@@ -218,7 +218,7 @@ function renderNested(
       mixScNotes([{program:sc,part:layer.id,frequency:layer.player.frequency,strength:0.8,
         gain:1,seed:layer.player.noiseSeed & 65535,start:0,held:Math.max(0.005,layer.duration-release),
         release:sc.voice==="steelTongue"?layer.duration:release,oneShot:sc.voice==="steelTongue",
-        effectLength:layer.duration, cutoff:layer.player.cutoff, synthValues:layer.player.synthValues,
+        effectLength:layer.duration, synthValues:playerSynthValues(layer.player),
         sweepRatio:layer.player.endFrequency/layer.player.frequency}],sampleRate,sourceLeft,sourceRight);
     }
     const channels = child ? [child.left, child.right] : performance

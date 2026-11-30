@@ -59,7 +59,7 @@ export function ResourceEditor({initial,currentAssets,owned=false,newInstrument=
   const isOwn=!!target;
   const savedTarget=useRef(target);
   const alive=useRef(true);
-  const previewKey='resource-editor-'+useId();
+  const previewKey='resource-preview-editor-'+useId();
   const closeButton=useRef<HTMLButtonElement>(null), keepEditingButton=useRef<HTMLButtonElement>(null);
   const destination=useRef(folderLibrary.destination), newId=useRef(uid());
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;onStop();};},[]);
@@ -186,7 +186,7 @@ export function ResourceEditor({initial,currentAssets,owned=false,newInstrument=
         <Button variant={onSaved?'default':'outline'} disabled={busy||incomplete||!folderLibrary.connected} onClick={()=>save()}>{onSaved?t('instrument.saveAndBind',saveAndBindNote):t(isOwn?'resources.update':'resources.save')}</Button>
         {!onSaved&&<Button variant="outline" disabled={busy||incomplete||!folderLibrary.connected} onClick={()=>save(true)}>{t('resources.copy')}</Button>}
         <Button variant="outline" disabled={busy||incomplete} onClick={exportFile}>{t(saveInstrumentFile?'instrument.saveFile':'resources.export')}</Button>
-        <Button disabled={busy||incomplete} onClick={()=>void act(()=>onUse(clean()))}>{onSaved?t('instrument.useDraft',saveAndBindNote):t(binding?(draft.kind==='instrument'?'grid.applyInstrument':'resources.bind'):draft.kind==='instrument'?'phrase.playVoice':draft.kind==='sound'?'phrase.insertClip':'phrase.addSource')}</Button>
+        <Button disabled={busy||incomplete} onClick={()=>void act(()=>onUse(clean()))}>{onSaved?t('instrument.useDraft',saveAndBindNote):t(binding?(draft.kind==='instrument'?'grid.applyInstrument':'resources.bind'):'resources.use')}</Button>
       </div>
       {(error||status||busy)&&<p role={error?'alert':'status'}>{error|| (busy?t('resources.working'):status)}</p>}
     </footer>

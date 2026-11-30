@@ -6,6 +6,7 @@ describe("playback position and seeking", () => {
       expect(shouldLoopPlayback("main", enabled)).toBe(enabled);
       expect(shouldLoopPlayback("note-1", enabled)).toBe(false);
       expect(shouldLoopPlayback("phrase-preview-flute", enabled)).toBe(false);
+      expect(shouldLoopPlayback("resource-preview-custom", enabled)).toBe(false);
       expect(shouldLoopPlayback("loop-region", enabled)).toBe(true);
       expect(shouldLoopPlayback("loop-seam", enabled)).toBe(true);
     }

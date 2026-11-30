@@ -10,6 +10,7 @@ type Label = {
   controls: string[];
   englishControls: string[];
   enginePreset?: string;
+  libraryKey?: string;
 };
 const labels = bundle.labels as Record<string, Label>;
 const files: Record<string, string> = bundle.files;
@@ -36,9 +37,11 @@ export const bundledEntries = index.entries.map((entry) => {
   const label = labels[entry.id];
   return {
     id: entry.id,
+    contentId: entry.contentId,
     kind: entry.kind,
-    role: label.role,
+    role: label.role === "source" ? "effect" as const : label.role,
     enginePreset: label.enginePreset,
+    libraryKey: label.libraryKey,
     category: entry.category,
     family: label.family,
     names: entry.names!,

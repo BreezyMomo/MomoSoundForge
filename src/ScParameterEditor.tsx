@@ -26,8 +26,8 @@ function ParameterRow({parameter:p, onValue, onSettings}: {
   const [value,setValue] = useState(p.default);
   useEffect(()=>setValue(p.default),[p.default]);
   const update = (patch:Partial<ScControl>) => {
-    const {variable,name,min,max,step} = p;
-    onSettings({variable,name,min,max,step,...patch});
+    const {default: _default, ...settings} = p;
+    onSettings({...settings,...patch});
   };
   return <div className="sc-parameter-row">
     <div className="sc-parameter-value">
@@ -111,9 +111,9 @@ export function ScParameterEditor({program,instrument=false,onProgram,onSource,o
     {parameters.map(p=><ParameterRow key={p.variable} parameter={p} onValue={v=>editDefault(p.variable,v)} onSettings={next=>{
       try {applySettings(program,next);} catch(e) {onError(e);}
     }}/>)}
-    {!instrument&&(["freq","life"] as const).some(key=>Object.hasOwn(compiled.defaults,key))&&<details>
+    {!instrument&&(["freq","life"] as const).some(key=>Object.hasOwn(compiled.defaults,key) && !parameters.some(p=>p.variable===key))&&<details>
       <summary>{t("resources.scPlaybackDefaults")}</summary><div className="resource-metadata">
-        {(["freq","life"] as const).filter(key=>Object.hasOwn(compiled.defaults,key)).map(key=>{
+        {(["freq","life"] as const).filter(key=>Object.hasOwn(compiled.defaults,key) && !parameters.some(p=>p.variable===key)).map(key=>{
           const label=t(key==="freq"?"resources.scPitch":"resources.scLength");
           return <label key={key} className="resource-field"><span>{label}</span>
             <WorkbenchNumberInput label={label} value={compiled.defaults[key]} min={key==="freq"?20:0.1} max={key==="freq"?20000:30}

@@ -31,7 +31,7 @@ SoundForge registers its own Sound night · Violet & cyan theme with Workbench: 
 
 ## First use
 
-1. Search and preview in **Sound resources**. Use **Create with synthesizer**, **Write notes with instrument** or **Add to work** for the selected resource.
+1. Search and preview in **Sound resources**. Select **Add to work** on the resource you want to use.
 2. Drag clips in the center to arrange their timing. Each track has an individual audition button.
 3. Adjust the selected sound in the inspector. Choose **Notes** on an instrument track to open the beat grid. Click a cell to add a note or import note JSON under **Score tools (…) → Score files and duration**.
 4. Audition the full work. Use **Keep full sound** to retain effect tails.
@@ -88,7 +88,7 @@ npm run dev
 
 Open the printed URL, normally `http://127.0.0.1:5180/`, or run `start.bat` on Windows. The pinned MomoWorkbench package is included in `vendor/`; sibling repositories are not required.
 
-The editor includes 24 sound sources, 144 game effects and 72 playable instruments. Search using English or Chinese names, adjust and audition an effect, or write notes on an instrument track. Once the application has cached its first online visit, these SuperCollider sounds work offline. Import personal files or subscribe to other catalogs in Manage resources.
+The editor includes 168 sound effects and 72 playable instruments. Search using English or Chinese names, adjust and audition an effect, or write notes on an instrument track. Once the application has cached its first online visit, these SuperCollider sounds work offline. Import personal files or subscribe to other catalogs in Manage resources.
 
 ```sh
 npm test

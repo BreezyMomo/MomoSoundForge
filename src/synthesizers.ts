@@ -1,10 +1,11 @@
 import { parseScProgram, SC_ENGINE, type ScProgram } from "./supercollider/program";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { authoredParameters } from "./supercollider/parameters";
-import type { Wave } from "./model";
+import type { Player, Wave } from "./model";
 import { compileExpression, reservedVariables, type ExpressionContext } from './synthExpression';
 
-export type SynthParameter = { variable: string; name: string; min: number; max: number; step: number; default: number };
+export type SynthParameter = { variable: string; name: string; min: number; max: number; step: number; default: number;
+  bind?: "duration" | "cutoff" | "endFrequency"; scale?: "log"; ends?: Record<"zh" | "en", [string, string]> };
 
 export type SynthDefaults = {
   wave: Wave; frequency: number; endFrequency: number;
@@ -16,6 +17,7 @@ export type SynthDefinition = {
   name: string;
   algorithm: "oscillator-v1" | "expression-v1" | "supercollider-v1";
   scProgram?: ScProgram;
+  initialGain?: number;
   program?: { expression: string; parameters: SynthParameter[] };
   defaults: SynthDefaults;
 };
@@ -64,9 +66,25 @@ export function parseSynth(raw: unknown): SynthDefinition {
     compileExpression(s.program.expression, parameters.map(p=>p.variable));
     program = {expression:s.program.expression,parameters};
   }
-  return { schema: s.schema, id: s.id, name: s.name.trim(), algorithm: s.algorithm,
-    ...(s.algorithm==="supercollider-v1" ? {scProgram:parseScProgram(s.scProgram)} : {}),
-    ...(program ? {program} : {}), defaults: { wave: s.defaults.wave, ...Object.fromEntries(Object.keys(SYNTH_RANGES).map(k => [k, s.defaults[k as keyof typeof SYNTH_RANGES]])) } as SynthDefaults };
+  if (s.initialGain !== undefined && (!Number.isFinite(s.initialGain) || s.initialGain < 0 || s.initialGain > 1.5))
+    throw Error("definition.invalid");
+  const scProgram = s.algorithm === "supercollider-v1" ? parseScProgram(s.scProgram) : undefined;
+  const defaults = { wave: s.defaults.wave, ...Object.fromEntries(Object.keys(SYNTH_RANGES)
+    .map(k => [k, s.defaults[k as keyof typeof SYNTH_RANGES]])) } as SynthDefaults;
+  if (scProgram?.voice === "authored-v1") {
+    for (const p of authoredParameters(scProgram))
+      if (p.bind && p.bind !== "duration") defaults[p.bind] = p.default;
+  }
+  return { schema:s.schema, id:s.id, name:s.name.trim(), algorithm:s.algorithm,
+    ...(scProgram ? {scProgram} : {}), ...(program ? {program} : {}), defaults,
+    ...(s.initialGain !== undefined ? {initialGain:s.initialGain} : {}) };
+}
+export function playerSynthValues(player: Player) {
+  const program = player.synth?.scProgram;
+  if (program?.voice !== "authored-v1" || !program.controls?.some(p => p.bind)) return player.synthValues;
+  const values = {...player.synthValues};
+  for (const p of program.controls) if (p.bind) values[p.variable] = player[p.bind];
+  return values;
 }
 export function synthParameters(s: SynthDefinition | undefined): SynthParameter[] {
   if (s?.scProgram?.voice === "authored-v1") return authoredParameters(s.scProgram);

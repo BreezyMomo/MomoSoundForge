@@ -97,7 +97,7 @@ export const RESOURCE_MESSAGES: Record<string,[string,string]> = {
  'resources.edit':['编辑资源','Edit resource'],
  'resources.fromCurrent':['以当前音源创建资源','Create resource from current sound source'],
  'resources.open':['打开编辑','Open to edit'],
- 'resources.use':['添加到作品','Add to work'],
+ 'resources.use':['加入作品','Add to work'],
  'resources.useSynth':['用它创作','Create with synthesizer'],
  'resources.useInstrument':['使用乐器写音符','Write notes with instrument'],
  'resources.bind':['绑定','Bind'],

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { bundledEntries } from "../src/bundledLibrary";
+import { resourceProject } from "../src/soundResources";
 import { sealResource } from "../src/resourceGraph";
 import { parseDefinition } from "../src/soundDefinitions";
 import { synthParameters } from "../src/synthesizers";
@@ -9,13 +10,24 @@ describe("offline SuperCollider catalog", () => {
   it("covers the production list and reuses the existing engine presets", () => {
     const count = (role: string) =>
       bundledEntries.filter((e) => e.role === role).length;
-    expect([count("source"), count("effect"), count("instrument")]).toEqual([
-      24, 144, 72,
-    ]);
-    expect(bundledEntries.filter((e) => e.enginePreset)).toHaveLength(13);
+    expect([count("effect"), count("instrument")]).toEqual([168, 72]);
+    expect(bundledEntries.filter((e) => e.enginePreset)).toHaveLength(2);
+    expect(bundledEntries.filter(e=>e.role==="effect").every(e=>e.kind==="synth" && !e.enginePreset)).toBe(true);
     expect(new Set(bundledEntries.map((e) => e.id)).size).toBe(
       bundledEntries.length,
     );
+  });
+
+  it("opens classic effects and building blocks from the same effects catalog",async()=>{
+    for (const [name,kind] of [["Coin Pickup","synth"], ["Low Impact Body","synth"]]) {
+      const entry=bundledEntries.find(e=>e.names.en===name)!;
+      expect(entry.role).toBe("effect");
+      const resource=await entry.load(true);
+      expect(resource.kind).toBe(kind);
+      const layer=resourceProject(resource).inputs[0];
+      expect(layer.name).toBe(name);
+      expect(layer.player.synth?.algorithm).toBe("supercollider-v1");
+    }
   });
 
   it("loads localized, independently editable resources without a network fetch", async () => {

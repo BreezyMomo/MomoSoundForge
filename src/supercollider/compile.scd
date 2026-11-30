@@ -5,5 +5,4 @@ if(output.isNil, { "Missing MOMO_SC_DEF_DIR".error; 1.exit; });
 ["SteelTongue.scd", "BambooDizi.scd"].do { |file|
     thisProcess.interpreter.executeFile(directory +/+ file).writeDefFile(output);
 };
-thisProcess.interpreter.executeFile(directory +/+ "GameEffects.scd").do { |def| def.writeDefFile(output) };
 0.exit;

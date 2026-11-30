@@ -3,22 +3,10 @@
 /* Product layout rules live in a named layer so shared control isolation preserves them.
    Colors, control dimensions and interaction styling remain owned by Workbench. */
 @layer utilities {
-  .game-effect-dialog[data-slot="dialog-content"] { max-width: min(530px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; }
-  .effect-layout { display: grid; grid-template-columns: minmax(120px, 0.8fr) minmax(180px, 1.4fr); gap: 18px; }
-  .effect-choices { display: flex; flex-direction: column; gap: 3px; }
-  .effect-choices [data-slot="button"] { justify-content: flex-start; }
-  .effect-detail { min-width: 0; border-inline-start: 1px solid var(--ui-line); padding-inline-start: 18px; }
-  .single-effect-layout .effect-detail { border: 0; padding: 0; }
-  .effect-detail h3 { font-size: 18px; font-weight: 600; margin: 2px 0 18px; }
-  .effect-detail small, .effect-scale { color: var(--ui-muted); font-size: 12px; }
+  .effect-scale { color: var(--ui-muted); font-size: 12px; }
   .effect-control { display: grid; gap: 8px; margin-block: 6px 18px; }
   .effect-control > div:first-child, .effect-scale { display: flex; justify-content: space-between; gap: 6px; }
   .effect-control output { font-variant-numeric: tabular-nums; }
-  @media (max-width: 480px) {
-    .effect-layout { grid-template-columns: 1fr; gap: 12px; }
-    .effect-choices { display: grid; grid-template-columns: repeat(2, 1fr); }
-    .effect-detail { border-inline-start: 0; border-top: 1px solid var(--ui-line); padding: 12px 0 0; }
-  }
   .work-tempo-value[data-slot="input"] { width: 58px; flex: 0 0 58px; }
   .layer-tool-popover[data-slot="popover-content"] {
     width: min(360px, calc(100vw - 24px)); max-height: min(420px, var(--available-height));

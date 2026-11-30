@@ -11,7 +11,7 @@ const finite = (v: unknown): v is number => typeof v === "number" && Number.isFi
 /** The declaration owns the default. Optional author settings describe its control in SoundForge. */
 export function authoredParameters(program: AuthoredProgram): SynthParameter[] {
   const {defaults} = compileAuthoredSynth(program.source);
-  return Object.entries(defaults).filter(([key]) => isScUserParameter(key)).map(([variable, value]) => {
+  return Object.entries(defaults).filter(([key]) => isScUserParameter(key) || program.controls?.some(p => p.variable === key && p.bind === "duration")).map(([variable, value]) => {
     const settings = program.controls?.find(p => p.variable === variable);
     const extent = Math.min(SC_NUMBER_LIMIT, Math.max(1, 10 ** Math.ceil(Math.log10(Math.abs(value) || 1))));
     const min = value < 0 ? -extent : 0;
@@ -24,14 +24,27 @@ export function parseScControls(raw: unknown, source: string): ScControl[] | und
   const {defaults} = compileAuthoredSynth(source);
   if (!Array.isArray(raw) || raw.length > 24) throw Error("resources.scControlInvalid");
   const keys = new Set<string>();
+  const bindings = new Set<string>();
+  const limits = {duration:[0.1,30], cutoff:[30,22000], endFrequency:[20,20000]};
   return raw.map(p => {
-    if (!p || typeof p.variable !== "string" || !Object.hasOwn(defaults, p.variable) || !isScUserParameter(p.variable) || keys.has(p.variable) ||
+    if (!p || typeof p.variable !== "string" || !Object.hasOwn(defaults, p.variable) || (!isScUserParameter(p.variable) && !(p.variable === "life" && p.bind === "duration")) || keys.has(p.variable) ||
         typeof p.name !== "string" || p.name.length > 120 ||
         !finite(p.min) || !finite(p.max) || !finite(p.step) || p.min >= p.max || p.step <= 0 ||
         p.step > p.max-p.min || defaults[p.variable] < p.min || defaults[p.variable] > p.max)
       throw Error("resources.scControlInvalid");
+    if (p.bind !== undefined) {
+      const range = typeof p.bind === "string" && Object.hasOwn(limits,p.bind) && limits[p.bind as keyof typeof limits];
+      if (!range || bindings.has(p.bind) || p.min < range[0] || p.max > range[1] ||
+          (p.bind === "duration" && p.variable !== "life")) throw Error("resources.scControlInvalid");
+      bindings.add(p.bind);
+    }
+    if (p.scale !== undefined && (p.scale !== "log" || p.min <= 0)) throw Error("resources.scControlInvalid");
+    if (p.ends !== undefined && !["zh","en"].every(lang => Array.isArray(p.ends?.[lang]) &&
+        p.ends[lang].length === 2 && p.ends[lang].every((v:unknown)=>typeof v === "string" && v.length<=120)))
+      throw Error("resources.scControlInvalid");
     keys.add(p.variable);
-    return {variable:p.variable, name:p.name.trim(), min:p.min, max:p.max, step:p.step};
+    return {variable:p.variable, name:p.name.trim(), min:p.min, max:p.max, step:p.step,
+      ...(p.bind && {bind:p.bind}), ...(p.scale && {scale:p.scale}), ...(p.ends && {ends:{zh:p.ends.zh,en:p.ends.en}})};
   });
 }
 

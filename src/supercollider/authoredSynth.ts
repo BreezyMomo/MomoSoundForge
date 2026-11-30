@@ -23,6 +23,7 @@ const gainArgs: Argument[] = [
   ["add", 0],
 ];
 const unary: Record<string, [number, (n: number) => number]> = {
+  log: [25, Math.log],
   squared: [12, (n) => n * n],
   exp: [15, Math.exp],
   sin: [28, Math.sin],
@@ -138,7 +139,6 @@ function parse(source: string) {
         const name = identifier();
         if (
           controls.some((c) => c.name === name) ||
-          name === "momoSeed" ||
           name === "momoGain" ||
           controls.length >= 24
         )
@@ -155,7 +155,7 @@ function parse(source: string) {
   }
   const graph = new SynthGraph([
     ...controls,
-    { name: "momoSeed", value: 2048 },
+    ...(controls.some(c => c.name === "momoSeed") ? [] : [{ name: "momoSeed", value: 2048 }]),
     { name: "momoGain", value: 1 },
   ]);
   const c = (n: number) => graph.constant(n);

@@ -1,6 +1,5 @@
 import { AddSoundMenu, type AddSoundAction } from './AddSoundMenu';
-import { followEffectLength } from './gameEffects';
-import { isGameEffect } from './supercollider/program';
+import { followSourceLength } from './model';
 import { createTrack } from './createTrack';
 import { packProject, readProjectFile } from './resourcePackage';
 import { ProjectResourceOrigins, type ResourceOrigin } from './resourceOrigin';
@@ -1015,7 +1014,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }
   function addSound(action: AddSoundAction, path: string[]) {
     stop();
-    if (action === 'gameEffects') {
+    if (action === 'effects') {
       setEffectPicker({base: rootCurrent.current, path: [...path]});
       return;
     }
@@ -1090,7 +1089,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     assertProjectLimits(next);
     return next;
   }
-  function insertSound(child: Project,kind?:import('./soundResources').InsertKind, path = context.path) {
+  function insertSound(child: Project,kind?:import('./soundResources').ResourceKind, path = context.path) {
     const parent = nodeParent(rootCurrent.current, path);
     if (parent.inputs.length >= 16) throw Error("error.layers");
     if (
@@ -1118,7 +1117,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       return;
     }
     const { input: layer, assets } = reusableInput(nodeDocument(child));
-    const effect = kind==='gameEffect' || isGameEffect(layer.player.synth?.scProgram?.voice);
+    const effect = kind==='synth' || kind==='recording';
     const append = (p: Project) => ({
         ...p,
         assets: { ...p.assets, ...assets },
@@ -1140,8 +1139,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         const before = p.inputs.find(l => l.id === selected);
         if (!before || boundControl(p, before.id, key)) return p;
         const after = withLayerValue(before, key, value);
-        const duration = key === "generatorDuration" && isGameEffect(before.player.synth?.scProgram?.voice)
-          ? followEffectLength(p, before, after) : p.duration;
+        const duration = key === "generatorDuration" && before.player.synth?.scProgram?.voice === "authored-v1" && before.player.synth.scProgram.controls?.some(c => c.bind === "duration")
+          ? followSourceLength(p, before, after) : p.duration;
         return {...p, duration, inputs: p.inputs.map(l => l === before ? after : l)};
       },
       `${selected}:${key}`,

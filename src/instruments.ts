@@ -1,5 +1,4 @@
 import { mixScNotes, type ScNote } from "./supercollider/performance";
-import { isGameEffect } from "./supercollider/program";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import type { SampleAsset } from "./model";
 import { decodeSamples, stableHash, rng } from "./model";
@@ -388,11 +387,15 @@ export function renderScore(
         const program=s.scProgram!;
         budget.synthOperations += audible * (program.voice==="authored-v1"?Math.max(12,compileAuthoredSynth(program.source).graph.units.length):12);
         if (frames > 8_000_000 || budget.synthOperations > 60_000_000) throw Error("error.renderBudget");
+        const frequency = 440 * 2**((note.midi-69+region.tuneCents/100)/12);
+        const sweep = program.voice === "authored-v1" && program.controls?.find(p=>p.bind==="endFrequency");
+        const values = sweep ? {...region.synthValues,
+          [sweep.variable]:frequency * (region.synthValues?.[sweep.variable] ?? defaults.endFrequency) / defaults.frequency,
+        } : region.synthValues;
         if (audible) scNotes.push({
-          program, synthValues:region.synthValues, part:note.instrumentId, start:start/sampleRate, held, release:region.releaseSeconds,
-          frequency:440 * 2**((note.midi-69+region.tuneCents/100)/12), strength:note.velocity/127,
+          program, synthValues:values, part:note.instrumentId, start:start/sampleRate, held, release:region.releaseSeconds,
+          frequency, strength:note.velocity/127,
           gain:10**(region.gainDb/20), oneShot:region.playback==="one-shot", seed:(seed^stableHash(note.id))&65535,
-          ...(isGameEffect(s.scProgram!.voice) && {cutoff:defaults.cutoff, sweepRatio:defaults.endFrequency/defaults.frequency}),
         });
         continue;
       }

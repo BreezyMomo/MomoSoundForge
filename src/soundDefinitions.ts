@@ -1,6 +1,6 @@
-import { BASIC_SYNTH, parseSynth, synthValues, type SynthDefinition } from "./synthesizers";
+import { BASIC_SYNTH, parseSynth, playerSynthValues, synthValues, type SynthDefinition } from "./synthesizers";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
-import { withScDefaults } from "./supercollider/parameters";
+import { withScDefaults, withScSource } from "./supercollider/parameters";
 import { emptyScore, noteEndSeconds, type Instrument } from "./instruments";
 import { makeLayer, makeProject, parseProject, projectForSave, uid, type Project, type SampleAsset } from "./model";
 export type InstrumentDefinition = {
@@ -39,7 +39,7 @@ export function definitionProject(raw: SoundDefinition, preview = false): Projec
       const {life}=compileAuthoredSynth(d.scProgram.source).defaults;
       p.duration=Math.min(30,Math.max(0.1,life??1));
     }
-    p.inputs = [makeLayer({ name: d.name, synth: d, ...d.defaults, duration: p.duration })];
+    p.inputs = [makeLayer({ name: d.name, synth: d, ...d.defaults, ...(d.initialGain !== undefined && {gain:d.initialGain}), duration: p.duration })];
   } else {
     const instrument = structuredClone(d.instrument), score = { ...emptyScore(), instruments: [instrument] };
     if (preview) {
@@ -90,7 +90,7 @@ export function synthFromPlayer(project: Project, id: string): SynthDefinition {
   const p = project.inputs.find(l => l.id === id)?.player;
   if (p?.type !== "synth") throw Error("definition.typeMismatch");
   const sc = p.synth?.scProgram;
-  const authored = sc?.voice === 'authored-v1' ? {...sc,source:withScDefaults(sc.source,{...p.synthValues, freq:p.frequency, life:p.duration})} : undefined;
+  const authored = sc?.voice === 'authored-v1' ? withScSource(sc,withScDefaults(sc.source,{...playerSynthValues(p), freq:p.frequency, life:p.duration})) : undefined;
   return parseSynth({ ...(p.synth ?? BASIC_SYNTH), ...(authored ? {scProgram:authored} : {}), ...(p.synth?.program?{program:{...p.synth.program,parameters:p.synth.program.parameters.map(x=>({...x,default:p.synthValues?.[x.variable]??x.default}))}}:{}), defaults: { wave: p.wave, frequency: p.frequency,
     endFrequency: p.endFrequency, attack: p.attack, release: p.release, decay: p.decay, cutoff: p.cutoff, drive: p.drive } });
 }

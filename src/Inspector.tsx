@@ -1,7 +1,5 @@
 import { hasReadOverflow, playerDuration } from "./playerPlayback";
-import { EffectControl } from "./GameEffectPicker";
-import { gameEffects } from "./gameEffects";
-import { isGameEffect } from "./supercollider/program";
+import { SynthParameterSlider } from "./SynthParameterSlider";
 import { synthParameters } from "./synthesizers";
 import { parameterLabel } from "./ScParameterEditor";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
@@ -177,8 +175,7 @@ export function Inspector({
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const voice = layer?.player.synth?.scProgram?.voice;
-  const effect = isGameEffect(voice) ? voice : undefined;
-  const [tab, setTab] = useInspectorTab(effect || voice==="authored-v1" ? layer?.id : undefined);
+  const [tab, setTab] = useInspectorTab(voice==="authored-v1" ? layer?.id : undefined);
   if (!layer) return (
     <div className="empty-state"><SlidersHorizontal size={26} /><p>{t("prop.empty")}</p></div>
   );
@@ -262,13 +259,7 @@ export function Inspector({
               {type === "composition" && <button className="secondary" onClick={onEnter}>{t("content.edit")}</button>}
             </div>
           </InspectorSection>
-          {effect && <InspectorSection key={effect} id="game-effect" title={t("sfx."+effect)}>
-            <EffectControl voice={effect} value={layerValue(effective,gameEffects[effect].field) as number}
-              disabled={!!boundControl(project,layer.id,gameEffects[effect].field) ||
-                (gameEffects[effect].field==="cutoff" && !!layer.automation?.cutoff?.length)}
-              onChange={v=>onChange(gameEffects[effect].field,v)}/>
-          </InspectorSection>}
-          {type === "synth" && !effect && <InspectorSection key={`synthesis:${sourceKind}`} id={`synthesis:${sourceKind}`}
+          {type === "synth" && <InspectorSection key={`synthesis:${sourceKind}`} id={`synthesis:${sourceKind}`}
             title={t("inspector.synthesis")}>
             {(layer.player.synth?.algorithm ?? "oscillator-v1") === "oscillator-v1" && <label className="text-field">
               <span>{t("prop.wave")}</span>
@@ -276,16 +267,21 @@ export function Inspector({
                 {["sine", "triangle", "saw", "square", "noise"].map(w => <option value={w} key={w}>{t(`wave.${w}`)}</option>)}
               </select>
             </label>}
-            {authored && synthParameters(layer.player.synth).map(p=><Range exactValue key={p.variable} label={parameterLabel(p)}
+            {authored && synthParameters(layer.player.synth).map(p=>{
+              const field = p.bind === "duration" ? "generatorDuration" : p.bind;
+              if (field) return <SynthParameterSlider key={p.variable} parameter={p} value={layerValue(effective,field) as number}
+                disabled={!!boundControl(project,layer.id,field) || (field==="cutoff" && !!layer.automation?.cutoff?.length)}
+                onChange={v=>onChange(field,v)}/>;
+              return <Range exactValue key={p.variable} label={parameterLabel(p)}
               value={layer.player.synthValues?.[p.variable] ?? p.default} min={p.min} max={p.max} step={p.step}
-              onChange={v=>onChange("synthValues",{...layer.player.synthValues,[p.variable]:v})}/>)}
+              onChange={v=>onChange("synthValues",{...layer.player.synthValues,[p.variable]:v})}/>;})}
             {layer.player.synth?.program?.parameters.map(p => <label className="text-field" key={p.variable}>
               <span>{p.name}</span>
               <WorkbenchNumberInput label={p.name} value={layer.player.synthValues?.[p.variable] ?? p.default}
                 min={p.min} max={p.max} step={p.step}
                 onValueCommit={value => onChange("synthValues", { ...layer.player.synthValues, [p.variable]: value })} />
             </label>)}
-            {range("generatorDuration", "inspector.generatorDuration", 0.01, Math.max(10, layer.player.duration), 0.01, "s")}
+            {!authored?.controls?.some(p=>p.bind==="duration") && range("generatorDuration", "inspector.generatorDuration", 0.01, Math.max(10, layer.player.duration), 0.01, "s")}
             {(authored ? Object.hasOwn(compileAuthoredSynth(authored.source).defaults,"freq")
               : layer.player.synth?.algorithm !== "oscillator-v1" || layer.player.wave !== "noise") && <>
               {range("frequency", "prop.frequency", 20, 20000, 1, "Hz")}

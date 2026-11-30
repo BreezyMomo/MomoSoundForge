@@ -125,6 +125,21 @@ export function withLayerValue(
   key: LayerField,
   value: LayerValue,
 ): PlayerInput {
+  const program = layer.player.synth?.scProgram;
+  if (key === "synthValues" && program?.voice === "authored-v1" && program.controls?.some(p => p.bind)) {
+    const values = value as Record<string,number>;
+    let next = layer;
+    for (const p of program.controls) {
+      if (p.bind && Object.hasOwn(values,p.variable) && values[p.variable] !== layer.player.synthValues?.[p.variable])
+        next = withLayerValue(next,p.bind === "duration" ? "generatorDuration" : p.bind,values[p.variable]);
+    }
+    return {...next,player:{...next.player,synthValues:values}};
+  }
+  if (program?.voice === "authored-v1") {
+    const binding = program.controls?.find(p=>p.bind && (p.bind === "duration" ? "generatorDuration" : p.bind) === key);
+    if (binding) layer = {...layer, player:{...layer.player,
+      synthValues:{...layer.player.synthValues,[binding.variable]:clamp(value as number,binding.min,binding.max)}}};
+  }
   if (key === "generatorDuration") {
     const duration = value as number;
     const full = Math.abs(layer.sourceEnd - playerDuration(layer.player)) < 1e-6;
@@ -810,4 +825,11 @@ export function updateProjectAtPath(
     duration: projectDuration,
     inputs: root.inputs.map((l) => (l.id === id ? updated : l)),
   };
+}
+
+// Preserve custom work windows when changing a standalone source length.
+export function followSourceLength(project: Project, before: PlayerInput, after: PlayerInput) {
+  return project.inputs.length === 1 && !project.videoReference && !project.loopRegion &&
+    Math.abs(before.start + before.duration - project.duration) < 1e-6
+    ? Math.max(0.1, after.start + after.duration) : project.duration;
 }
