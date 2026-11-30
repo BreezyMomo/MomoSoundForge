@@ -1,6 +1,6 @@
 import { hasReadOverflow, playerDuration } from "./playerPlayback";
-import { SynthParameterSlider } from "./SynthParameterSlider";
-import { synthParameters } from "./synthesizers";
+import { SynthParameterEnds, SynthParameterSlider } from "./SynthParameterSlider";
+import { synthParameters, type SynthParameter } from "./synthesizers";
 import { parameterLabel } from "./ScParameterEditor";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import {
@@ -113,7 +113,9 @@ export function Range({
   disabled = false,
   unbounded = false,
   exactValue = false,
+  ends,
 }: {
+  ends?: SynthParameter["ends"];
   exactValue?: boolean;
   unbounded?: boolean;
   disabled?: boolean;
@@ -155,6 +157,7 @@ export function Range({
         disabled={disabled}
         onValueChange={onChange}
       />
+      <SynthParameterEnds ends={ends}/>
     </Field>
   );
 }
@@ -275,7 +278,7 @@ export function Inspector({
               if (field) return <SynthParameterSlider key={p.variable} parameter={p} value={layerValue(effective,field) as number}
                 disabled={!!boundControl(project,layer.id,field) || (field==="cutoff" && !!layer.automation?.cutoff?.length)}
                 onChange={v=>onChange(field,v)}/>;
-              return <Range exactValue key={p.variable} label={parameterLabel(p)}
+              return <Range exactValue key={p.variable} label={parameterLabel(p)} ends={p.ends}
               value={layer.player.synthValues?.[p.variable] ?? p.default} min={p.min} max={p.max} step={p.step}
               onChange={v=>onChange("synthValues",{...layer.player.synthValues,[p.variable]:v})}/>;})}
             {layer.player.synth?.program?.parameters.map(p => <label className="text-field" key={p.variable}>

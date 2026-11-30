@@ -1,5 +1,8 @@
 @layer utilities {
  .resource-dialog[data-slot="dialog-content"] { display:flex; flex-direction:column; width:min(1080px,calc(100vw - 32px)); max-width:none; max-height:calc(100dvh - 32px); padding:20px; gap:12px; overflow:hidden; background:var(--ui-panel);color:var(--ui-text);border:1px solid var(--ui-line); }
+ .resource-dialog.library-destination, .resource-dialog.library-tuning { width:min(600px,calc(100vw - 32px));overflow-y:auto; }
+ .duration-value { display:inline-flex;align-items:center;gap:5px; }
+ .duration-value input { width:78px; }
  .resource-header { display:flex;align-items:center;justify-content:space-between;gap:16px;flex:none; }
  .resource-header h2 { margin:0;font-size:17px; }
  .resource-editor-scroll,.resource-manager>.resource-browser { overflow:auto;min-height:0; }

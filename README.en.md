@@ -31,9 +31,9 @@ SoundForge registers its own Sound night · Violet & cyan theme with Workbench: 
 
 ## First use
 
-1. Open the full editor. In **Sound resources**, search for “pick up money” and click **Coin Pickup** to hear it.
-2. Choose **Adjust** to change the sound, then **Add to work**. Choose **Save as my version** to reuse those settings later.
-3. Drag a clip to change when it plays. To write a melody, double-click an instrument clip, click an empty grid cell and drag the note against the backing track.
+1. Choose **Make a sound effect** on the home page to enter the sound library. Search for “pick up money” and click **Coin Pickup** to hear it. To try the falling crate, choose **Edit crate example** on the home page.
+2. Choose **Adjust** to change the sound. You can audition another sound and return to the same settings. Choose **Export WAV** to download the clip with its tail, or **Save as my version** to keep the synth settings for a later visit.
+3. Choose **Add to work** when you want to layer or arrange sounds. Drag a clip to change when it plays. To write a melody, double-click an instrument clip, click an empty grid cell and drag the note against the backing track.
 4. Click **Play project** for the whole arrangement or the track’s play button for one layer.
 5. **Save project** keeps editable content and samples. **Export…** produces audio for your game.
 

@@ -116,7 +116,7 @@ export function makeLoop(
 }
 // Shared by the work-range warning and export; muted branches do not extend the range.
 // Shared by the work-range warning and export; muted branches do not extend the range.
-export function contentRange(project: Project, result: RenderResult) {
+export function contentRange(project: Project, result: Pick<RenderResult, "tails">) {
   const resolved = resolveControls(project);
   const hasSolo = (p: Project): boolean =>
     p.inputs.some(

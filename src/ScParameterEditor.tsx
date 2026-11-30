@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Button, WorkbenchNumberInput, WorkbenchSlider } from "@momo/workbench/react";
 import { Pencil } from "lucide-react";
+import { SynthParameterEnds } from "./SynthParameterSlider";
 import { t } from "./i18n";
 import type { SynthParameter } from "./synthesizers";
 import type { AuthoredProgram } from "./supercollider/program";
@@ -42,8 +43,11 @@ function ParameterRow({parameter:p, onValue, onSettings}: {
           }}/>
         <Pencil size={13} aria-hidden="true"/>
       </label>
-      <WorkbenchSlider label={t("control.slider",label)} value={value} min={p.min} max={p.max} step={p.step}
-        onValueChange={setValue} onValueCommit={onValue}/>
+      <div>
+        <WorkbenchSlider label={t("control.slider",label)} value={value} min={p.min} max={p.max} step={p.step}
+          onValueChange={setValue} onValueCommit={onValue}/>
+        <SynthParameterEnds ends={p.ends}/>
+      </div>
       <WorkbenchNumberInput label={t("resources.scDefaultFor",label)} value={p.default} min={p.min} max={p.max} step={p.step} onValueCommit={onValue}/>
     </div>
     <details><summary>{t("resources.scConfigure",p.variable)}</summary>

@@ -1,5 +1,5 @@
 import type { Project, RenderResult } from "./model";
-import { clamp } from "./model";
+import { clamp, encodeSamples, MAX_ASSET_BYTES, MAX_SAMPLE_FRAMES, uid } from "./model";
 import { playbackPosition } from "./playback";
 import { prepareProjectSamples, projectHasReferences } from './prepareSamples';
 function audioIdentity(project: Project): unknown {
@@ -142,6 +142,15 @@ export function createRenderer() {
     },
   };
 }
+export async function decodeAudioFile(player: AudioPlayer, file: File) {
+  if (file.size > MAX_ASSET_BYTES) throw Error("error.fileSize");
+  const buffer = await player.decode(await file.arrayBuffer());
+  const channels = Math.min(2, buffer.numberOfChannels);
+  if (buffer.length > MAX_SAMPLE_FRAMES || buffer.length * channels * 4 > MAX_ASSET_BYTES) throw Error("error.budget");
+  return {duration:buffer.duration, asset:{id:uid(), name:file.name.slice(0,120), sampleRate:buffer.sampleRate,
+    channels:Array.from({length:channels}, (_,i)=>encodeSamples(buffer.getChannelData(i)))}};
+}
+
 export class AudioPlayer {
   context: AudioContext | null = null;
   source: AudioBufferSourceNode | null = null;

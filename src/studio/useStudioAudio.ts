@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AudioPlayer, createRenderer } from "../audio";
 import type { Project, RenderResult } from "../model";
 
-export function useStudioAudio(report: (key: string) => void) {
+export function useStudioAudio(report: (key: string) => void, trackPosition = true) {
   const [renderer] = useState(createRenderer),
     [player] = useState(() => new AudioPlayer());
   const [playing, setPlaying] = useState(""),
@@ -17,7 +17,7 @@ export function useStudioAudio(report: (key: string) => void) {
   }
   async function audition(
     key: string,
-    source: RenderResult | Project,
+    source: RenderResult | Project | (()=>Promise<RenderResult>),
     loop = false,
     retrigger = false,
   ) {
@@ -32,7 +32,7 @@ export function useStudioAudio(report: (key: string) => void) {
     setPlaying(key);
     try {
       const [result] = await Promise.all([
-        "left" in source ? source : renderer.render(source),
+        typeof source === "function" ? source() : "left" in source ? source : renderer.render(source),
         player.prepare(),
       ]);
       if (
@@ -56,7 +56,7 @@ export function useStudioAudio(report: (key: string) => void) {
     }
   }
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || !trackPosition) return;
     let frame = 0;
     const update = () => {
       setPosition(player.position());
@@ -64,7 +64,7 @@ export function useStudioAudio(report: (key: string) => void) {
     };
     frame = requestAnimationFrame(update);
     return () => cancelAnimationFrame(frame);
-  }, [playing, player]);
+  }, [playing, player, trackPosition]);
   useEffect(
     () => () => {
       serial.current++;
@@ -73,7 +73,7 @@ export function useStudioAudio(report: (key: string) => void) {
     },
     [renderer, player],
   );
-  return { renderer, playing, position, audible, stop, audition };
+  return { renderer, player, playing, position, audible, stop, audition };
 }
 export function useRendered(
   renderer: ReturnType<typeof createRenderer>,

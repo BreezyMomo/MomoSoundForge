@@ -20,7 +20,6 @@ import {
   House,
   LibraryBig,
   Mic,
-  Music2,
   Play,
   Repeat2,
   Settings2,
@@ -30,13 +29,10 @@ import {
 import { Button } from "@momo/workbench/react";
 import { AppearancePreferences } from "../AppearancePreferences";
 import { LanguagePreferences } from "../LanguagePreferences";
-import { AudioPlayer } from "../audio";
+import { AudioPlayer, decodeAudioFile } from "../audio";
 import { t, useLanguage } from "../i18n";
 import {
-  encodeSamples,
   makeProject,
-  MAX_ASSET_BYTES,
-  MAX_SAMPLE_FRAMES,
   uid,
   type Project,
 } from "../model";
@@ -56,9 +52,12 @@ import { villageProject } from "./village";
 import { useStudioAudio } from "./useStudioAudio";
 import "./studio.css";
 
+import type { LibrarySelection } from "./StudioLibrary";
+
+const StudioLibrary = lazy(() => import("./StudioLibrary"));
 const FullEditor = lazy(() => import("../App"));
-type Screen = "home" | "crate" | "works" | "editor";
-type Entry = { visit?: string; project?: Project; origin?:ResourceOrigin; panel?: "notes" | "library"; key: string };
+type Screen = "home" | "crate" | "works" | "editor" | "library";
+type Entry = { insert?:LibrarySelection; visit?: string; project?: Project; origin?:ResourceOrigin; panel?: "notes" | "library"; key: string };
 function route() {
   const [view, id] = location.hash.slice(1).split("/");
   return { view, id: id && /^[\w-]{1,90}$/.test(id) ? id : "" };
@@ -83,11 +82,11 @@ function HomeCard({
 }) {
   const title = t(music ? "studio.village" : "studio.crate");
   return (
-    <article className="sf-card">
+    <article className="sf-card" aria-label={title}>
       <div className={"sf-cover " + (music ? "sf-village" : "sf-wood")}>
         <div>
-          <small>{t("studio.demo")}</small>
-          <strong>{title}</strong>
+          <small>{t(music ? "studio.musicExample" : "studio.sfxExample")}</small>
+          <h2>{title}</h2>
         </div>
         <button
           className="sf-playcircle"
@@ -99,10 +98,6 @@ function HomeCard({
         </button>
       </div>
       <div className="sf-cardcopy">
-        <h2>
-          {music ? <Music2 /> : <AudioLines />}
-          {t(music ? "studio.music" : "studio.sfx")}
-        </h2>
         <p>{t(music ? "studio.musicHint" : "studio.sfxHint")}</p>
         <div className="sf-cardbase">
           <small>
@@ -113,7 +108,7 @@ function HomeCard({
           </small>
           <Button onClick={onStart}>
             <ArrowUpRight />
-            {t("studio.use")}
+            {t(music ? "studio.music" : "studio.editCrateExample")}
           </Button>
         </div>
       </div>
@@ -124,7 +119,7 @@ export default function Studio() {
   const lang = useLanguage();
   const [recent, setRecent] = useState(readRecent),
     [screen, setScreen] = useState<Screen>(() =>
-      route().view === "editor" ? "editor" : "home",
+      route().view === "editor" ? "editor" : route().view === "library" ? "library" : "home",
     );
   const [entry, setEntry] = useState<Entry>(() => ({
       key: isEditorDraftId(route().id) && route().id !== "current" ? route().id : "",
@@ -143,7 +138,7 @@ export default function Studio() {
     clearTimeout(timer.current);
     timer.current = window.setTimeout(() => setMessage(""), 4000);
   }, []);
-  const audio = useStudioAudio(report);
+  const audio = useStudioAudio(report, screen === "crate");
   const village = useMemo(villageProject, [lang]),
     crate = useMemo(
       () => crateProject(defaultCrate, t("studio.crate")),
@@ -192,7 +187,7 @@ export default function Studio() {
     change(next);
     navigate("crate", next.id);
   }
-  async function classic(project?:Project, panel?:Entry["panel"], key?:string, origin?:ResourceOrigin) {
+  async function classic(project?:Project, panel?:Entry["panel"], key?:string, origin?:ResourceOrigin, insert?:LibrarySelection) {
     try {
       if (!project && !key) key = (await listEditorDrafts())[0]?.id;
       if (!key) {
@@ -200,10 +195,11 @@ export default function Studio() {
         project ??= makeProject(t("file.untitled"));
       }
       if (project) await writeDraft(project,key);
-      setEntry({project,panel,key,origin});
+      setEntry({project,panel,key,origin,insert});
       navigate("editor",key);
     } catch (error) {
       if (screen === "editor") throw error;
+      if (screen === "library") throw Error("studio.draftError");
       report("studio.draftError");
     }
   }
@@ -242,7 +238,7 @@ export default function Studio() {
       if (view === "editor")
         setEntry({ visit:uid(), key: isEditorDraftId(id) && id !== "current" ? id : "" });
       setScreen(
-        view === "editor" ? "editor" : view === "works" ? "works" : "home",
+        view === "editor" || view === "works" || view === "library" ? view : "home",
       );
     };
     window.addEventListener("hashchange", restore);
@@ -270,25 +266,10 @@ export default function Studio() {
         if (recipe) openWork(newWork(project.name, recipe));
         else await classic(project);
       } else {
-        if (file.size > MAX_ASSET_BYTES) throw Error("error.fileSize");
         const decoder = new AudioPlayer();
         try {
-          const buffer = await decoder.decode(await file.arrayBuffer());
-          const count = Math.min(2, buffer.numberOfChannels);
-          if (
-            buffer.length > MAX_SAMPLE_FRAMES ||
-            buffer.length * count * 4 > MAX_ASSET_BYTES
-          )
-            throw Error("error.budget");
-          const name = file.name.slice(0, 120);
-          const asset = {
-            id: uid(),
-            name,
-            sampleRate: buffer.sampleRate,
-            channels: Array.from({ length: count }, (_, i) =>
-              encodeSamples(buffer.getChannelData(i)),
-            ),
-          };
+          const { asset } = await decodeAudioFile(decoder, file);
+          const name = asset.name;
           await classic(
             recordingProject(
               {
@@ -321,7 +302,7 @@ export default function Studio() {
     return (
       <Suspense fallback={<p>{t("studio.classic")}…</p>}>
         {entry.key && <FullEditor
-          key={entry.visit??entry.key} initialProject={entry.project} initialOrigin={entry.origin}
+          key={entry.visit??entry.key} initialProject={entry.project} initialOrigin={entry.origin} initialInsert={entry.insert}
           draftKey={entry.key} initialPanel={entry.panel} offline={offline}
           onNewWork={(next, origin) => classic(next,undefined,undefined,origin)}
           onHome={() => navigate("home")}
@@ -400,9 +381,7 @@ export default function Studio() {
             () => navigate("works"),
             screen === "works" || !!editor,
           )}
-          {nav("studio.library", <LibraryBig />, () =>
-            classic(undefined, "library"),
-          )}
+          {nav("studio.library", <LibraryBig />, () => navigate("library"), screen === "library")}
           {works.length > 0 && (
             <div className="sf-railrecent">
               <small>{t("studio.recent")}</small>
@@ -420,7 +399,11 @@ export default function Studio() {
           </button>
         </aside>
         <main className="sf-main">
-          {editor ? (
+          {screen === "library" ? <Suspense fallback={<p>{t("studio.library")}…</p>}>
+            <StudioLibrary audio={audio} onAdd={(sound,key)=>key
+              ? classic(undefined,undefined,key,undefined,sound)
+              : classic(sound.project,sound.kind==="instrument"?"notes":undefined)}/>
+          </Suspense> : editor ? (
             <CrateEditor
               key={work.id}
               work={work}
@@ -437,6 +420,11 @@ export default function Studio() {
                   {screen === "home" && <p>{t("studio.intro")}</p>}
                 </div>
                 <div className="sf-actions">
+                  {screen === "home" && (
+                    <Button className="sf-primary" onClick={() => navigate("library")}>
+                      <AudioLines />{t("studio.sfx")}
+                    </Button>
+                  )}
                   <button
                     disabled={busy}
                     onClick={() => recordRef.current?.click()}

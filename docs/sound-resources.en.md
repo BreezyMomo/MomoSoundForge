@@ -8,7 +8,9 @@ Recordings are individual audio sources with original pitch, tuning and gain. Sy
 
 Recordings and synthesizers are sound sources. Each instrument maps notes to one or more sources. Use the type filter to browse instruments or effects.
 
-Click a card to audition. Search “pick up money” for **Coin Pickup**. A description can also match. For example, `门` finds **Squeaky Axle** because its library description mentions a door hinge (`门轴`). Its card shows the controls **Tension** and **Wobble**. Choose **Adjust** or **Add to work** to continue.
+Click a card to audition. Search “pick up money” for **Coin Pickup**. A description can also match. For example, `门` finds **Squeaky Axle** because its library description mentions a door hinge (`门轴`). Its card shows the controls **Tension** and **Wobble**. Open **Sound library** from the home page and choose **Adjust** on a sound. The tab remembers each sound’s settings while you compare candidates. Reloading restores the presets. **Export WAV** in the card or adjustment window downloads the current sound including its tail.
+
+Choose **Add to work** to arrange the sound. If you have projects, pick a destination or create a new project. Inside the editor the same action adds the sound to the current project.
 
 Choose **Manage resources → Create or import** to create a resource.
 

@@ -125,7 +125,7 @@ import {
   seamPreview,
   type ExportSettings,
 } from "./exportAudio";
-import { AudioPlayer, createRenderer } from "./audio";
+import { AudioPlayer, createRenderer, decodeAudioFile } from "./audio";
 import {
   download,
   safeFilename,
@@ -136,10 +136,11 @@ import { language, t, useLanguage } from "./i18n";
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
 const db = (v: number) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : "−∞");
-export default function App({ initialProject, draftKey = "current", initialPanel, initialOrigin, onNewWork, onHome, offline = false }: {
+export default function App({ initialProject, draftKey = "current", initialPanel, initialOrigin, initialInsert, onNewWork, onHome, offline = false }: {
   offline?: boolean;
   initialProject?: Project;
   initialOrigin?: ResourceOrigin;
+  initialInsert?: {project:Project;kind?:import("./soundResources").ResourceKind};
   onNewWork: (next: Project, origin?: ResourceOrigin) => Promise<void>;
   draftKey?: string;
   initialPanel?: "notes" | "library";
@@ -154,6 +155,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     null,
   );
   const draftWriter = useRef<Awaited<ReturnType<typeof openDraftWriter>> | null>(null);
+  const pendingInsert = useRef(initialInsert);
   const switchingWork = useRef(false);
   const pendingDraft = useRef<Project | null>(null);
   const projectTitleInput = useRef<HTMLInputElement>(null);
@@ -1205,6 +1207,13 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     manager.current?.show(effect ? "inspector" : "editor");
     flash("status.compositionImported", child.name);
   }
+  useEffect(() => {
+    if (!ready || !pendingInsert.current) return;
+    const sound = pendingInsert.current;
+    pendingInsert.current = undefined;
+    try { insertSound(sound.project, sound.kind, []); }
+    catch (e) { flash(e instanceof Error ? e.message : "resources.error"); }
+  }, [ready]);
   const changeLayer = (key: LayerField, value: LayerValue) =>
     edit(
       (p) => {
@@ -1538,27 +1547,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setIoBusy(false);
     }
   }
-  async function decodeLocalAudio(file: File) {
-    if (file.size > MAX_ASSET_BYTES) throw Error("error.fileSize");
-    const buffer = await player.current!.decode(await file.arrayBuffer());
-    if (
-      buffer.length > MAX_SAMPLE_FRAMES ||
-      buffer.length * Math.min(2, buffer.numberOfChannels) * 4 > MAX_ASSET_BYTES
-    )
-      throw Error("error.budget");
-    return {
-      duration: buffer.duration,
-      asset: {
-        id: uid(),
-        name: file.name.slice(0, 120),
-        sampleRate: buffer.sampleRate,
-        channels: Array.from(
-          { length: Math.min(2, buffer.numberOfChannels) },
-          (_, i) => encodeSamples(buffer.getChannelData(i)),
-        ),
-      },
-    };
-  }
+  function decodeLocalAudio(file: File) { return decodeAudioFile(player.current!,file); }
   async function importReplacement(file: File) {
     const {asset, duration} = await decodeLocalAudio(file);
     return localContentCandidate(asset, Math.max(0.01, duration));
@@ -1697,6 +1686,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     origin: resourceOrigins.current.get(history.project),
     onProjectSaved:(p:Project,origin:ResourceOrigin)=>{resourceOrigins.current.saved(p,origin);setHistory(h=>({...h}));},
     onPreview: (p: Project, key: string) => { void play(() => renderer.current!.render(p), key); },
+    onAudition:(getAudio:()=>Promise<RenderResult>,key:string)=>{void play(getAudio,key);},
     onStop: stop, onRender: (p: Project) => renderer.current!.render(p),
     onImportAudio: async (file: File) => (await decodeLocalAudio(file)).asset,
   };
