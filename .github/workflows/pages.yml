@@ -34,6 +34,8 @@ jobs:
       - name: Test
         run: npm test
       - name: Build app
+        env:
+          VITE_EMOTION_MAP_BASE: ${{ vars.VITE_EMOTION_MAP_BASE || 'https://breezymomo.github.io/MomoSoundForge-assets-emotion-map/cowen-2020-v1/' }}
         run: npm run build
       - name: Configure Pages
         uses: actions/configure-pages@v5

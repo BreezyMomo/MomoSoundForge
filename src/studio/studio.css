@@ -711,6 +711,7 @@
   .sf-rail {
     width: 100%;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     padding: 3px 7px;
     gap: 2px;

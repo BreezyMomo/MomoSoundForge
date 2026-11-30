@@ -1,0 +1,639 @@
+.sf-home.sf-mood {
+  max-width: 1510px;
+  padding: clamp(20px, 2.8vw, 44px);
+  --map-rule: color-mix(in srgb, var(--sf-line) 75%, var(--sf-panel));
+}
+.sf-mood-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 25px;
+}
+.sf-mood-title h1 {
+  font-size: clamp(27px, 2.4vw, 37px);
+  line-height: 1.25;
+  letter-spacing: -0.045em;
+}
+.sf-mood-title p {
+  margin-top: 8px;
+  color: var(--sf-muted);
+}
+.sf-mood-stats {
+  display: flex;
+  align-items: center;
+  gap: 19px;
+}
+.sf-mood-stats > div {
+  display: grid;
+  gap: 2px;
+}
+.sf-mood-stats > div + div {
+  border-left: 1px solid var(--map-rule);
+  padding-left: 19px;
+}
+.sf-mood-stats strong {
+  font:
+    550 24px/1.12 Inter,
+    sans-serif;
+  letter-spacing: -0.055em;
+  font-variant-numeric: tabular-nums;
+}
+.sf-mood-stats span,
+.sf-mood-fields label > span {
+  font-size: 12px;
+  color: var(--sf-muted);
+}
+.sf-mood-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(284px, 25.4vw, 362px);
+  gap: 17px;
+  align-items: start;
+}
+.sf-mood-mapcolumn,
+.sf-mood-rail {
+  min-width: 0;
+}
+.sf-mood-rail {
+  display: grid;
+  gap: 14px;
+}
+.sf-mood-card {
+  min-width: 0;
+  border: 1px solid var(--map-rule);
+  border-radius: 14px;
+  background: var(--sf-panel);
+  overflow: hidden;
+}
+.sf-mood-cardhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 15px 19px;
+}
+.sf-mood-cardhead h2 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 15px;
+  letter-spacing: -0.02em;
+}
+.sf-mood-cardhead h2 svg {
+  color: var(--sf-accent);
+}
+.sf-mood-cardhead small {
+  font-weight: 450;
+}
+.sf-mood .sf-atlas-hover-mode,
+.sf-atlas-hover-hint {
+  display: none;
+}
+@media (any-hover: hover) and (any-pointer: fine) {
+  .sf-mood .sf-atlas-hover-mode {
+    display: inline-flex;
+    align-items: center;
+    margin-left: auto;
+    padding: 3px 7px;
+    min-height: 27px;
+    font-size: 12px;
+    border: 1px solid var(--map-rule);
+    color: var(--sf-muted);
+  }
+  .sf-mood .sf-atlas-hover-mode svg {
+    width: 14px;
+    height: 14px;
+  }
+  .sf-atlas-hover-hint {
+    display: inline;
+  }
+  .sf-atlas-touch-hint {
+    display: none;
+  }
+  .sf-atlas .sf-mood-cardhead {
+    flex-wrap: wrap;
+  }
+}
+.sf-mood .sf-atlas-views {
+  display: flex;
+  align-items: center;
+  padding: 3px;
+  border: 1px solid var(--map-rule);
+  border-radius: 8px;
+  background: var(--sf-inset);
+}
+.sf-mood .sf-atlas-views button {
+  min-height: 24px;
+  padding: 2px 10px;
+  font-size: 12px;
+  color: var(--sf-muted);
+  border-radius: 5px;
+}
+.sf-mood .sf-atlas-views button[aria-pressed="true"] {
+  background: var(--sf-tint);
+  color: var(--sf-ink);
+  box-shadow: 0 1px 3px #0002;
+}
+.sf-atlas-surface {
+  position: relative;
+  isolation: isolate;
+  margin: 0 12px;
+  overflow: hidden;
+  border: 1px solid #333b4c;
+  border-radius: 9px;
+  background-color: #111922;
+  background-image:
+    linear-gradient(#b0c6d308 1px, transparent 1px),
+    linear-gradient(90deg, #b0c6d308 1px, transparent 1px),
+    radial-gradient(ellipse at 54% 21%, #203934 0, transparent 40%),
+    radial-gradient(ellipse at 25% 67%, #1c3246 0, transparent 39%),
+    radial-gradient(ellipse at 79% 78%, #302b37 0, transparent 38%);
+  background-size:
+    32px 32px,
+    32px 32px,
+    auto,
+    auto,
+    auto;
+}
+.sf-studio .sf-mood svg.sf-atlas-plot {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+.sf-atlas-contours {
+  fill: none;
+  stroke: #a0c6c0;
+  opacity: 0.18;
+  stroke-width: 1.1;
+}
+.sf-atlas-labels {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+}
+.sf-atlas-labels span {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  padding: 2px 7px;
+  color: var(--mood-color);
+  background: #141c24ed;
+  border: 1px solid color-mix(in srgb, var(--mood-color) 44%, #17222a);
+  border-radius: 5px;
+  white-space: nowrap;
+  font-size: clamp(11px, 0.9vw, 14px);
+  font-weight: 600;
+  box-shadow: 0 2px 6px #08101855;
+}
+.sf-atlas-marker {
+  pointer-events: none;
+  stroke: #fff;
+  fill: none;
+  stroke-width: 2;
+}
+.sf-atlas-caption {
+  position: absolute;
+  left: 12px;
+  bottom: 10px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  padding: 4px 8px;
+  background: #121923dd;
+  border: 1px solid #71829848;
+  border-radius: 5px;
+  color: #c4d2de;
+  font-size: 11px;
+}
+.sf-mood .sf-atlas-caption svg {
+  width: 12px;
+  height: 12px;
+}
+.sf-studio .sf-mood .sf-atlas-to-player {
+  position: absolute;
+  right: 8px;
+  bottom: 7px;
+  display: flex;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 12px;
+  background: #1a2431;
+  color: #d8e3eb;
+  border: 1px solid #59677a;
+}
+.sf-mood .sf-atlas-to-player svg {
+  width: 13px;
+  height: 13px;
+}
+.sf-atlas-legend {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(89px, 1fr));
+  gap: 2px 3px;
+  align-items: center;
+  padding: 12px 14px 14px;
+}
+.sf-mood .sf-atlas-legend button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  min-height: 27px;
+  padding: 3px 6px;
+  color: var(--sf-muted);
+  font-size: 12px;
+}
+.sf-mood .sf-atlas-legend button[aria-pressed="true"] {
+  border-color: var(--mood-color);
+  color: var(--sf-ink);
+}
+.sf-atlas-legend i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mood-color);
+  box-shadow: inset 0 0 0 1px #0001;
+}
+.sf-mood-number {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 11px;
+  color: var(--sf-muted);
+  font-size: 12px;
+}
+.sf-mood-number > div {
+  display: flex;
+  align-items: center;
+  padding-left: 9px;
+  background: var(--sf-inset);
+  border: 1px solid var(--map-rule);
+  border-radius: 6px;
+}
+.sf-mood-number input {
+  width: 55px;
+  padding: 4px;
+  color: var(--sf-ink);
+  box-shadow: none;
+  border: 0;
+  background: none;
+  font:
+    12px/1.3 ui-monospace,
+    monospace;
+}
+.sf-mood .sf-mood-number button {
+  display: grid;
+  place-items: center;
+  padding: 2px 7px;
+  min-height: 25px;
+}
+.sf-mood .sf-mood-number svg {
+  width: 12px;
+  height: 12px;
+}
+.sf-mood-fields {
+  display: grid;
+  gap: 11px;
+  padding: 0 18px 15px;
+}
+.sf-mood-fields label {
+  display: grid;
+  gap: 5px;
+}
+.sf-mood-input,
+.sf-mood-select {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.sf-mood .sf-mood-input svg,
+.sf-mood .sf-mood-select svg {
+  position: absolute;
+  pointer-events: none;
+  width: 14px;
+  height: 14px;
+  color: var(--sf-muted);
+}
+.sf-mood-input svg {
+  left: 11px;
+}
+.sf-mood-select svg {
+  right: 11px;
+}
+.sf-mood-fields :is(input, select),
+.sf-mood-saved textarea {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--sf-line);
+  background: var(--sf-inset);
+  color: var(--sf-ink);
+  border-radius: 6px;
+  font: inherit;
+  font-size: 13px;
+}
+.sf-mood-fields input {
+  padding-left: 32px;
+  text-overflow: ellipsis;
+}
+.sf-mood-fields select {
+  appearance: none;
+  padding-right: 30px;
+}
+.sf-mood-listhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 18px;
+  padding-top: 10px;
+  border-top: 1px solid var(--map-rule);
+}
+.sf-mood .sf-mood-listhead button,
+.sf-mood button.sf-mood-text-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--sf-muted);
+  font-size: 12px;
+  padding: 3px 5px;
+  min-height: 27px;
+}
+.sf-mood .sf-mood-listhead svg,
+.sf-mood .sf-mood-text-action svg {
+  width: 13px;
+  height: 13px;
+}
+.sf-mood-picks {
+  display: grid;
+  padding: 3px 11px 11px;
+}
+.sf-mood button.sf-mood-pick {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 7px 8px;
+  text-align: left;
+  min-height: 44px;
+}
+.sf-mood-play-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  border-radius: 50%;
+  color: var(--mood-color);
+  background: color-mix(in srgb, var(--mood-color) 14%, #161921);
+  border: 1px solid color-mix(in srgb, var(--mood-color) 33%, #161921);
+}
+.sf-mood .sf-mood-play-icon svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.sf-mood-pick strong {
+  font-weight: 550;
+  font-size: 14px;
+}
+.sf-mood-pick small,
+.sf-mood-now small {
+  font:
+    11px/1.3 ui-monospace,
+    Consolas,
+    monospace;
+  letter-spacing: 0.045em;
+}
+.sf-mood-pick small {
+  margin-left: auto;
+}
+.sf-mood-discover > .sf-mood-text-action,
+.sf-mood-nomatch {
+  margin: 4px 18px 10px;
+}
+.sf-mood-player {
+  padding-bottom: 10px;
+}
+.sf-mood-player .sf-mood-cardhead {
+  padding-bottom: 12px;
+}
+.sf-mood-now {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  margin: 0 18px 10px;
+}
+.sf-mood-disc {
+  display: grid;
+  place-items: center;
+  width: 43px;
+  height: 43px;
+  border-radius: 50%;
+  flex: none;
+  background:
+    repeating-radial-gradient(
+      circle,
+      transparent 0 2px,
+      #fff2 2.4px,
+      transparent 3px
+    ),
+    conic-gradient(from 18deg, #152026, #42635f, #182028, #415758, #152026);
+  border: 1px solid #7c939480;
+}
+.sf-mood-disc i {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--mood-color);
+  display: grid;
+  place-items: center;
+}
+.sf-mood-disc i::after {
+  content: "";
+  width: 4px;
+  height: 4px;
+  background: #162027;
+  border-radius: 50%;
+}
+.sf-mood-now h3 {
+  font-size: 16px;
+}
+.sf-mood .sf-mood-save {
+  margin-left: auto;
+  padding: 5px;
+}
+.sf-mood-player audio {
+  margin: 0 15px;
+  width: calc(100% - 30px);
+  display: block;
+  height: 34px;
+}
+.sf-mood-playerfoot {
+  margin: 7px 15px 0;
+}
+.sf-mood details > summary {
+  color: var(--sf-muted);
+  cursor: pointer;
+  width: fit-content;
+  font-size: 12px;
+}
+.sf-map-ratings {
+  margin: 2px 5px;
+}
+.sf-map-ratings p,
+.sf-map-ratings a,
+.sf-map-credit {
+  font-size: 12px;
+}
+.sf-mood-ratinglist {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  padding: 10px 0;
+  font-size: 11px;
+}
+.sf-mood-ratinglist b {
+  font-variant-numeric: tabular-nums;
+}
+.sf-mood a {
+  color: var(--sf-accent);
+  text-underline-offset: 3px;
+}
+.sf-mood-player > [role="alert"],
+.sf-mood-state {
+  padding: 10px 18px;
+}
+.sf-mood-saved {
+  margin-top: 18px;
+  padding-bottom: 15px;
+}
+.sf-mood-savedlist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 18px 12px;
+}
+.sf-mood-savedlist > div {
+  display: flex;
+  border: 1px solid var(--sf-line);
+  border-radius: 6px;
+}
+.sf-mood-savedlist button {
+  display: inline-flex;
+  align-items: center;
+}
+.sf-mood .sf-mood-savedlist svg {
+  width: 13px;
+  height: 13px;
+}
+.sf-mood-saved > label {
+  display: grid;
+  gap: 5px;
+  margin: 0 18px;
+  font-size: 12px;
+  color: var(--sf-muted);
+}
+.sf-mood-saved textarea {
+  height: 60px;
+  resize: vertical;
+}
+.sf-mood-saved > p {
+  margin: 8px 18px;
+}
+.sf-map-credit {
+  border-top: 1px solid var(--map-rule);
+  padding-top: 13px;
+  margin-top: 19px;
+  color: var(--sf-muted);
+}
+.sf-map-credit details > div {
+  padding-top: 8px;
+}
+.sf-map-figs {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 5px;
+}
+.sf-mood :is(select, summary, textarea):focus-visible {
+  outline: 2px solid var(--sf-accent);
+  outline-offset: 2px;
+}
+@media (min-width: 1500px) {
+  .sf-mood-grid {
+    grid-template-columns: minmax(0, 1fr) 355px;
+  }
+}
+@media (max-width: 1050px) {
+  .sf-mood-grid {
+    grid-template-columns: minmax(0, 1fr) 265px;
+    gap: 12px;
+  }
+  .sf-mood-cardhead {
+    padding: 12px 14px;
+  }
+  .sf-mood .sf-atlas-views button {
+    padding: 2px 6px;
+  }
+}
+@media (max-width: 830px) {
+  .sf-mood-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sf-mood-rail {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+}
+@media (max-width: 600px) {
+  .sf-home.sf-mood {
+    padding: 19px 12px 24px;
+  }
+  .sf-mood-title {
+    align-items: start;
+    margin-bottom: 13px;
+  }
+  .sf-mood-title p {
+    font-size: 12px;
+    margin-top: 4px;
+  }
+  .sf-mood-stats {
+    display: none;
+  }
+  .sf-mood-rail {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sf-mood-card {
+    border-radius: 10px;
+  }
+  .sf-atlas-surface {
+    margin: 0 7px;
+  }
+  .sf-atlas-caption {
+    font-size: 10px;
+    bottom: 5px;
+    left: 5px;
+    padding: 1px 5px;
+  }
+  .sf-atlas-legend {
+    padding: 7px 8px 9px;
+    gap: 0 2px;
+  }
+  .sf-mood .sf-atlas-legend button {
+    font-size: 11px;
+    padding: 3px 5px;
+    min-height: 27px;
+  }
+  .sf-atlas-labels span {
+    font-size: 10px;
+    padding: 1px 4px;
+  }
+  .sf-atlas-legend {
+    grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  }
+}

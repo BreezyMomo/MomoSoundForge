@@ -7,6 +7,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "emotion-map:import": "node tools/import-emotion-map.mjs",
     "predev": "node tools/build-ai-skill.mjs",
     "dev": "vite --host 127.0.0.1 --port 5180",
     "prebuild": "node tools/build-ai-skill.mjs",

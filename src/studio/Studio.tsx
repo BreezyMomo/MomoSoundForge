@@ -19,6 +19,7 @@ import {
   FolderOpen,
   House,
   LibraryBig,
+  Map as MapIcon,
   Mic,
   Play,
   Repeat2,
@@ -55,8 +56,9 @@ import "./studio.css";
 import type { LibrarySelection } from "./StudioLibrary";
 
 const StudioLibrary = lazy(() => import("./StudioLibrary"));
+const EmotionMap = lazy(() => import("./EmotionMap"));
 const FullEditor = lazy(() => import("../App"));
-type Screen = "home" | "crate" | "works" | "editor" | "library";
+type Screen = "home" | "crate" | "works" | "editor" | "library" | "emotion-map";
 type Entry = { insert?:LibrarySelection; visit?: string; project?: Project; origin?:ResourceOrigin; panel?: "notes" | "library"; key: string };
 function route() {
   const [view, id] = location.hash.slice(1).split("/");
@@ -74,11 +76,13 @@ function HomeCard({
   playing,
   onPreview,
   onStart,
+  onReferences,
 }: {
   music?: boolean;
   playing: boolean;
   onPreview: () => void;
   onStart: () => void;
+  onReferences?: () => void;
 }) {
   const title = t(music ? "studio.village" : "studio.crate");
   return (
@@ -99,6 +103,7 @@ function HomeCard({
       </div>
       <div className="sf-cardcopy">
         <p>{t(music ? "studio.musicHint" : "studio.sfxHint")}</p>
+        {onReferences && <Button onClick={onReferences}><MapIcon/>{t("mood.pickReferences")}</Button>}
         <div className="sf-cardbase">
           <small>
             {music ? <Repeat2 /> : <Clock3 />}
@@ -119,7 +124,7 @@ export default function Studio() {
   const lang = useLanguage();
   const [recent, setRecent] = useState(readRecent),
     [screen, setScreen] = useState<Screen>(() =>
-      route().view === "editor" ? "editor" : route().view === "library" ? "library" : "home",
+      route().view === "emotion-map" ? "emotion-map" : route().view === "editor" ? "editor" : route().view === "library" ? "library" : "home",
     );
   const [entry, setEntry] = useState<Entry>(() => ({
       key: isEditorDraftId(route().id) && route().id !== "current" ? route().id : "",
@@ -238,7 +243,7 @@ export default function Studio() {
       if (view === "editor")
         setEntry({ visit:uid(), key: isEditorDraftId(id) && id !== "current" ? id : "" });
       setScreen(
-        view === "editor" || view === "works" || view === "library" ? view : "home",
+        view === "editor" || view === "works" || view === "library" || view === "emotion-map" ? view : "home",
       );
     };
     window.addEventListener("hashchange", restore);
@@ -382,6 +387,7 @@ export default function Studio() {
             screen === "works" || !!editor,
           )}
           {nav("studio.library", <LibraryBig />, () => navigate("library"), screen === "library")}
+          {nav("mood.title", <MapIcon />, () => navigate("emotion-map"), screen === "emotion-map")}
           {works.length > 0 && (
             <div className="sf-railrecent">
               <small>{t("studio.recent")}</small>
@@ -399,7 +405,9 @@ export default function Studio() {
           </button>
         </aside>
         <main className="sf-main">
-          {screen === "library" ? <Suspense fallback={<p>{t("studio.library")}…</p>}>
+          {screen === "emotion-map" ? <Suspense fallback={<p>{t("mood.loading")}</p>}>
+            <EmotionMap/>
+          </Suspense> : screen === "library" ? <Suspense fallback={<p>{t("studio.library")}…</p>}>
             <StudioLibrary audio={audio} onAdd={(sound,key)=>key
               ? classic(undefined,undefined,key,undefined,sound)
               : classic(sound.project,sound.kind==="instrument"?"notes":undefined)}/>
@@ -452,6 +460,7 @@ export default function Studio() {
                     playing={audio.playing === "village"}
                     onPreview={() => void audio.audition("village", village)}
                     onStart={() => classic(village, "notes")}
+                    onReferences={() => navigate("emotion-map")}
                   />
                 </div>
               )}

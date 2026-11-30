@@ -8,6 +8,7 @@ __pycache__/
 
 # Generated deployment artifacts.
 /public/sound-library/
+/public/emotion-map/
 /public/ai/
 /public/licenses/supercollider/
 

@@ -1,7 +1,9 @@
 import { defineConfig } from "vite";
-import { readdir, readFile } from "node:fs/promises";
+import { readdir, readFile, cp, access } from "node:fs/promises";
+import { resolve } from "node:path";
 import react from "@vitejs/plugin-react";
 import { studioOffline } from "./tools/studio-offline";
+let externalEmotionMap = false;
 export default defineConfig({
   publicDir: 'public',
   build: { copyPublicDir: false },
@@ -10,6 +12,16 @@ export default defineConfig({
     {
       name: "soundforge-public-files",
       apply: "build",
+      configResolved(config) {
+        externalEmotionMap = Boolean(config.env.VITE_EMOTION_MAP_BASE?.trim());
+      },
+      async writeBundle({dir}) {
+        if (externalEmotionMap) return;
+        const pack = new URL("./public/emotion-map/cowen-2020-v1/", import.meta.url);
+        try { await access(pack); }
+        catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+        await cp(pack, resolve(dir!, "emotion-map/cowen-2020-v1"), {recursive:true});
+      },
       async generateBundle() {
         // Old local sound-library mirrors may still exist in other checkouts.
         const scNotices=(await readdir(new URL("./public/licenses/supercollider/",import.meta.url))).map(name=>"licenses/supercollider/"+name);

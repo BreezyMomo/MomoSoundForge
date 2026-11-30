@@ -31,6 +31,12 @@ SoundForge 在 Workbench 中注册专属主题“声夜 · 紫蓝”：近黑工
 
 ## 第一次使用
 
+配乐示例上的 **先选配乐参考** 和侧栏 **配乐情绪地图** 都能打开试听页。输入场景、试听候选，或在完整地图上选点。留下片段后可查找听感相近的录音，也可复制编号与修改意见给配乐指导。地图及听众评分来源为 [Cowen 等人的研究](https://doi.org/10.1073/pnas.1910704117)，试听页提供原图和逐曲来源。
+
+本地构建可先用 `npm run emotion-map:import -- "<已解压的 Berkeley-Music-Emotion-Map 目录>"` 准备试听包。开发服务器和随后生成的 `dist` 都可直接播放，音频按需加载。构建机也可通过 `VITE_EMOTION_MAP_BASE` 指向独立托管的同版本资源目录（包含 `index.json`、`audio/` 和 `figs/`，跨域须支持 CORS）。资源包未纳入 Git。
+
+正式站默认从[情绪地图资源仓库](https://github.com/BreezyMomo/MomoSoundForge-assets-emotion-map)的独立 Pages 目录按需读取音频。仓库通过[固定版本附件](https://github.com/BreezyMomo/MomoSoundForge-assets-emotion-map/releases/tag/cowen-2020-v1)恢复试听包并校验哈希。切换托管地址时，在应用仓库设置同名 Actions 变量 `VITE_EMOTION_MAP_BASE` 并重新构建。
+
 1. 在首页点 **做一个音效** 进入声音库，搜「捡钱」，点 **金币拾取** 卡片试听。要试木箱落地，点首页的 **编辑木箱示例**。
 2. 点 **调节** 改变音色。切换声音再回来，参数仍在。点 **导出 WAV** 下载含尾音的单个音效。下次还想用这个调法，可以 **保存为我的版本**。
 3. 需要叠加声音或编排时间时，点 **加入作品**。拖动轨道片段调整出现的时间。写旋律时，双击乐器片段展开网格，点空格写音，对照伴奏拖动音符。
