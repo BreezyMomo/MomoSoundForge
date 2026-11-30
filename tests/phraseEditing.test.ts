@@ -5,7 +5,6 @@ import {
   createStarterVoice,
   padNote,
   playableKeys,
-  phrasePitchOffset,
   melodyPitchRows,
   writePhrase,
 } from "../src/phraseEditing";
@@ -71,17 +70,12 @@ describe("two-bar instrument phrases", () => {
     const flute = createStarterVoice("flute").instrument;
     const pitches = playableKeys(flute);
     const notes = [71, 74, 76, 78].map((midi, i) => padNote(flute, midi, i));
-    expect(
-      pitches.slice(
-        phrasePitchOffset(pitches, notes, flute.id),
-        phrasePitchOffset(pitches, notes, flute.id) + 8,
-      ),
-    ).toEqual([71, 72, 73, 74, 75, 76, 77, 78]);
-    expect(phrasePitchOffset(pitches, [], flute.id)).toBe(0);
     const wide = [60, 67, 84].map((midi, i) => padNote(flute, midi, i));
-    expect(melodyPitchRows(pitches, wide, flute.id)).toEqual([60, 67, 84]);
-    expect(melodyPitchRows(pitches, notes, flute.id)).toEqual([71, 72, 73, 74, 75, 76, 77, 78]);
+    expect(melodyPitchRows(pitches, wide, flute.id)).toEqual(Array.from({length: 25}, (_, i) => 60 + i));
+    expect(melodyPitchRows(pitches, notes, flute.id)).toEqual([70, 71, 72, 73, 74, 75, 76, 77, 78, 79]);
     expect(melodyPitchRows(pitches, [], flute.id)).toHaveLength(8);
+    expect(melodyPitchRows([30, 100], [])).toContain(30);
+    expect(melodyPitchRows([60, 64], [])).toEqual([60, 61, 62, 63, 64]);
   });
   it("edits playable pitches together and protects an authored velocity mapping", () => {
     const voice = createStarterVoice("flute");

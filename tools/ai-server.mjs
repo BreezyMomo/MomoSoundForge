@@ -20,8 +20,8 @@ export const AI_TOOLS = [
   tool('sound_pages', 'List only pages explicitly connected by the user. Select the correct page by name and ID.', {}),
   tool('sound_schema', 'Read native editing operations, units, defaults and constraints.', page, ['pageId']),
   tool('sound_capture', 'Capture the current project, instrument mappings and video markers. Returns a fresh snapshotId; excludes PCM. Invalidates prior snapshot on this page.', page, ['pageId']),
-  tool('sound_catalog', 'Search the actual sound library. Factory is default; personal scope only when user asks to use their saved sounds. Paginated.', { ...page, query: string, scope: { enum: ['factory', 'personal'] }, offset: number }, ['pageId']),
-  tool('sound_resources', 'Query individual recordings, synthesizers, instrument definitions and music/sound resources. Factory by default; local scope only when the user requests personal resources. With resourceId, reads that full portable resource. Read sound_schema for resource format. Does not connect or change folders.', {...page,scope:{enum:['factory','local']},kind:{enum:['recording','synth','instrument','sound']},query:string,resourceId:string,offset:{type:'integer',minimum:0}}, ['pageId']),
+  tool('sound_catalog', 'Search bundled offline sounds and enabled, loaded subscriptions by name, supported action phrases or description. Use returned IDs for insert. Personal scope searches saved works in the connected folder only on request. Paginated.', { ...page, query: string, scope: { enum: ['factory', 'personal'] }, offset: number }, ['pageId']),
+  tool('sound_resources', 'Search bundled sounds and enabled, loaded subscriptions by default. Use kind synth for procedural effects or instrument for playable definitions. With resourceId, read the definition in the same scope. Only on request, local reads the connected folder and versions reads My versions in this browser. Results are paginated. Does not switch folders.', {...page,scope:{enum:['factory','local','versions']},kind:{enum:['recording','synth','instrument','sound']},query:string,resourceId:string,offset:{type:'integer',minimum:0}}, ['pageId']),
   tool('sound_import_resource', 'Import a validated resource as NEW into the user-connected local folder. Only when the user asks to save/import. Requires fresh work snapshot and the library destination from sound_resources; never changes the work, overwrites a resource or opens a folder permission prompt.', {...snap,resource:{type:'object'},destination:{type:'integer',minimum:0}}, ['pageId','snapshotId','resource','destination'], false),
   tool('sound_edit', 'Apply one atomic, undoable batch against a fresh snapshot. Read sound_schema first. insert uses soundId from catalog or a complete project. create only for an explicitly requested new work.', { ...snap, operations: { type: 'array', maxItems: 64, items: { type: 'object' } }, mode: { enum: ['edit', 'create'] }, name: string }, ['pageId', 'snapshotId', 'operations'], false),
   tool('sound_variants', 'Generate 1–5 deterministic candidates using the same variation engine as the editor; shows them in the variation workspace without applying. Locked sounds stay unchanged. Returns setId and zero-based indexes. New generation replaces the prior set. Optional path selects a child document.', { ...snap, path: nodePath, count: { type: 'integer', minimum: 1, maximum: 5 }, amount: { type: 'number', minimum: 0, maximum: 1 }, seed: { type: 'integer', minimum: 0, maximum: 4294967295 } }, ['pageId', 'snapshotId'], false),
@@ -131,9 +131,9 @@ export async function startAIServer({ port = 8799, origins = ['http://127.0.0.1:
         server.setRequestHandler(CallToolRequestSchema, async request => {
           try {
             const result = await call(request.params.name, request.params.arguments ?? {});
-            if (result?.audio) { const { audio, mimeType, ...meta } = result; return { player: [{ type: 'text', text: JSON.stringify(meta) }, { type: 'audio', mimeType, data: audio }] }; }
-            return { player: [{ type: 'text', text: JSON.stringify(result) }] };
-          } catch (error) { return { isError: true, player: [{ type: 'text', text: error.message }] }; }
+            if (result?.audio) { const { audio, mimeType, ...meta } = result; return { content: [{ type: 'text', text: JSON.stringify(meta) }, { type: 'audio', mimeType, data: audio }] }; }
+            return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+          } catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }
         });
         const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
         await server.connect(transport);

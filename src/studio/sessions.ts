@@ -7,6 +7,7 @@ export type CrateWork = {
   current: Crate;
   original: Crate;
   batch: number;
+  updatedAt?: number;
 };
 const key = "soundforge.crate-works.v1";
 export function newWork(
@@ -61,29 +62,5 @@ export function remember(work: CrateWork) {
     index = list.findIndex((w) => w.id === work.id);
   if (index >= 0) list.splice(index, 1);
   if (list.length >= 100) throw Error("error.budget");
-  localStorage.setItem(key, JSON.stringify([work, ...list]));
-}
-
-export type EditorWork = { id: string; name: string };
-const editorIndex = "soundforge.studio-editor-index.v1";
-export function editorWorks(): EditorWork[] {
-  const list: unknown = JSON.parse(localStorage.getItem(editorIndex) ?? "[]");
-  return Array.isArray(list)
-    ? list
-        .filter(
-          (w) =>
-            w &&
-            typeof w.id === "string" &&
-            /^studio-editor-[\w-]{1,70}$/.test(w.id) &&
-            typeof w.name === "string" &&
-            w.name.length > 0 &&
-            w.name.length <= 120,
-        )
-        .slice(0, 100)
-    : [];
-}
-export function rememberEditor(work: EditorWork) {
-  const list = editorWorks().filter((w) => w.id !== work.id);
-  if (list.length >= 100) throw Error("error.budget");
-  localStorage.setItem(editorIndex, JSON.stringify([work, ...list]));
+  localStorage.setItem(key, JSON.stringify([{...work, updatedAt:Date.now()}, ...list]));
 }

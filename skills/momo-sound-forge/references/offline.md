@@ -5,27 +5,27 @@ Node.js 22+，无需 npm install 或源码仓库。脚本与编辑器来自同�
 ```sh
 node scripts/cli.mjs help
 node scripts/cli.mjs schema
-node scripts/cli.mjs catalog
-node scripts/cli.mjs new --name "Pickup" --preset pickup --out pickup.soundforge
-node scripts/cli.mjs edit --input pickup.soundforge --operations edits.json --out pickup-v2.soundforge
-node scripts/cli.mjs validate --input pickup-v2.soundforge
-node scripts/cli.mjs render --input pickup-v2.soundforge --out pickup-v2.wav
+node scripts/cli.mjs catalog --query 捡钱
+node scripts/cli.mjs fetch-sound --id bundled:sc-coin-pickup --out pickup.soundforge
+node scripts/cli.mjs validate --input pickup.soundforge
+node scripts/cli.mjs render --input pickup.soundforge --out pickup.wav
 ```
 
-先查询 catalog 再使用实际 preset ID，上方名称仅用于说明。`edits.json` 是 schema 描述的 operations 数组。支持 add、patch、project、polish、group、move、remove、insert；project 可带 path 编辑子工程的组合控件，离线 insert 使用完整 project。validate 检查工程合法性并列出乐器音符问题。render 返回峰值、RMS、增益压低量、尾音状态和 WAV 哈希；不是主观听感认证。在线 MCP 的候选管理、多格式导出与导出设置不属于离线 render 命令，离线目前只输出原生 WAV。
+`catalog` 的 `sounds` 列出可读取的资源。把实际返回的 ID 传给 `fetch-sound`，即可得到带声音层的工程。有了编辑方案后，把符合 `schema` 的操作数组保存为 `edits.json`，再运行 `node scripts/cli.mjs edit --input pickup.soundforge --operations edits.json --out pickup-v2.soundforge`。`render` 输出原生 WAV、峰值和 RMS。需要多格式成品时使用连接页面的导出工具。
 
-安装包不重复携带整套音源。可从用户明确给出的编辑器站点下载指定内置声音；下载校验目录中的大小和 SHA256，再解压解析：
+随附的 SuperCollider 音效和乐器可直接离线检索、取出和试听。点听一个乐器时先取资源，再生成临时试听乐句。
 
 ```sh
-node scripts/cli.mjs fetch-sound --id <catalog中的ID> --site <编辑器URL> --out instrument.soundforge
-node scripts/cli.mjs fetch-recording --id <catalog.recordings中的ID> --site <编辑器URL> --out recording.sfresource
+node scripts/cli.mjs catalog --query 笛音
+node scripts/cli.mjs fetch-resource --id bundled:sc-bamboo-dizi --out dizi.sfresource
+node scripts/cli.mjs resource-render --input dizi.sfresource --out dizi.wav
 ```
 
-`fetch-recording` 获取独立完整录音资源，保留原始音高、调音与增益，可继续使用 `resource-project` / `resource-render`。`fetch-sound` 中的部分乐器只内嵌最长 4 秒的演奏片段；不要从这些片段提取音频并称为完整录音。两条路径都按需下载并校验大小与哈希。
+制作自己的乐谱时，用 `resource-project --input dizi.sfresource --out dizi.soundforge` 生成空谱，再写音符。查询外部音库时用 `catalog --url INDEX_URL --query TERM`，选中后用 `remote-fetch --url INDEX_URL --id ENTRY_ID --out sound.sfresource` 取得该库资源和完整依赖。两个命令都使用库的目录网址。
 
-完整钢琴 `instrument-vcsl-kawai` 定义覆盖 A0–C8。试听按需解码，正式 `fetch-sound`、保存和分享则收集完整乐器（包括未演奏过的音符、力度和松键声）的依赖。`.soundforge` / `.sfresource` 为 ZIP 格式，不能直接 JSON.parse；通过 CLI 打开和修改。初次收集内置素材需要 `--site <编辑器URL>`，完成后新增琴键或改变力度可以离线工作。单次渲染 24 MiB PCM 预算保持不变，分享包完整依赖与实时解码是不同预算。用户创作的定义 JSON 可交给 `resource-pack` 封存，不能把它直接当分享包。
+`.soundforge` 和 `.sfresource` 都是带依赖的 ZIP 包，用 CLI 打开。自写定义 JSON 可用 `resource-pack` 封存。
 
-目录版本不匹配时更新 Skill。离线没有网络时使用用户提供的带采样工程。生成音符后修改原有乐器声部的 player.score，保留实际映射；不要伪造乐器覆盖。
+若随附目录与网页版本不同，重新下载网页的 Skill。离线 CLI 可读取随附音库和用户提供的资源包。浏览器内的「我的版本」需通过已连接页面查询，或先从网页导出。
 
 ## 导入原始 WAV
 

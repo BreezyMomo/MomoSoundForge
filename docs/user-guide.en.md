@@ -6,7 +6,7 @@ Create layered game sound effects in your browser using procedural synthesis and
 
 ## Track selection and compact notes
 
-Instrument tracks show a note preview. Click Notes or double-click a clip to unfold the grid inside the track. The tracks share one time ruler, horizontal scroll and zoom. A vertical guide follows the note you drag. With Snap enabled, drag close to a backing note to align onsets, or hold Shift to move freely. Each bar shows its position in seconds on the arrangement timeline. Notes can cross any bar line. Click a bar heading to set the start of the two-bar loop or duplicate range.
+Double-click an instrument clip or click **Notes** to edit directly in the track. The melody and backing track share a time ruler, scroll and zoom. Drag a note to align it with the backing, or hold Shift to bypass snapping. Choose **Pitch range → Used pitches only** to find existing notes, then **Melody range** to write on adjacent pitches.
 
 Ctrl / Cmd-click toggles selection and Shift-click selects a contiguous range of sibling tracks. A plain click selects one clip. Click empty timeline space or press Esc to clear selection; during a drag, Esc cancels that drag. Drag a selected clip to move the selection together, preserving spacing at project boundaries. Hold Shift while dragging to disable snapping temporarily.
 
@@ -47,15 +47,15 @@ The official and supplemental libraries publish their own provenance, licenses, 
 - Projects default to 10 seconds with user-defined duration, layered timing, master gain, echo, loop playback and a separate monitor level.
 - Five seeded variations with audition and apply controls. ZIP exports include five WAVs, five editable projects and a seed manifest.
 - 48 kHz, 16-bit stereo PCM WAV. Playback, final waveform and export use the same render.
-- `.soundforge` projects with all nested sounds and used samples embedded, legacy project import, IndexedDB drafts, undo and redo.
-- A local library of editable sounds with waveform previews, search, audition, opening, insertion as composition layers, updates and separate copies. Removed sounds can be restored.
+- Editable `.soundforge` projects carry their dependencies, including instrument definitions and recordings. Browser drafts support undo and redo during editing.
+- A local folder library of editable sounds with previews, search, audition and insertion into a project. Export a resource package to share it.
 - Shared MomoWorkbench docking, saved layouts, themes and Chinese/English UI. Narrow screens use workspace tabs.
 
 ## Layers and sound content
 
 A work contains layers. Each layer has outer settings and replaceable content: synthesized sound, an audio clip, an instrument performance, or an editable combination. Instruments currently use recordings; notes describe the performance.
 
-Open the **Sound** tab in layer properties to choose a synthesizer or instrument, edit notes, or **Replace content**. A combination's **Edit content** opens its internal timeline. Replacement accepts built-in recordings, combination examples, current group assets and local audio. A whole combination can become an audio clip, and an audio clip can become an editable combination. Synth and instrument layers can also receive those contents.
+Open the **Sound** tab in layer properties to choose a synthesizer or instrument, fine-tune the note selected in the track grid, or **Replace content**. A combination's **Edit content** opens its internal timeline. Replacement accepts built-in recordings, combination examples, current group assets and local audio. A whole combination can become an audio clip, and an audio clip can become an editable combination. Synth and instrument layers can also receive those contents.
 
 The property header shows the current layer's editable name, content type and containing mix. Four task tabs contain collapsible sections:
 
@@ -72,7 +72,7 @@ Audition in the full work before confirming. Cancel makes no document change; co
 
 ## Workflow
 
-1. Find a sound in the library. Use Open to edit for a standalone project, Add to current for a composition layer, or its play button to audition it.
+1. Search for “pick up money” in Sound resources. Click **Coin Pickup** to audition, choose **Adjust**, then **Add to work**. The library shows the destination above the search box.
 2. Select a layer and adjust its source, pitch, timing, envelope and processing. The play button between its name and waveform auditions that layer from its own start for its own duration, skipping the timeline lead-in. Click again to stop; loop mode repeats only that layer. Auditioning leaves project timing, mute and solo settings unchanged.
 3. Add sound resources or import recordings.
 4. Set variation seed and amount, then generate five variations. Locked layers preserve their parameters and noise seeds. A zero amount produces identical audio.
@@ -84,9 +84,11 @@ With a loop region set, the main Loop playback option repeats only the outlined 
 
 Drag the middle of a timeline clip to move it, or its edge handles to resize it. Moving preserves duration; the left handle preserves the end, and the right handle preserves the start. Adjustments use 0.01-second steps, or 0.001 seconds while holding Shift. Focus a clip or handle and use the left/right arrow keys for keyboard adjustment. Releasing updates the properties and audio with one undo step per drag. Escape or pointer cancellation discards the gesture. Resizing clip edges changes both playback speed and pitch; independent pitch-preserving time stretching is not implemented.
 
+If the selected export range is entirely silent, check track mute and the export range. Choose **Export silent WAV anyway** when silence is intentional. The button shows the chosen format.
+
 If the mix exceeds full scale, both channels receive one shared gain reduction. Its amount is shown in the editor. Monitor level affects playback only. Layer thumbnails show audio before mixing; the main waveform represents the final output.
 
-Drafts belong to the current browser and origin. Download a complete project for backup or transfer. Browser data deletion can remove drafts. Preset loads, project imports and layer deletion support undo. History holds up to 50 steps and does not survive a reload. Layout, language, theme and monitor level are not part of sound projects.
+Drafts stay in this browser for this site. If two tabs edit the same draft and one has already saved, the other saves its changes as a **Parallel edit copy**. Find both in **My projects**. Download a complete project for backup or transfer. Browser data deletion can remove drafts. Preset loads, project imports and layer deletion support undo. History holds up to 50 steps and does not survive a reload. Layout, language, theme and monitor level are not part of sound projects.
 
 The mix waveform has a persistent playhead. Click the waveform or ruler, or drag the playhead, to seek. The current time shows milliseconds. Pause retains the position; playback resumes there. Seeking during playback resumes when released. Back to start jumps to zero. With the waveform focused, arrow keys adjust by 0.01 seconds, Shift by 0.001 seconds, and Home/End jump to the boundaries. The playhead is not part of project data or undo history; exports always include the whole project.
 
@@ -94,15 +96,15 @@ Shortcuts: Space to play/pause; Ctrl/Cmd+Z to undo; Ctrl/Cmd+Shift+Z to redo; Ct
 
 ## Use sound resources
 
-The sidebar browses official, supplemental and local resources. Use **Manage resources** beside its search field to open the single management window for creation, imports and library connections. The default source view shows recordings and synthesizers; filter recordings, synthesizers, instrument definitions and music/sounds by type, library source or category, with search, favorites and recent use. Each recording is a separate counted item, labeled with original pitch, strength and take. Instruments define note bindings. Search covers the entire library; Show more loads the next group of cards.
+Narrow the sidebar by type, category, source, favorites or recent use. Search checks names in both languages, descriptions, and control labels for bundled sounds. It also recognizes common action phrases. Try “pick up money” for **Coin Pickup**. Searching for `门` finds **Squeaky Axle** because its description mentions a door hinge (`门轴`).
 
-Use **Create with synthesizer**, **Write notes with instrument** or **Add to work**. Instrument insertion starts with an empty score. Resource management offers editing/export; local resources can be deleted. Library changes never update existing work instances.
+Click the card text or background to audition, then **Add to work** to use the sound. From **Adjust**, choose **Save as my version** to keep the tuned effect. Find it under **My versions (this browser)**.
 
 **New instrument** starts with its name and note range, then source assignments. One assigned note is enough to compose; filling the range is optional. Audition or replace individual rows. Use **⋯** to add strength levels, styles or alternating takes, or fill other empty notes. Recording playback can follow note length or play through on trigger. Instrument edits have their own undo/redo history.
 
 Open a local folder in **Manage resources** before saving personal resources. Create synthesizers, define instruments, import resource files or upload audio. **Save current work as resource** captures the whole work; explicitly select an existing sound to publish a new version or save a new resource. Packages and indexes are read-verified after writing. Factory resources and work editing remain usable without a connected folder.
 
-Legacy browser sounds and definitions can be migrated to the folder, keeping originals as backup. Remote libraries, sync, trash and history browsing are not implemented. See [Sound resources and local libraries](sound-resources.en.md) for creation steps, formats and budgets.
+Manage additional subscriptions in the library settings. Each subscription supplies its own catalog. See [Sound resources and local libraries](sound-resources.en.md) for creation steps, formats and backups.
 
 ## Compose and reuse sounds
 
@@ -182,7 +184,7 @@ Wind, rain & thunder and Birds & nature are provided by the official remote libr
 
 ## Create synthesizers and instruments
 
-Use **Sound resources → Manage resources**. Synthesizers can use the basic oscillator or a custom numeric expression with declared parameters. Instruments map recordings or synth snapshots to notes without storing melodies. Create an empty instrument score and write the performance in the note editor. Mapping edits update the resource draft directly; audition with the keyboard before saving.
+Under **Manage resources → Create or import**, choose **New sound source** to use synthesis controls or SuperCollider code. In **New instrument → Create with code**, paste a SynthDef or import a `.scd`, then adjust the parameters and click the keys to audition. Add the instrument to a work and double-click its clip to write notes.
 
 Existing layers offer same-type resource selection. Timing and effects survive; instrument changes preserve notes. Cross-algorithm synth switches remove obsolete source-parameter macro mappings and cutoff automation, retaining start/gain/pan mappings. The work edit is undoable.
 

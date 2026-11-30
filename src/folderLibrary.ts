@@ -1,3 +1,4 @@
+import { synthControlSummary, type SynthDefinition } from "./synthesizers";
 import { validMethod, generationMethod, type GenerationMethod, resourceFromDefinition, parseResource, resourceProject, RESOURCE_BYTES, type SoundResource, type ResourceKind } from './soundResources';
 import { sealResource, openResourceGraph, GRAPH_BYTES, type ResourceGraph } from './resourceGraph';
 import { AUDIO_BYTES, registerAudioProvider, audioReference, readAudio, canonical, cacheAudio, compressAudio, decompressAudio } from './sharedAudio';
@@ -6,7 +7,7 @@ import { recordingResource, recordingSummaries, parseRecordingSummaries, type Re
 import type { InstrumentDefinition } from './soundDefinitions';
 import type { RecordingDefinition } from './recordingDefinition';
 
-export type ResourceEntry = Omit<SoundResource, 'schema' | 'payload'> & { generation?:GenerationMethod; contentId?:string; file: string; hash: string; updatedAt: number; duration?:number;layerCount?:number;recordings?:RecordingSummary[];sourceFingerprint?:string;sourceResourceIds?:string[] };
+export type ResourceEntry = Omit<SoundResource, 'schema' | 'payload'> & { generation?:GenerationMethod; contentId?:string; toneSummary?:string; file: string; hash: string; updatedAt: number; duration?:number;layerCount?:number;recordings?:RecordingSummary[];sourceFingerprint?:string;sourceResourceIds?:string[] };
 export type LibraryIssue = { file: string; name?: string; reason: string };
 export class LibraryIssueError extends Error {
   constructor(public readonly issue: LibraryIssue) { super(issue.reason); }
@@ -32,11 +33,21 @@ function preferences(mode: IDBTransactionMode, fn: (s: IDBObjectStore) => IDBReq
     };
   });
 }
+export function availableVersionName(requested:string, existing:string[]) {
+  const base = requested.trim().slice(0,120);
+  const names = new Set(existing.map(name=>name.trim().normalize("NFKC").toLowerCase()));
+  let candidate = base;
+  for (let n=2; names.has(candidate.normalize("NFKC").toLowerCase()); n++) {
+    const suffix = " " + n;
+    candidate = base.slice(0,120-suffix.length) + suffix;
+  }
+  return candidate;
+}
 export class FolderLibrary {
   constructor(private readonly persistence = {
     read: async () => await preferences('readonly',s=>s.get('folder')) as Directory | undefined,
     write: async (folder: Directory | null) => { await preferences('readwrite',s=>folder?s.put(folder,'folder'):s.delete('folder')); },
-  }) {}
+  }, private readonly personalVersions = false) {}
   private folder: Directory | null = null;
   private token = 0;
   private tail: Promise<unknown> = Promise.resolve();
@@ -110,6 +121,7 @@ export class FolderLibrary {
           typeof e.name !== 'string' || !e.name.trim() || e.name.length > 120 || !['recording','synth','instrument','sound'].includes(e.kind) ||
           (e.generation!==undefined&&!validMethod(e.generation)) || typeof e.category !== 'string' || e.category.length > 120 || typeof e.description !== 'string' || e.description.length > 2000 || !Number.isFinite(e.updatedAt) ||
           !Array.isArray(e.preview) || e.preview.length > 160 || e.preview.some(x => !Number.isFinite(x) || Math.abs(x) > 1)) throw Error('resources.entryInvalid');
+        if(e.toneSummary!==undefined && (typeof e.toneSummary!=='string' || e.toneSummary.length>512))throw Error('resources.entryInvalid');
         if (counts.get(e.id)! > 1) throw Error('resources.entryDuplicate');
         if (e.kind==='sound' && (!Number.isFinite(e.duration)||e.duration!<0.1||!Number.isInteger(e.layerCount)||e.layerCount!<0||e.layerCount!>128)) throw Error('resources.entryInvalid');
         if (e.recordings!==undefined) { if(e.kind!=='instrument')throw Error('resources.entryInvalid');e.recordings=parseRecordingSummaries(e.recordings); }
@@ -206,6 +218,7 @@ export class FolderLibrary {
     await this.write(folder,file,bytes);
     const {payload:_payload,schema:_schema,...meta}=r;
     const extra:Partial<ResourceEntry>={generation:generationMethod(r)};
+    if(this.personalVersions && r.kind==='synth')extra.toneSummary=synthControlSummary(r.payload as SynthDefinition);
     if(r.kind==='recording'||r.kind==='synth')extra.sourceFingerprint=await this.sourceFingerprint(r);
     if(r.kind==='instrument')extra.recordings=recordingSummaries(r.payload as InstrumentDefinition);
     if(r.kind==='sound'){const p=resourceProject(r);const count=(p:ReturnType<typeof resourceProject>):number=>p.inputs.reduce((n,l)=>n+1+(l.player.mix?count(l.player.mix):0),0);extra.duration=p.duration;extra.layerCount=count(p);}
@@ -255,7 +268,9 @@ export class FolderLibrary {
       }
       if (previous ? expectedVersion !== previous.version : expectedVersion !== undefined) throw Error('resources.conflict');
       if(previous && previous.kind!==r.kind)throw Error('resources.conflict');
-      const next = {...r, version: previous ? previous.version+1 : 1};
+      const name = this.personalVersions && !previous
+        ? availableVersionName(r.name,state.index.entries.map(e=>e.name)) : r.name;
+      const next = {...r, name, version: previous ? previous.version+1 : 1};
       check();const entry=await this.writeResource(folder,next);
       const entries = [...state.index.entries.filter(e => e.id !== r.id), entry]; if (entries.length > 2000) throw Error('resources.budget');
       if(r.kind==='instrument')entry.sourceResourceIds=await this.addInstrumentSources(folder,next,entries,activeCheck);
@@ -273,3 +288,19 @@ export class FolderLibrary {
 }
 export const folderLibrary = new FolderLibrary();
 export const libraryReady = typeof indexedDB === 'undefined' ? Promise.resolve() : folderLibrary.restore().catch(() => {});
+
+// Personal variations use the same immutable library format in browser-private storage.
+let openingVersions: Promise<FolderLibrary> | undefined;
+export function myVersionLibrary(): Promise<FolderLibrary> {
+  if (!openingVersions) {
+    openingVersions = (async () => {
+      if (!navigator.storage?.getDirectory) throw Error('resources.versionStorage');
+      const root = await navigator.storage.getDirectory();
+      const directory = await root.getDirectoryHandle('soundforge-versions', {create:true});
+      const library = new FolderLibrary({read:async()=>undefined, write:async()=>{}}, true);
+      await library.connect(directory);
+      return library;
+    })().catch(error => { openingVersions = undefined; throw error; });
+  }
+  return openingVersions;
+}

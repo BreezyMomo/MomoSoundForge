@@ -5,6 +5,8 @@ import { encodeSamples, makeLayer, wrapProject } from "../src/model";
 import { renderProject } from "../src/engine";
 import {
   listSavedSounds,
+  listEditorDrafts,
+  openDraftWriter,
   readDraft,
   readSavedSound,
   renameSavedSound,
@@ -57,11 +59,45 @@ describe("persistent editable sound library", () => {
       };
     });
     expect(await readDraft()).toEqual(project);
+    expect(await listEditorDrafts()).toMatchObject([{id:"current",name:project.name}]);
+    await writeDraft({...project, name:"Second work"}, "studio-editor-second");
+    expect((await listEditorDrafts()).map(d => d.id)).toEqual(["studio-editor-second","current"]);
     expect(await listSavedSounds()).toEqual([]);
     const saved = await saveSoundToLibrary(project, renderProject(project));
     await writeDraft({ ...project, name: "Another draft" });
     expect((await readDraft())?.name).toBe("Another draft");
     expect((await readSavedSound(saved.id)).name).toBe("Saved effect");
+  });
+  it("keeps parallel edits on separate drafts and queues further edits on the same copy", async () => {
+    const key = "studio-editor-original", project = sound();
+    await writeDraft(project,key);
+    const a = await openDraftWriter(key), b = await openDraftWriter(key);
+    try {
+      expect(await a.save({...project,name:"First tab"})).toBe(key);
+      const [fork,again] = await Promise.all([
+        b.save({...project,name:"Second tab"}), b.save({...project,name:"Later edit"}),
+      ]);
+      expect(fork).not.toBe(key);
+      expect(again).toBe(fork);
+      expect((await readDraft(key))?.name).toBe("First tab");
+      expect((await readDraft(fork))?.name).toBe("Later edit");
+      expect(await listEditorDrafts()).toHaveLength(2);
+    } finally { a.close(); b.close(); }
+  });
+  it("recovers the last committed edit even when the writing tab closes before resolving its destination", async () => {
+    const key = "studio-editor-reload", project = sound();
+    await writeDraft(project,key);
+    const first = await openDraftWriter(key), stale = await openDraftWriter(key);
+    await first.save({...project,name:"Original"});
+    first.close();
+    const exiting = stale.save({...project,name:"Recovered copy"}).catch(()=>{});
+    stale.close();
+    await exiting;
+    const drafts = await listEditorDrafts();
+    expect(drafts.map(d=>d.name).sort()).toEqual(["Original","Recovered copy"]);
+    const copy = drafts.find(d=>d.conflictCopy)!;
+    expect((await readDraft(copy.id))?.name).toBe("Recovered copy");
+    expect((await listEditorDrafts()).length).toBe(2);
   });
   it("stores nested samples as an independent snapshot and keeps only previews in the index", async () => {
     const child = sound();

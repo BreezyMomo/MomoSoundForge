@@ -17,7 +17,7 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 ## 一次创作
 
 1. `sound_pages`：确认目标名称与 pageId；多个页面且目标不明确时询问，不选默认第一页。
-2. `sound_schema` 与 `sound_catalog`：查询支持的编辑字段和实际声音 ID。默认只查询内置目录；用户要求使用自己的声音时用 personal。目录每页 40 条，通过 nextOffset 继续。
+2. 读取 `sound_schema`，用 `sound_catalog` 搜索随附音库和已加载的订阅。例如 `query: "捡钱"` 会找到「金币拾取」。`sound_resources` 可按 `kind` 筛选，或按目录 ID 读取参数定义。每页 40 条，通过 `nextOffset` 继续。用户要求查自己的内容时，`sound_catalog` 的 `personal` 查文件夹里的作品，`sound_resources` 的 `local` 查文件夹资源，`versions` 查本浏览器里的调音版本。
 3. `sound_capture`：获取 snapshotId、声音树、乐器区域和视频标记。素材只有元数据，不自动传输 PCM。每页只有一个当前快照，再次捕获使旧 snapshotId 失效。
 4. `sound_edit`：传 pageId、snapshotId、operations。默认 edit 保留现有内容；create 清空再创建，只在用户要求新作品时使用。一个批次一个撤销记录；任何操作无效则全批不应用。
 5. 修改返回新 capture。用新 snapshotId 调 `sound_render` 获取原生 WAV 和数值。可给 node `{path:[],id:"..."}` 单独试听；完整作品响应过大时指定 start/end 区间，或者 `sound_export` 下载完整音频和工程。
@@ -32,6 +32,8 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 ```
 
 `insert` 使用目录返回的 `soundId`，或者完整 `project`。插入保留必要组合边界，中性单层根直接复用原使用记录；再次 capture 后按实际子节点路径调整，不能猜自动 ID。播放器有自身修饰 player.effects；修改 effects 或 player.score 是整体替换该字段，应保留未修改项。调整乐器音符时先读取原 player.score 的 instruments，然后替换 notes。修改分组内容会重新计算分组时长；作品时长需明确设置，超出作品范围的内容不会默认导出。
+
+导出前可以用 `sound_render` 的 `output: "export"` 检查所选范围处理后的 `metrics.peak`。值为零表示此次成品完全静音。如果本来要有声音，先检查静音、独奏、音符和导出范围。
 
 `sound_history` 按 fresh snapshot 撤销/重做。`sound_save_library` 保存为新的个人库资源，不覆盖同名旧项，先读回结果避免超时重试产生重复。`sound_project` 显式取得带采样的原生工程，可能较大。
 

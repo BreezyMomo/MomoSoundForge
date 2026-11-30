@@ -6,17 +6,17 @@
 
 Recordings are individual audio sources with original pitch, tuning and gain. Synthesizers contain generating algorithms, parameter declarations and defaults. Instruments contain names and note mappings to recordings or synthesizer snapshots, without melodies. Music/sound resources contain editable recordings, synth instances, scores, compositions and effects. Instances in a work are independent of library updates, deletion and folder switching.
 
-Recordings and synthesizers are sound sources; instruments are named note-to-source definitions. No instrument-package type is exposed. Every factory recording has its own item, with pitch, strength and take labels, deduplicated by audio asset. The default source view reports the total count, searches all resources and loads 48 cards at a time through Show more. Use the type filter to browse instrument definitions separately.
+Recordings and synthesizers are sound sources. Each instrument maps notes to one or more sources. Use the type filter to browse instruments or effects.
 
-Open **Manage resources** beside the sidebar search field. Creation, imports and folder management live in this window; **More actions** on each card applies only to that resource. Both views show the same built-in and local resources, searchable by type, source, category and name, with favorites and recent use. Cards offer **Create with synthesizer**, **Write notes with instrument**, or **Add to work**. Factory instruments retain their existing recording ranges.
+Click a card to audition. Search “pick up money” for **Coin Pickup**. A description can also match. For example, `门` finds **Squeaky Axle** because its library description mentions a door hinge (`门轴`). Its card shows the controls **Tension** and **Wobble**. Choose **Adjust** or **Add to work** to continue.
 
-Under **Manage resources**:
+Choose **Manage resources → Create or import** to create a resource.
 
-1. **Create / open local library…** selects a folder. An empty folder receives a new index; an existing index is validated first.
-2. **Import recording…** adds one audio source. Select the actual original pitch of a single-note recording, or leave it unpitched to keep original speed. There is no automatic pitch detection. **New synthesizer** offers the basic oscillator or a custom numeric sound expression with parameters, defaults and preview.
-3. **New instrument** starts with a name and a lowest/highest note range (C4–C5 by default; existing instruments infer their mapped range). Assign at least one note to save or compose; filling every note is optional. **Unassigned only** helps find empty notes. Note names span their strength, playing-style and alternate-take rows. Click **Add sound source** or an existing source name to select a recording or synthesizer from the shared library. Its creation shortcut also supports drafts. Audition each row separately; **⋯** opens that row's optional controls.
-4. **Start blank music / sound** opens a work for composition; **Create music / sound from audio…** opens an imported recording for review and saving or insertion.
-5. **Save current work as resource** captures the entire current work. Works opened from a local resource default to a new version in the current session; Save as creates a new resource. Layer selection does not silently change the save scope.
+1. **New sound source** offers sound controls or **Create with code** for a SuperCollider source.
+2. **New instrument** lets you set the lowest and highest notes. Paste a SynthDef or import a `.scd` under **Create with code**, adjust the sound, then click the keys to audition.
+3. **Import file** opens a recording, SuperCollider source or portable package for inspection.
+
+Use **New project** to start with a blank timeline or an audio file. **Save current work as resource** is on the project toolbar. To keep a tuned synth effect in this browser, use **Adjust → Save as my version**. Look under **My versions (this browser)**. Export a `.sfresource` or use your local folder library for a transferable copy.
 
 A synthesizer creates a configurable generated sound. An instrument creates an empty score; add melody notes afterward. Editing factory resources creates personal copies. Closing with unsaved edits opens a centered confirmation. Keep editing or Escape preserves the draft; Discard changes and close exits only the current editor.
 
@@ -64,19 +64,19 @@ Synth instrument regions inline `synth` and optional `synthValues`, with `assetI
 
 ## Import and AI authoring
 
-**Import resource file…** accepts `.sfresource`, `.sfsynth`, `.sfinstrument` and `.soundforge`. Review and preview before saving. Matching IDs never silently overwrite; save as a new resource or edit the local original.
+**Import file** accepts audio, `.scd` sources, `.sfresource` resources and `.soundforge` projects. Review and preview the imported draft before saving. Use `resource-pack` to turn a definition JSON into a portable resource.
 
 Resource headers contain `schema`, stable `id`, positive `version`, `name`, `kind` (`recording`, `synth`, `instrument`, `sound`), `category`, `description`, `preview` (up to 160 finite −1…1 values) and `payload`. Recording payloads use `{schema:"momo.recording/v1",asset:SampleAsset,rootMidi:number|null,tuneCents,gainDb,releaseSeconds,loop?}`. Null pitch produces a `fixedPitch:true` note mapping that keeps original speed. Other payloads contain the full synth definition, portable instrument definition, or native root-player project. Resource identity and internal definition identity remain separate; work instances carry snapshots. See [examples](../examples/resources/) and `sound_schema.resources` for complete structures.
 
 ```sh
-node cli.mjs schema
-node cli.mjs resource-validate --input fm-bell.sfsynth
-node cli.mjs resource-pack --input fm-bell.sfsynth --out fm-bell.sfresource
-node cli.mjs resource-render --input fm-bell.sfresource --out preview.wav
-node cli.mjs resource-project --input fm-bell.sfresource --out editable.soundforge
+node scripts/cli.mjs schema
+node scripts/cli.mjs resource-validate --input fm-bell.sfsynth
+node scripts/cli.mjs resource-pack --input fm-bell.sfsynth --out fm-bell.sfresource
+node scripts/cli.mjs resource-render --input fm-bell.sfresource --out preview.wav
+node scripts/cli.mjs resource-project --input fm-bell.sfresource --out editable.soundforge
 ```
 
-Commands refuse to overwrite. Resource rendering creates temporary audition notes; instrument project creation produces an empty score. MCP `sound_resources` queries factory resources or explicitly requested local resources. `sound_import_resource` saves a NEW resource to the user-connected folder with a fresh work snapshot and current destination token; it cannot choose folders, overwrite resources or alter the work. `sound_edit` can insert `local:<ID>`. Web and AI inputs share validation and budgets.
+Resource rendering creates temporary audition notes for an instrument. Converting an instrument to a project leaves its score empty. The live MCP tools search the bundle and enabled, loaded subscriptions by default. When the user asks for personal resources, use `sound_resources` with `versions` for this browser or `local` for the connected folder. `sound_import_resource` requires a fresh snapshot and the folder destination token.
 
 
 ## Verification scope

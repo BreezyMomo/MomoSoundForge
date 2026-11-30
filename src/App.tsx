@@ -16,7 +16,7 @@ import { patchLayer, type LayerPatch } from "./model";
 import { PHRASE_BEATS, writePhrase } from './phraseEditing';
 import { shouldLoopPlayback } from './playback';
 import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
-import { PhraseGrid } from "./PhraseGrid";
+import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
 import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
 import { HelpDialog } from "./HelpDialog";
@@ -128,21 +128,23 @@ import {
 import { AudioPlayer, createRenderer } from "./audio";
 import {
   download,
-  readDraft,
   safeFilename,
-  writeDraft,
+  openDraftWriter,
+  isEditorDraftId,
 } from "./storage";
 import { language, t, useLanguage } from "./i18n";
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
 const db = (v: number) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : "−∞");
-export default function App({ initialProject, draftKey = "current", initialPanel, onHome, offline = false }: {
+export default function App({ initialProject, draftKey = "current", initialPanel, initialOrigin, onNewWork, onHome, offline = false }: {
   offline?: boolean;
   initialProject?: Project;
+  initialOrigin?: ResourceOrigin;
+  onNewWork: (next: Project, origin?: ResourceOrigin) => Promise<void>;
   draftKey?: string;
   initialPanel?: "notes" | "library";
   onHome?: (project:Project) => void;
-} = {}) {
+}) {
   const lang = useLanguage();
   const [replacement, setReplacement] = useState<{
     base: Project;
@@ -151,6 +153,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [librarySaveHost, setLibrarySaveHost] = useState<HTMLDivElement | null>(
     null,
   );
+  const draftWriter = useRef<Awaited<ReturnType<typeof openDraftWriter>> | null>(null);
+  const switchingWork = useRef(false);
+  const pendingDraft = useRef<Project | null>(null);
+  const projectTitleInput = useRef<HTMLInputElement>(null);
+  const savedSnapshot = useRef<Project | null>(null);
+  const savingDraft = useRef<{snapshot:Project; promise:Promise<void>} | null>(null);
   const resourceOrigins=useRef(new ProjectResourceOrigins());
   const [history, setHistory] = useState<{
     past: Project[];
@@ -174,7 +182,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [selectedNote,setSelectedNote]=useState('');
   const [noteInspector, setNoteInspector] = useState<HTMLDivElement | null>(null);
   const [inspectorVisible, setInspectorVisible] = useState(false);
+  const trackPitchViews = useRef(new Map<string,TrackPitchView>());
   const [gridLocation, setGridLocation] = useState({key: "", beat: 0, revision: 0});
+  const rememberPitchView = useCallback((view: TrackPitchView) => {
+    trackPitchViews.current.set(gridLocation.key,view);
+  }, [gridLocation.key]);
   const [effectPicker, setEffectPicker] = useState<{base: Project; path: string[]}>();
 
   const [selected, setSelected] = useState("ice-0"),
@@ -467,38 +479,98 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     } catch (error) { flash(error instanceof Error ? error.message : 'error.project'); }
     finally {savingPackage.current=false;setIoBusy(false);}
   }, [flash]);
+  const persistDraft = useCallback(async (snapshot:Project) => {
+    const writer = draftWriter.current;
+    if (!writer) throw Error("status.unavailable");
+    if (savingDraft.current?.snapshot === snapshot) return savingDraft.current.promise;
+    if (!savingDraft.current && savedSnapshot.current === snapshot) return;
+    const previousKey = writer.key;
+    const promise = writer.save(snapshot).then(key => {
+      if (draftWriter.current !== writer) return;
+      savedSnapshot.current = snapshot;
+      if (pendingDraft.current === snapshot) pendingDraft.current = null;
+      if (key !== previousKey && window.location.hash === "#editor/" + previousKey) {
+        window.history.replaceState(null, "", "#editor/" + key);
+        flash("studio.conflictSaved");
+      }
+    }).finally(() => {
+      if (savingDraft.current?.promise === promise) savingDraft.current = null;
+    });
+    savingDraft.current = {snapshot,promise};
+    return promise;
+  }, [flash]);
   useEffect(() => {
     alive.current = true;
     renderer.current = createRenderer();
     player.current = new AudioPlayer();
     let cancelled = false;
-    (initialProject ? Promise.resolve(initialProject) : readDraft(draftKey))
+    const flush = () => {
+      const snapshot = pendingDraft.current;
+      if (snapshot) void persistDraft(snapshot).catch(() => {
+        if (!cancelled) setSaveState("status.unavailable");
+      });
+    };
+    // If reload interrupts conflict resolution, this tab can still resume its own copy.
+    const resumeKey = "soundforge.pending-draft-forks";
+    const onPageHide = () => {
+      const title = projectTitleInput.current;
+      if (title && document.activeElement === title) {
+        // A refresh can precede the input's normal blur/Enter commit.
+        flushSync(() => title.blur());
+      }
+      flush();
+      const writer = draftWriter.current;
+      if (!writer?.possibleForks.length) return;
+      try { sessionStorage.setItem(resumeKey, JSON.stringify({from:writer.key, forks:writer.possibleForks})); }
+      catch { /* Both works remain available in the draft index. */ }
+    };
+    let possibleForks:string[] = [];
+    try {
+      const hint = JSON.parse(sessionStorage.getItem(resumeKey) ?? "null");
+      if (hint?.from === draftKey && Array.isArray(hint.forks)) possibleForks=hint.forks.filter(isEditorDraftId);
+    } catch { /* Resume by URL if tab storage is unavailable. */ }
+    const onVisibility = () => { if (document.visibilityState === "hidden") flush(); };
+    window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisibility);
+    openDraftWriter(draftKey,possibleForks).then(writer => {
+      if (cancelled) { writer.close(); return null; }
+      draftWriter.current = writer;
+      if (writer.key !== draftKey) window.history.replaceState(null,"","#editor/"+writer.key);
+      try { sessionStorage.removeItem(resumeKey); } catch { /* Optional tab state. */ }
+      return writer.project ?? initialProject;
+    })
       .then((p) => {
         if (cancelled) return;
         if (p) {
-          setHistory({ past: [], project: nodeDocument(p), future: [] });
+          const restored = nodeDocument(p);
+          if (draftWriter.current?.project) savedSnapshot.current = restored;
+          if (initialOrigin) resourceOrigins.current.saved(restored, initialOrigin);
+          setHistory({ past: [], project: restored, future: [] });
           const first = initialPanel === "notes" ? p.inputs.find(l => l.player.score) ?? p.inputs[0] : p.inputs[0];
           setSelected(first?.id ?? "");
           if (initialPanel === "notes" && first?.player.score)
             setGridLocation({key: nodeKey({path:[], id:first.id}), beat:0, revision:0});
-          flash("status.restored");
+          if (!initialProject) flash(draftWriter.current?.key !== draftKey ? "studio.conflictSaved" : "status.restored");
         }
         setSaveState("status.local");
+        setReady(true);
       })
       .catch(() => {
         if (!cancelled) setSaveState("status.unavailable");
-      })
-      .finally(() => {
-        if (!cancelled) setReady(true);
       });
     if (initialPanel) manager.current?.show(initialPanel === "notes" ? "editor" : initialPanel);
     return () => {
       cancelled = true;
       alive.current = false;
+      window.removeEventListener("pagehide", onPageHide);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flush();
+      draftWriter.current?.close();
+      draftWriter.current = null;
       renderer.current?.dispose();
       player.current?.dispose();
     };
-  }, [flash, initialProject, initialPanel, draftKey]);
+  }, [flash, initialProject, initialOrigin, initialPanel, draftKey, persistDraft]);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -515,22 +587,22 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }, [project.duration, updateCue]);
   useEffect(() => {
     if (!ready) return;
+    if (!savingDraft.current && savedSnapshot.current === history.project) {
+      pendingDraft.current = null;
+      return;
+    }
+    pendingDraft.current = history.project;
     setSaveState("status.saving");
     let cancelled = false;
-    const timer = setTimeout(() => {
-      writeDraft(history.project, draftKey)
-        .then(() => {
-          if (!cancelled) setSaveState("status.local");
-        })
-        .catch(() => {
-          if (!cancelled) setSaveState("status.unavailable");
-        });
-    }, 600);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [history.project, ready, draftKey]);
+    const timer = window.setTimeout(() => {
+      void persistDraft(history.project).then(() => {
+        if (!cancelled) setSaveState("status.local");
+      }).catch(() => {
+        if (!cancelled) setSaveState("status.unavailable");
+      });
+    }, 400);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [history.project, ready, persistDraft]);
   useEffect(() => {
     if (!ready) return;
     let cancelled = false;
@@ -1346,15 +1418,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     setIoBusy(true);
     try {
       const next = nodeDocument(await readProjectFile(file));
-      editRoot(() => next,"",null);
-      scopeEpoch.current++;
-      setEditPath([]);
-    setTimelinePath([]);
-      updateCue(0);
-      setSelected(next.inputs[0]?.id ?? "");
-      setVariations([]);
-      manager.current?.show("editor");
-      flash("status.opened");
+      await openResourceProject(next);
     } catch (e) {
       flash(
         e instanceof Error && e.message === "error.fileSize"
@@ -1596,15 +1660,20 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     !!result &&
     fullContentEnd > history.project.duration + 1 / result.sampleRate;
   const compareName = project.inputs.find((l) => l.id === selected)?.name ?? "";
-  const openResourceProject = (next: Project, origin?:ResourceOrigin) => {
-    stop(); editRoot(() => nodeDocument(next),"",origin??null); scopeEpoch.current++;
-    setEditPath([]); setTimelinePath([]); setSelected(next.inputs[0]?.id ?? "");
-    updateCue(0); setVariations([]); manager.current?.show("editor");
-  };
-  function startProject(next: Project) {
-    openResourceProject(next);
-    setSelection([]);
-    setZoom(1);
+  async function openResourceProject(next: Project, origin?: ResourceOrigin) {
+    if (switchingWork.current) return;
+    switchingWork.current = true;
+    setIoBusy(true);
+    stop();
+    try {
+      await persistDraft(rootCurrent.current);
+      await onNewWork(next, origin);
+    } catch {
+      flash("studio.draftError");
+    } finally {
+      switchingWork.current = false;
+      if (alive.current) setIoBusy(false);
+    }
   }
   async function startFromAudio(file: File) {
     const base = rootCurrent.current, epoch = scopeEpoch.current;
@@ -1613,7 +1682,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       const {asset} = await decodeLocalAudio(file);
       if (!alive.current) return;
       if (base !== rootCurrent.current || epoch !== scopeEpoch.current) throw Error("error.scopeChanged");
-      startProject(resourceProject(resourceFromRecording(asset)));
+      await openResourceProject(resourceProject(resourceFromRecording(asset)));
     } catch (error) {
       if (alive.current) flash(error instanceof Error && error.message.startsWith("error.") ? error.message : "error.sample");
     } finally {
@@ -1621,7 +1690,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     }
   }
   const resourceProps = {
-    project: history.project, ready: ready && !ioBusy, playback: playing ?? pendingPlayback,
+    project: history.project, targetName: project.name, ready: ready && !ioBusy, playback: playing ?? pendingPlayback,
     canInsert: project.inputs.length < 16,
     currentAssets: project.assets,
     onInsert: insertSound, onOpen: openResourceProject,
@@ -1672,6 +1741,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           <h1>
             <CommitText
               className="project-name"
+              inputRef={projectTitleInput}
               value={history.project.name}
               label={t("editor.name")}
               onCommit={(v) => editRoot((p) => ({ ...p, name: v }))}
@@ -1703,31 +1773,20 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </div>
         </div>
       </div>
-      <div className="transport">
+      <div className="transport" role="group" aria-label={t("music.workPlayback")}>
         <button
           className="primary play-button momo-button"
           data-variant="primary"
-          disabled={!result && !playing && !pendingPlayback}
-          onClick={() =>
-            playing || pendingPlayback
-              ? stop()
-              : result && void play(auditionResult!, "main")
-          }
+          disabled={!auditionResult && playing !== "main" && pendingPlayback !== "main"}
+          onClick={() => {
+            if (playing === "main" || pendingPlayback === "main") stop();
+            else if (auditionResult) void play(auditionResult, "main");
+          }}
         >
-          {playing === "main" ? (
-            <Pause size={16} fill="currentColor" />
-          ) : playing || pendingPlayback ? (
-            <Square size={16} fill="currentColor" />
-          ) : (
-            <Play size={16} fill="currentColor" />
-          )}
-          {t(
-            playing === "main"
-              ? "action.pause"
-              : playing || pendingPlayback
-                ? "action.stop"
-                : "action.play",
-          )}
+          {playing === "main" ? <Pause size={16} fill="currentColor" />
+            : pendingPlayback === "main" ? <Square size={16} fill="currentColor" />
+            : <Play size={16} fill="currentColor" />}
+          {t(playing === "main" ? "action.pause" : pendingPlayback === "main" ? "action.stop" : "music.playWork")}
         </button>
         <button
           className="icon-button"
@@ -2040,6 +2099,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         renderNotes={(timeline) => selectedLayer?.player.score && (
           <PhraseGrid key={gridLocation.key + ":" + gridLocation.revision}
                 layer={selectedLayer} timeline={timeline}
+                pitchView={trackPitchViews.current.get(gridLocation.key)}
+                rememberPitchView={rememberPitchView}
                 initialBeat={gridLocation.beat}
                 follow={playing === "main"}
                 onSeekTime={time=>{beginSeek();endSeek(timeFromPath(history.project,timelineScope.path,time,cue));}}
@@ -2178,8 +2239,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </span>
         </div>
         <div className="header-actions">
-          {onHome && <button className="text-button" disabled={!ready} onClick={async () => {
-            try { await writeDraft(rootCurrent.current, draftKey); onHome(rootCurrent.current); }
+          {onHome && <button className="text-button" disabled={ioBusy} onClick={async () => {
+            try { if (ready) await persistDraft(rootCurrent.current); onHome(rootCurrent.current); }
             catch { flash("status.unavailable"); }
           }}>{t("studio.home")}</button>}
           <button
@@ -2206,7 +2267,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
               <FilePlus2 size={16} /><span>{t("file.new")}</span>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start">
-              <DropdownMenuItem onClick={() => startProject(defaultProject())}>{t("file.startBlank")}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => void openResourceProject(defaultProject())}>{t("file.startBlank")}</DropdownMenuItem>
               <DropdownMenuItem onClick={() => projectAudioInput.current?.click()}>{t("file.startAudio")}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -2249,7 +2310,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           <HelpDialog />
         </div>
       </header>
-      <main className={!ready ? "restoring" : ""}>
+      <main inert={!ready} className={!ready ? "restoring" : ""}>
         <Workbench
           contents={{
             library,
@@ -2477,7 +2538,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           }}
         />
       )}
-      {effectPicker && <ResourceManager {...resourceProps} selectionOnly effectsOnly stale={effectPicker.base !== history.project}
+      {effectPicker && <ResourceManager {...resourceProps} selectionOnly effectsOnly targetName={nodeParent(effectPicker.base,effectPicker.path).name} stale={effectPicker.base !== history.project}
         canInsert={effectPicker.base === history.project && nodeParent(effectPicker.base, effectPicker.path).inputs.length < 16}
         onClose={()=>{stop(); setEffectPicker(undefined);}}
         onInsert={(p,kind)=>{
@@ -2487,6 +2548,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         }}/>}
       {definitionEditor && <ResourceManager
         {...resourceProps} selectionOnly bindingType={definitionEditor.type}
+        canInsert={nodeParent(definitionEditor.base,definitionEditor.path).inputs.length < 16}
+        targetName={nodeParent(definitionEditor.base,definitionEditor.path).name}
         newInstrumentTrack={definitionEditor.newInstrumentTrack}
         initialDefinition={definitionEditor.initial} editInitial={definitionEditor.editInitial}
         partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
@@ -2501,7 +2564,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onClose={() => { stop(); setDefinitionEditor(undefined); }}
         onInsert={(p,kind) => {
           if (rootCurrent.current !== definitionEditor.base) throw Error("error.scopeChanged");
-          insertSound(p,kind); setDefinitionEditor(undefined);
+          insertSound(p,kind,definitionEditor.path); setDefinitionEditor(undefined);
         }}
         onBind={definitionEditor.newInstrumentTrack ? d => {
           if (rootCurrent.current !== definitionEditor.base || d.schema !== "momo.instrument/v1") throw Error("error.scopeChanged");

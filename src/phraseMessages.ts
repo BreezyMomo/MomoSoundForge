@@ -1,7 +1,10 @@
 export const PHRASE_MESSAGES: Record<string, [string, string]> = {
+  "music.workPlayback": ["作品播放控制", "Project playback controls"],
+  "music.playWork": ["播放作品", "Play project"],
   "music.tempo": ["作品速度", "Work tempo"],
   "music.bars": ["{0} 小节", "{0} bars"],
   "grid.findNotes": ["回到旋律", "Find melody"],
+  "grid.usedPitches": ["只看已用音高", "Used pitches only"],
   "grid.melodyRange": ["旋律音区", "Melody range"],
   "grid.startRange": ["起始音区", "Starting range"],
   "grid.populatedRange": ["{0} · {1} 个音符", "{0} · {1} notes"],

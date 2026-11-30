@@ -506,6 +506,8 @@ const words: Record<string, [string, string]> = {
     "Loading the local audio encoder for the first time…",
   ],
   "export.encoding": ["正在编码音频…", "Encoding audio…"],
+  "export.silentNotice": ["当前导出范围内没有可听到的声音。请检查轨道静音和导出范围，或继续导出静音文件。", "The selected export range contains no audible sound. Check track mute and export range, or continue to export silence."],
+  "export.downloadSilent": ["仍然导出静音 {0}", "Export silent {0} anyway"],
   "export.downloadFormat": ["导出 {0}", "Export {0}"],
   "error.encode": [
     "音频编码失败，请重试或选择 WAV。",

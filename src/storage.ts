@@ -22,11 +22,26 @@ export type SavedSound = {
 // resource writes use localSoundStorage/folderLibrary; drafts still belong to this database.
 const database = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("momo-sound-forge", 2);
+    const request = indexedDB.open("momo-sound-forge", 4);
     request.onupgradeneeded = () => {
       for (const name of ["drafts", "sounds", "sound-index"])
         if (!request.result.objectStoreNames.contains(name))
           request.result.createObjectStore(name);
+      if (!request.result.objectStoreNames.contains("draft-index")) {
+        const index = request.result.createObjectStore("draft-index", {keyPath:"id"});
+        const cursor = request.transaction!.objectStore("drafts").openCursor();
+        cursor.onsuccess = () => {
+          const row = cursor.result;
+          if (!row) return;
+          if (isEditorDraftId(row.key) && typeof row.value?.name === "string")
+            index.put({id:row.key, name:row.value.name, updatedAt:0});
+          row.continue();
+        };
+      }
+      if (!request.result.objectStoreNames.contains("draft-edits"))
+        request.result.createObjectStore("draft-edits", {autoIncrement:true});
+      const heads = request.transaction!.objectStore("draft-index");
+      if (!heads.indexNames.contains("revision")) heads.createIndex("revision","revision",{unique:true});
     };
     request.onerror = () => reject(request.error);
     request.onsuccess = () => {
@@ -40,38 +55,141 @@ const completed = (tx: IDBTransaction) =>
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? Error("Storage transaction aborted"));
   });
+export type EditorDraft = {id:string; name:string; updatedAt:number; revision?:string; snapshotKey?:string; conflictCopy?:boolean};
+export function isEditorDraftId(key: unknown): key is string {
+  return typeof key === "string" && (key === "current" || /^studio-editor-[\w-]{1,70}$/.test(key));
+}
+type DraftEdit = {
+  key:string; parent?:string; revision:string; forkKey:string; name:string; updatedAt:number;
+};
+
+// Each edit already has its own durable snapshot. Advance the draft head only if
+// its parent is still current. Later edits from the same tab follow that parent
+// by revision, including when a preceding edit created a parallel copy.
+async function applyDraftEdits(db:IDBDatabase) {
+  const tx = db.transaction(["draft-edits","draft-index","drafts"],"readwrite");
+  const done = completed(tx);
+  const heads = tx.objectStore("draft-index"), snapshots = tx.objectStore("drafts");
+  const applied = new Map<string,string>();
+  const cursor = tx.objectStore("draft-edits").openCursor();
+  cursor.onsuccess = () => {
+    const row = cursor.result;
+    if (!row) return;
+    const edit:DraftEdit = row.value;
+    const parent = edit.parent ? heads.index("revision").get(edit.parent) : heads.get(edit.key);
+    parent.onsuccess = () => {
+      const head:EditorDraft|undefined = parent.result;
+      const conflict = head?.revision !== edit.parent;
+      const id = conflict ? edit.forkKey : head?.id ?? edit.key;
+      try {
+        heads.put({id, name:edit.name, updatedAt:edit.updatedAt, revision:edit.revision,
+          snapshotKey:edit.revision, conflictCopy:conflict || !!head?.conflictCopy});
+        if (head && !conflict) snapshots.delete(head.snapshotKey ?? head.id);
+        row.delete();
+        applied.set(edit.revision,id);
+        row.continue();
+      } catch { tx.abort(); }
+    };
+  };
+  await done;
+  return applied;
+}
+async function readDraftHead(db:IDBDatabase,key:string) {
+  const tx=db.transaction(["draft-index","drafts"]);
+  const done=completed(tx);
+  const request=tx.objectStore("draft-index").get(key);
+  let data:IDBRequest;
+  request.onsuccess=()=>{data=tx.objectStore("drafts").get(request.result?.snapshotKey ?? key);};
+  await done;
+  return {head:request.result as EditorDraft|undefined, project:data!.result ? parseProject(data!.result) : null};
+}
+export async function listEditorDrafts(): Promise<EditorDraft[]> {
+  const db = await database();
+  try {
+    await applyDraftEdits(db);
+    const drafts = await new Promise<EditorDraft[]>((resolve, reject) => {
+      const req = db.transaction("draft-index").objectStore("draft-index").getAll();
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    return drafts.filter(d => isEditorDraftId(d.id)).sort((a,b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+  } finally { db.close(); }
+}
 export async function readDraft(key = "current"): Promise<Project | null> {
   const db = await database();
   try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction("drafts", "readonly"),
-        req = tx.objectStore("drafts").get(key);
-      req.onsuccess = () => {
-        try {
-          resolve(req.result ? parseProject(req.result) : null);
-        } catch (e) {
-          reject(e);
-        }
-      };
-      req.onerror = () => reject(req.error);
-    });
+    await applyDraftEdits(db);
+    return (await readDraftHead(db,key)).project;
   } finally {
     db.close();
   }
 }
-export async function writeDraft(project: Project, key = "current") {
+export async function openDraftWriter(initialKey: string, possibleForks: string[] = []) {
   const db = await database();
+  let key = initialKey;
+  let state:Awaited<ReturnType<typeof readDraftHead>>;
   try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction("drafts", "readwrite");
-      tx.objectStore("drafts").put(projectDocument(project), key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
+    await applyDraftEdits(db);
+    if (possibleForks.length) {
+      const tx = db.transaction("draft-index");
+      const checks = possibleForks.map(id => tx.objectStore("draft-index").getKey(id));
+      await completed(tx);
+      key = possibleForks.find((_,i) => checks[i].result !== undefined) ?? initialKey;
+    }
+    state = await readDraftHead(db,key);
+  } catch(error) { db.close(); throw error; }
+  let parent = state.head?.revision;
+  const unsettledForks = new Set<string>();
+  let previousSave = Promise.resolve(key);
+  return {
+    project:state.project,
+    get key() { return key; },
+    get possibleForks() { return [...unsettledForks].reverse(); },
+    save(project:Project) {
+      const revision = "rev-" + uid();
+      const forkKey = "studio-editor-" + uid();
+      const edit:DraftEdit = {key,parent,revision,forkKey,name:project.name,updatedAt:Date.now()};
+      const document = projectDocument(project);
+      // No IDB read or callback before commit. Even if pagehide tears down JS,
+      // the next tab can finish this already-recorded edit and detect conflicts.
+      const tx = db.transaction(["drafts","draft-edits"],"readwrite");
+      const recorded = completed(tx);
+      try {
+        tx.objectStore("drafts").add(document,revision);
+        tx.objectStore("draft-edits").add(edit);
+        tx.commit?.();
+      } catch { tx.abort(); }
+      unsettledForks.add(forkKey);
+      parent = revision;
+      const preceding = previousSave;
+      previousSave = (async () => {
+        await recorded;
+        const applied = await applyDraftEdits(db);
+        const priorKey = await preceding.catch(()=>key);
+        let destination = applied.get(revision);
+        if (!destination) {
+          // Another tab applied this edit first. Only this edit could create forkKey.
+          const read = db.transaction("draft-index");
+          const fork = read.objectStore("draft-index").getKey(forkKey);
+          await completed(read);
+          destination = fork.result ? forkKey : priorKey;
+        }
+        key = destination;
+        unsettledForks.delete(forkKey);
+        return key;
+      })();
+      previousSave.catch(() => {
+        if (parent === revision) { parent = edit.parent; previousSave = Promise.resolve(key); }
+      });
+      return previousSave;
+    },
+    close: () => db.close(),
+  };
+}
+export async function writeDraft(project: Project, key = "current") {
+  const writer = await openDraftWriter(key);
+  try { await writer.save(project); }
+  finally { writer.close(); }
 }
 export async function listSavedSounds(): Promise<SavedSound[]> {
   const db = await database();

@@ -1,4 +1,5 @@
 import { remoteLibraries } from './remoteSubscriptions';
+import { factoryCatalog, loadBundledResource, searchCatalog } from './authoringCatalog';
 import { packProject } from './resourcePackage';
 import { prepareProjectSamples } from './prepareSamples';
 import { projectDocument } from './model';
@@ -10,7 +11,7 @@ import { encodeWav } from './engine';
 import { PRESETS, fromPreset } from './presets';
 import { download, safeFilename } from './storage';
 import { listSavedSounds, readSavedSound, saveSoundToLibrary } from './localSoundStorage';
-import { folderLibrary, libraryReady } from './folderLibrary';
+import { folderLibrary, libraryReady, myVersionLibrary } from './folderLibrary';
 import { importResource, resourceFromDefinition, resourceFromProject, resourceProject, RESOURCE_BYTES } from './soundResources';
 import { BASIC_SYNTH } from './synthesizers';
 import { makeProject, makeLayer, encodeSamples, MAX_ASSET_BYTES, MAX_SAMPLE_FRAMES, uid, parseProject, projectForSave, updateProjectAtPath, type Project, type RenderResult } from './model';
@@ -83,7 +84,6 @@ export function useAIEditor(props: Props) {
       };
       if (op === 'capture') return capture();
       if (op === 'schema') return { ...AUTHORING_SCHEMA, currentExportSettings: latest.current.exportSettings };
-      const remoteEntries=remoteLibraries.snapshot().filter(s=>s.enabled&&s.index).flatMap(s=>s.index!.entries.map(e=>({id:'remote:'+s.id+':'+e.id,name:e.name,kind:e.kind,category:e.category,description:e.description,contentId:e.contentId,library:s.name})));
       const remoteResource=async(id:string)=>{const [,subscriptionId,...rest]=id.split(':');const source=remoteLibraries.snapshot().find(s=>s.id===subscriptionId&&s.enabled);const entry=source?.index?.entries.find(e=>e.id===rest.join(':'));if(!source||!entry)throw Error('resources.missing');return remoteLibraries.loader(source)(entry);};
       const remoteLegacyResource=async(id:string)=>{
         const entryId=id.replace(/^(builtin|recording):/,'');
@@ -97,17 +97,25 @@ export function useAIEditor(props: Props) {
       if (op === 'resources') {
         await libraryReady;
         const local=args.scope==='local';
+        const versions=args.scope==='versions';
         if(args.resourceId) {
           const id=String(args.resourceId);
-          if(!local&&id.startsWith('remote:'))return {resource:await remoteResource(id)};
+          if(versions){
+            if(!id.startsWith('version:'))throw Error('resources.invalid');
+            return {resource:await (await myVersionLibrary()).load(id.slice(8))};
+          }
           if(local){if(!id.startsWith('local:'))throw Error('resources.invalid');return {resource:await folderLibrary.load(id.slice(6)),destination:folderLibrary.destination};}
+          if(id.startsWith('bundled:'))return {resource:await loadBundledResource(id)};
+          if(id.startsWith('remote:'))return {resource:await remoteResource(id)};
           if(id==='generator:oscillator')return {resource:resourceFromDefinition(BASIC_SYNTH,'builtin-synth-oscillator')};
           if(id.startsWith('preset:'))return {resource:resourceFromProject(fromPreset(id.slice(7),id.slice(7),k=>k),[],'builtin-preset-'+id.slice(7))};
           if(id.startsWith('recording:')||id.startsWith('builtin:'))return {resource:await remoteLegacyResource(id)};
           throw Error('resources.missing');
         }
-        const items=local?(await folderLibrary.list()).map(e=>({...e,id:'local:'+e.id})):remoteEntries;
-        const q=String(args.query??'').toLowerCase(),filtered=items.filter(e=>(!args.kind||e.kind===args.kind)&&JSON.stringify(e).toLowerCase().includes(q));
+        const items=local?(await folderLibrary.list()).map(e=>({...e,id:'local:'+e.id}))
+          :versions?(await (await myVersionLibrary()).list('synth')).map(e=>({...e,id:'version:'+e.id}))
+          :factoryCatalog(remoteLibraries.snapshot());
+        const filtered=searchCatalog(items.filter(e=>!args.kind||e.kind===args.kind), String(args.query??''));
         const offset=Math.max(0,Number(args.offset)||0);
         return {total:filtered.length,entries:filtered.slice(offset,offset+40),nextOffset:offset+40<filtered.length?offset+40:null,
           ...(local?{destination:folderLibrary.destination,connected:folderLibrary.connected,libraryName:folderLibrary.name}:{})};
@@ -142,10 +150,10 @@ export function useAIEditor(props: Props) {
         latest.current.commit(old, next); return capture();
       }
       if (op === 'catalog') {
-        const q = String(args.query ?? '').toLowerCase();
         const personal = args.scope === 'personal';
-        const entries = personal ? (await listSavedSounds()).filter(s => !s.deleted).map(s => ({ ...s, id: `saved:${s.id}` })) : remoteEntries;
-        const filtered = entries.filter(s => JSON.stringify(s).toLowerCase().includes(q));
+        const filtered = personal
+          ? searchCatalog((await listSavedSounds()).filter(s => !s.deleted).map(s => ({ ...s, id: `saved:${s.id}` })), String(args.query ?? ''))
+          : searchCatalog(factoryCatalog(remoteLibraries.snapshot()), String(args.query ?? ''));
         const offset = Math.max(0, Number(args.offset) || 0);
         return { total: filtered.length, entries: filtered.slice(offset, offset + 40), nextOffset: offset + 40 < filtered.length ? offset + 40 : null };
       }
@@ -156,6 +164,8 @@ export function useAIEditor(props: Props) {
         for (const action of operations) if (action.op === 'insert' && action.soundId) {
           const [source, ...rest] = action.soundId.split(':'); const id = rest.join(':');
           if(source==='remote')action.project=resourceProject(await remoteResource(action.soundId));
+          else if (source === 'bundled') action.project = resourceProject(await loadBundledResource(action.soundId));
+          else if (source === 'version') action.project = resourceProject(await (await myVersionLibrary()).load(id));
           else if (source === 'builtin') action.project = resourceProject(await remoteLegacyResource(`builtin:${id}`));
           else if (source === 'preset' && PRESETS.some(s => s.id === id)) action.project = fromPreset(id, t(`preset.${id}`), key => t(`layer.${key}`));
           else if (source === 'saved') action.project = await readSavedSound(id);

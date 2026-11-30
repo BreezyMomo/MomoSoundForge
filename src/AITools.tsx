@@ -16,6 +16,7 @@ import type { ConnectionStatus } from "./aiConnection";
 import { download } from "./storage";
 import type { Project } from "./model";
 import { remoteLibraries } from "./remoteSubscriptions";
+import { factoryCatalog } from "./authoringCatalog";
 import "./ai-tools.css";
 
 type Directory = {
@@ -288,17 +289,7 @@ export function AITools({
                     {
                       schema: "momo.soundforge.catalog/v1",
                       presets: [],
-                      sounds: subscriptions.flatMap((subscription) => subscription.enabled && subscription.index
-                        ? subscription.index.entries.map((entry) => ({
-                            id: `remote:${subscription.id}:${entry.id}`,
-                            name: entry.name,
-                            kind: entry.kind,
-                            category: entry.category,
-                            description: entry.description,
-                            contentId: entry.contentId,
-                            library: subscription.name,
-                          }))
-                        : []),
+                      sounds: factoryCatalog(subscriptions),
                     },
                     null,
                     2,

@@ -8,11 +8,11 @@ Create game sound effects and short melodies in your browser: choose sounds, lay
 
 **[Use online (GitHub Pages)](https://breezymomo.github.io/MomoSoundForge/) · [User guide](docs/user-guide.en.md) · [Instruments and notes (Chinese)](docs/instruments.md) · [Development and deployment](docs/development.md)**
 
-No account is required. Synthesis, mixing and export run on your device. Official and supplemental libraries load on demand from self-describing remote indexes; imported audio, video and personal projects are not uploaded. Work drafts stay in the browser. Personal recordings, synthesizers, instrument definitions and music/sound resources live in a user-selected folder; exported resources and projects carry their dependencies.
+Synthesis, mixing and export run on your device. The bundled SuperCollider sounds work offline once the editor finishes its first offline cache. You can subscribe to additional libraries. Drafts and **My versions** stay in this browser. Download a project or resource package with its dependencies to take it to another device.
 
 ![Momo Sound Forge: sound library, note tracks and layer inspector](docs/images/workspace.png)
 
-> Choose sounds on the left, arrange and audition in the center, and edit notes and parameters on the right. Screenshot shows the Chinese UI; English is available in the toolbar.
+> Find sounds on the left, write notes inside instrument tracks in the center, and fine-tune the selected note or layer on the right.
 
 ## What you can create
 
@@ -31,13 +31,13 @@ SoundForge registers its own Sound night · Violet & cyan theme with Workbench: 
 
 ## First use
 
-1. Search and preview in **Sound resources**. Select **Add to work** on the resource you want to use.
-2. Drag clips in the center to arrange their timing. Each track has an individual audition button.
-3. Adjust the selected sound in the inspector. Choose **Notes** on an instrument track to open the beat grid. Click a cell to add a note or import note JSON under **Score tools (…) → Score files and duration**.
-4. Audition the full work. Use **Keep full sound** to retain effect tails.
+1. Open the full editor. In **Sound resources**, search for “pick up money” and click **Coin Pickup** to hear it.
+2. Choose **Adjust** to change the sound, then **Add to work**. Choose **Save as my version** to reuse those settings later.
+3. Drag a clip to change when it plays. To write a melody, double-click an instrument clip, click an empty grid cell and drag the note against the backing track.
+4. Click **Play project** for the whole arrangement or the track’s play button for one layer.
 5. **Save project** keeps editable content and samples. **Export…** produces audio for your game.
 
-**Sound resources → Manage resources** provides folder connections, new synthesizers, instrument mappings, audio uploads and imports. Remote and local resources share browsing and use flows. Work instances are independent. See [Sound resources and local libraries](docs/sound-resources.en.md).
+Open **Manage resources → Create or import** to create a sound source or instrument, or import a file. Use **New project** to begin with silence or an audio file. See [Sound resources and local libraries](docs/sound-resources.en.md).
 
 ## Common controls
 
@@ -57,7 +57,7 @@ Export defaults to the work range. Full content and natural tails can be retaine
 
 ## AI authoring
 
-Use **AI tools** in the toolbar to download or install the bundled `momo-sound-forge` skill, start its portable local service, connect this page, and copy the MCP configuration into your AI client. Requires Node.js 22+ and a client supporting Streamable HTTP with headers. No model key is entered in the editor.
+Open **AI tools** to install the skill, connect the current page to its local service and give the MCP configuration to your AI client. Ask it to find a coin pickup sound, or run `node scripts/cli.mjs catalog --query "pick up money"` in the extracted kit while offline. The kit requires Node.js 22+. Live connections use Streamable HTTP with headers.
 
 MCP supports seeded variant candidates in the existing workspace, audition/apply/undo, intuitive polish controls and before/after rendering, nested macro definitions and bindings, and WAV/OGG/MP3/FLAC export with the same settings and batch ZIP pipeline as the export panel. Per-call export settings preserve user preferences. Manual edits invalidate old candidate writes. Offline CLI rendering remains native WAV only.
 

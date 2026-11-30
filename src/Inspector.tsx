@@ -20,7 +20,7 @@ import {
   TabsTrigger,
   TabsContent,
 } from "@momo/workbench/react";
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { useEffect, useRef, useState, useId } from "react";
 import { Copy, Trash2, SlidersHorizontal, Ellipsis, X } from "lucide-react";
 import type { PlayerInput, Project } from "./model";
@@ -40,17 +40,20 @@ export function CommitText({
   onCommit,
   label,
   className = "",
+  inputRef,
 }: {
   value: string;
   onCommit: (v: string) => void;
   label: string;
   className?: string;
+  inputRef?: Ref<HTMLInputElement>;
 }) {
   const [draft, setDraft] = useState(value),
     cancel = useRef(false);
   useEffect(() => setDraft(value), [value]);
   return (
     <input
+      ref={inputRef}
       className={className}
       aria-label={label}
       value={draft}

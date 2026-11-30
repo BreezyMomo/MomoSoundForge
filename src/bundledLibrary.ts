@@ -45,6 +45,8 @@ export const bundledEntries = index.entries.map((entry) => {
     category: entry.category,
     family: label.family,
     names: entry.names!,
+    description: entry.description,
+    controls: { zh: label.controls, en: label.englishControls },
     search: [
       entry.name,
       entry.names?.en,

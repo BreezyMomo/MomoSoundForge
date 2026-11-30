@@ -40,14 +40,13 @@ import {
   uid,
   type Project,
 } from "../model";
+import type { ResourceOrigin } from "../resourceOrigin";
 import { recordingProject } from "../recordingDefinition";
 import { readProjectFile } from "../resourcePackage";
-import { writeDraft } from "../storage";
+import { isEditorDraftId, listEditorDrafts, writeDraft, type EditorDraft } from "../storage";
 import { crateProject, defaultCrate, readCrate } from "./crate";
 import CrateEditor from "./CrateEditor";
 import {
-  editorWorks,
-  rememberEditor,
   newWork,
   recentWorks,
   remember,
@@ -59,7 +58,7 @@ import "./studio.css";
 
 const FullEditor = lazy(() => import("../App"));
 type Screen = "home" | "crate" | "works" | "editor";
-type Entry = { project?: Project; panel?: "notes" | "library"; key: string };
+type Entry = { visit?: string; project?: Project; origin?:ResourceOrigin; panel?: "notes" | "library"; key: string };
 function route() {
   const [view, id] = location.hash.slice(1).split("/");
   return { view, id: id && /^[\w-]{1,90}$/.test(id) ? id : "" };
@@ -128,23 +127,14 @@ export default function Studio() {
       route().view === "editor" ? "editor" : "home",
     );
   const [entry, setEntry] = useState<Entry>(() => ({
-      key:
-        route().view === "editor" && route().id.startsWith("studio-editor-")
-          ? route().id
-          : "current",
+      key: isEditorDraftId(route().id) && route().id !== "current" ? route().id : "",
     })),
     [work, setWork] = useState<CrateWork | null>(null);
   const [prefs, setPrefs] = useState(false),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false),
     [offline, setOffline] = useState(false);
-  const [legacy, setLegacy] = useState(() => {
-    try {
-      return editorWorks();
-    } catch {
-      return [];
-    }
-  });
+  const [drafts, setDrafts] = useState<EditorDraft[]>([]);
   const fileRef = useRef<HTMLInputElement>(null),
     recordRef = useRef<HTMLInputElement>(null),
     timer = useRef(0);
@@ -202,31 +192,39 @@ export default function Studio() {
     change(next);
     navigate("crate", next.id);
   }
-  function indexEditor(key: string, name: string) {
+  async function classic(project?:Project, panel?:Entry["panel"], key?:string, origin?:ResourceOrigin) {
     try {
-      rememberEditor({ id: key, name });
-      setLegacy(editorWorks());
-    } catch {
+      if (!project && !key) key = (await listEditorDrafts())[0]?.id;
+      if (!key) {
+        key = "studio-editor-" + uid();
+        project ??= makeProject(t("file.untitled"));
+      }
+      if (project) await writeDraft(project,key);
+      setEntry({project,panel,key,origin});
+      navigate("editor",key);
+    } catch (error) {
+      if (screen === "editor") throw error;
       report("studio.draftError");
     }
   }
-  async function classic(
-    project?: Project,
-    panel?: Entry["panel"],
-    key = project ? "studio-editor-" + uid() : "current",
-  ) {
-    if (project) {
-      try {
-        await writeDraft(project, key);
-      } catch {
-        report("studio.draftError");
-        return;
-      }
-      indexEditor(key, project.name);
+  useEffect(() => {
+    let active = true;
+    if (screen !== "editor") {
+      listEditorDrafts().then(rows => { if (active) setDrafts(rows); }).catch(() => report("studio.draftError"));
+    } else if (!entry.key) {
+      // Old direct editor links resume an indexed draft or start an independent one.
+      listEditorDrafts().then(async rows => {
+        if (!active) return;
+        const found = route().id === "current" ? rows.find(w=>w.id==="current") ?? rows[0] : rows[0];
+        const key = found?.id ?? "studio-editor-" + uid();
+        if (!found) await writeDraft(makeProject(t("file.untitled")),key);
+        if (!active) return;
+        history.replaceState(null,"","#editor/"+key);
+        setEntry({key, panel:entry.panel});
+      }).catch(() => { if (active) { report("studio.draftError"); setScreen("home"); } });
     }
-    setEntry({ project, panel, key });
-    navigate("editor", key === "current" ? "" : key);
-  }
+    return () => { active = false; };
+  }, [screen,entry.key,report]);
   useEffect(() => {
     const restore = () => {
       const { view, id } = route();
@@ -242,7 +240,7 @@ export default function Studio() {
         }
       }
       if (view === "editor")
-        setEntry({ key: id.startsWith("studio-editor-") ? id : "current" });
+        setEntry({ visit:uid(), key: isEditorDraftId(id) && id !== "current" ? id : "" });
       setScreen(
         view === "editor" ? "editor" : view === "works" ? "works" : "home",
       );
@@ -270,7 +268,7 @@ export default function Studio() {
         const project = await readProjectFile(file),
           recipe = readCrate(project);
         if (recipe) openWork(newWork(project.name, recipe));
-        else classic(project);
+        else await classic(project);
       } else {
         if (file.size > MAX_ASSET_BYTES) throw Error("error.fileSize");
         const decoder = new AudioPlayer();
@@ -291,7 +289,7 @@ export default function Studio() {
               encodeSamples(buffer.getChannelData(i)),
             ),
           };
-          classic(
+          await classic(
             recordingProject(
               {
                 schema: "momo.recording/v1",
@@ -322,16 +320,12 @@ export default function Studio() {
   if (screen === "editor")
     return (
       <Suspense fallback={<p>{t("studio.classic")}…</p>}>
-        <FullEditor
-          key={entry.key}
-          initialProject={entry.project}
-          draftKey={entry.key}
-          initialPanel={entry.panel} offline={offline}
-          onHome={(p) => {
-            if (entry.key !== "current") indexEditor(entry.key, p.name);
-            navigate("home");
-          }}
-        />
+        {entry.key && <FullEditor
+          key={entry.visit??entry.key} initialProject={entry.project} initialOrigin={entry.origin}
+          draftKey={entry.key} initialPanel={entry.panel} offline={offline}
+          onNewWork={(next, origin) => classic(next,undefined,undefined,origin)}
+          onHome={() => navigate("home")}
+        />}
       </Suspense>
     );
   const editor = screen === "crate" && work;
@@ -350,7 +344,18 @@ export default function Studio() {
       {t(text)}
     </button>
   );
-  const rows = screen === "works" ? recent : recent.slice(0, 3);
+  const works = [
+    ...recent.map(w => ({
+      id:w.id, name:w.name, updatedAt:Number.isFinite(w.updatedAt) ? w.updatedAt! : 0,
+      description:t("studio.sfx")+" · "+t(w.current.filled ? "studio.filled" : "studio.unfilled"),
+      crate:true, open:() => openWork(w),
+    })),
+    ...drafts.map(w => ({
+      ...w, description:t(w.conflictCopy ? "studio.conflictCopy" : "studio.classic"), crate:false,
+      open:() => void classic(undefined,undefined,w.id),
+    })),
+  ].sort((a,b) => b.updatedAt - a.updatedAt);
+  const rows = screen === "works" ? works : works.slice(0, 3);
   return (
     <div className="sf-studio">
       <header className="sf-header">
@@ -398,11 +403,11 @@ export default function Studio() {
           {nav("studio.library", <LibraryBig />, () =>
             classic(undefined, "library"),
           )}
-          {recent.length > 0 && (
+          {works.length > 0 && (
             <div className="sf-railrecent">
               <small>{t("studio.recent")}</small>
-              {recent.slice(0, 3).map((w) => (
-                <button key={w.id} onClick={() => openWork(w)}>
+              {works.slice(0, 3).map((w) => (
+                <button key={w.id} onClick={w.open}>
                   <i />
                   {w.name}
                 </button>
@@ -466,7 +471,7 @@ export default function Studio() {
                 <h2>
                   {t(screen === "works" ? "studio.recent" : "studio.continue")}
                 </h2>
-                {screen === "home" && recent.length > 0 && (
+                {screen === "home" && works.length > 0 && (
                   <button onClick={() => navigate("works")}>
                     {t("studio.all")}
                     <ArrowRight />
@@ -474,46 +479,14 @@ export default function Studio() {
                 )}
               </div>
               <div className="sf-recent">
-                {rows.map((w) => (
-                  <button
-                    className="sf-row"
-                    key={w.id}
-                    onClick={() => openWork(w)}
-                  >
-                    <i className="sf-wood" />
-                    <span>
-                      <b>{w.name}</b>
-                      <small>
-                        {t("studio.sfx")} ·{" "}
-                        {t(
-                          w.current.filled
-                            ? "studio.filled"
-                            : "studio.unfilled",
-                        )}
-                      </small>
-                    </span>
-                    <em>
-                      {t("studio.resume")} <ArrowRight />
-                    </em>
+                {rows.map(w => (
+                  <button className="sf-row" key={w.id} onClick={w.open}>
+                    {w.crate ? <i className="sf-wood" /> : <FolderOpen />}
+                    <span><b>{w.name}</b><small>{w.description}</small></span>
+                    <em>{t("studio.resume")} <ArrowRight /></em>
                   </button>
                 ))}
-                {(screen === "works" ? legacy : legacy.slice(0, 3)).map((w) => (
-                  <button
-                    key={w.id}
-                    className="sf-row"
-                    onClick={() => void classic(undefined, undefined, w.id)}
-                  >
-                    <FolderOpen />
-                    <span>
-                      <b>{w.name}</b>
-                      <small>{t("studio.classic")}</small>
-                    </span>
-                    <em>
-                      {t("studio.resume")} <ArrowRight />
-                    </em>
-                  </button>
-                ))}
-                {!rows.length && !legacy.length && <p>{t("studio.empty")}</p>}
+                {!rows.length && <p>{t("studio.empty")}</p>}
               </div>
               <button className="sf-classic" onClick={() => classic()}>
                 {t("studio.classic")} <ArrowUpRight />

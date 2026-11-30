@@ -59,6 +59,22 @@ const instrument=():InstrumentDefinition=>({schema:'momo.instrument/v1',instrume
 beforeEach(()=>{vi.stubGlobal('indexedDB',new IDBFactory());vi.stubGlobal('window',new EventTarget());vi.stubGlobal('navigator',{});});
 afterEach(()=>{vi.restoreAllMocks();vi.unstubAllGlobals();});
 
+it('allocates personal version names inside the write lock and indexes the saved controls',async()=>{
+  const lib = new FolderLibrary({read:async()=>undefined,write:async()=>{}},true);
+  await lib.connect(new MemoryFolder().handle());
+  const voice = expression();
+  const resource = resourceFromDefinition(voice);
+  const second = structuredClone(voice);
+  second.program!.parameters[0].default=1.2;
+  const [a,b] = await Promise.all([
+    lib.save({...resource,name:"Bell"}),
+    lib.save({...resourceFromDefinition(second),name:"Bell"}),
+  ]);
+  expect([a.name,b.name]).toEqual(["Bell","Bell 2"]);
+  expect([a.toneSummary,b.toneSummary]).toEqual(["Color 0.7","Color 1.2"]);
+  expect((await lib.load(b.id)).name).toBe("Bell 2");
+});
+
 it('stores one audio object across recordings and instruments, reuses identical imports, and preserves old content after edits',async()=>{
   const lib=library(),disk=new MemoryFolder();await lib.connect(disk.handle());
   const asset={id:'shared',name:'Shared',sampleRate:8000,channels:[encodeSamples(new Float32Array(800).fill(.1))]};

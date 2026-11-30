@@ -68,45 +68,17 @@ export function playableKeys(instrument: Instrument) {
   return [...pitches].sort((a, b) => a - b);
 }
 
-/** Fit as much of the current phrase as possible in the eight audition rows. */
-export function phrasePitchOffset(
-  pitches: number[],
-  notes: NoteEvent[],
-  instrumentId?: string,
-) {
-  if (pitches.length <= 8) return 0;
-  const middleC = pitches.findIndex((midi) => midi >= 60);
-  const max = pitches.length - 8;
-  let offset = middleC < 0 ? max : Math.min(middleC, max);
-  const count = new Map<number, number>();
-  for (const note of notes) {
-    if (note.instrumentId === instrumentId)
-      count.set(note.midi, (count.get(note.midi) ?? 0) + 1);
-  }
-  const visible = (start: number) =>
-    pitches
-      .slice(start, start + 8)
-      .reduce((sum, midi) => sum + (count.get(midi) ?? 0), 0);
-  let best = visible(offset);
-  for (let start = 0; start <= max; start++) {
-    const hits = visible(start);
-    if (hits > best) {
-      best = hits;
-      offset = start;
-    }
-  }
-  return offset;
-}
-
-/** Show the melody together. Keep nearby playable pitches when they fit,
- * and fold unused gaps when the part spans several octaves. */
+/** Fit the phrase without changing the distance between adjacent semitones. */
 export function melodyPitchRows(pitches: number[], notes: NoteEvent[], instrumentId?: string) {
-  const used = [...new Set(notes.filter(n => n.instrumentId === instrumentId).map(n => n.midi))].sort((a, b) => a - b);
-  const span = used.length ? pitches.filter(p => p >= used[0] && p <= used[used.length - 1]) : [];
-  if (span.length > 9) return used;
-  if (span.length >= 8) return span;
-  const first = phrasePitchOffset(pitches, notes, instrumentId);
-  return pitches.slice(first, first + 8);
+  if (!pitches.length) return [];
+  const low = pitches[0], high = pitches[pitches.length - 1];
+  const used = notes.filter(n => n.instrumentId === instrumentId).map(n => n.midi);
+  const nearestToC = pitches.reduce((a,b) => Math.abs(b - 60) < Math.abs(a - 60) ? b : a);
+  const anchor = used.length ? Math.min(...used) - 1 : nearestToC;
+  const top = used.length ? Math.max(...used) + 1 : anchor + 7;
+  const first = Math.max(low, Math.min(anchor, high - 7));
+  const last = Math.min(high, Math.max(first + 7, top));
+  return Array.from({length: last - first + 1}, (_, i) => first + i);
 }
 
 export function padNote(

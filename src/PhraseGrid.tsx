@@ -51,7 +51,10 @@ export type GridActions = {
     phrase?: { start: number; cycleOffset: number },
   ) => void;
 };
+export type TrackPitchView = {voiceId:string; octave:number | "used" | null};
 type Props = GridActions & {
+  pitchView?: TrackPitchView;
+  rememberPitchView:(view:TrackPitchView)=>void;
   inspectorHost: HTMLDivElement | null;
   inspectorVisible: boolean;
   onShowInspector: () => void;
@@ -87,11 +90,14 @@ export function PhraseGrid(props: Props) {
   const [start, setStart] = useState(Math.floor(props.initialBeat / 4) * 4);
   const [step, setStep] = useState(0.5);
   const [voiceIndex, setVoiceIndex] = useState(() => {
+    const remembered = score.instruments.findIndex(i=>i.id===props.pitchView?.voiceId);
+    if (remembered >= 0) return remembered;
     const nearest = score.notes.reduce<NoteEvent | undefined>((best, n) =>
       !best || Math.abs(n.start - props.initialBeat) < Math.abs(best.start - props.initialBeat) ? n : best, undefined);
     return Math.max(0, score.instruments.findIndex(i => i.id === nearest?.instrumentId));
   });
-  const [octave, setOctave] = useState<number | null>(null);
+  const [octave, setOctave] = useState<TrackPitchView["octave"]>(() =>
+    props.pitchView?.voiceId === score.instruments[voiceIndex]?.id ? props.pitchView?.octave ?? null : null);
   const pitchList = useRef<HTMLDivElement>(null);
   const pendingPitch = useRef<number | null>(null);
   const [draft, setDraft] = useState<NoteEvent>();
@@ -162,8 +168,18 @@ export function PhraseGrid(props: Props) {
     new Set([...playable, ...voiceNotes.map((n) => n.midi)]),
   ).sort((a, b) => a - b);
   const octaves = [...new Set(pitches.map(p => Math.floor(p / 12)))];
+  const hasPitchView = octave === null || (octave === "used" ? voiceNotes.length > 0 : octaves.includes(octave));
+  useLayoutEffect(() => {
+    if (!instrument) return;
+    if (!hasPitchView) {
+      setOctave(null);
+      return;
+    }
+    props.rememberPitchView({voiceId:instrument.id,octave});
+  }, [instrument, octave, hasPitchView, props.rememberPitchView]);
   const keys = (octave === null ? melodyPitchRows(pitches, voiceNotes, instrument?.id)
-    : pitches.filter(p => Math.floor(p / 12) === octave)).reverse();
+    : octave === "used" ? pitches.filter(p => voiceNotes.some(n => n.midi === p))
+    : Array.from({length:12}, (_,i) => octave * 12 + i).filter(p => p >= pitches[0] && p <= pitches[pitches.length - 1])).reverse();
   function revealPendingPitch() {
     const list = pitchList.current;
     if (!list || pendingPitch.current === null) return;
@@ -175,7 +191,16 @@ export function PhraseGrid(props: Props) {
     }
     if (row) pendingPitch.current = null;
   }
-  useLayoutEffect(revealPendingPitch);
+  const focusedVoice = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    if (focusedVoice.current !== instrument?.id) {
+      focusedVoice.current = instrument?.id;
+      const nearest = voiceNotes.reduce<NoteEvent | undefined>((best, n) =>
+        !best || Math.abs(n.start - start) < Math.abs(best.start - start) ? n : best, undefined);
+      pendingPitch.current ??= nearest?.midi ?? null;
+    }
+    revealPendingPitch();
+  });
   function returnToMelody() {
     setOctave(null);
     const visible = voiceNotes.filter(n => windows.some(w => n.start >= w.low && n.start < w.high));
@@ -529,10 +554,11 @@ export function PhraseGrid(props: Props) {
                   {voiceNotes.length > 0 && <button className="melody-return" onClick={returnToMelody}>{t("grid.findNotes")}</button>}
                   <select aria-label={t("grid.pitchRange")} value={octave ?? "fit"} onChange={e => {
                     if (e.target.value === "fit") { returnToMelody(); return; }
-                    setOctave(Number(e.target.value));
+                    setOctave(e.target.value === "used" ? "used" : Number(e.target.value));
                     if (pitchList.current) pitchList.current.scrollTop = 0;
                   }}>
                     <option value="fit">{t(voiceNotes.length ? "grid.melodyRange" : "grid.startRange")}</option>
+                    <option value="used" disabled={!voiceNotes.length}>{t("grid.usedPitches")}</option>
                     {octaves.map(o => {
                       const band = pitches.filter(p => Math.floor(p / 12) === o);
                       const range = pitchName(band[0]) + "–" + pitchName(band[band.length - 1]);

@@ -668,6 +668,11 @@ span {
   text-align: right;
 }
 .transport {
+  position: sticky;
+  top: 0;
+  z-index: 12;
+  background: var(--ui-panel);
+  padding-block: 6px;
   display: flex;
   align-items: center;
   gap: 16px;
@@ -1954,3 +1959,5 @@ span {
 .clip-crop-reference { position:absolute; top:4px; bottom:4px; background:repeating-linear-gradient(135deg, #8882 0 5px, #8883 5px 10px); border:1px dashed var(--ui-muted); color:var(--ui-muted); pointer-events:none; overflow:hidden; font-size:10px; padding:4px; box-sizing:border-box; }
 .layer-clip.is-cropped-before::after { border-left:2px dashed var(--ui-accent); }
 .layer-clip.is-cropped-after::after { border-right:2px dashed var(--ui-accent); }
+
+.export-silent-notice { padding: 8px 12px; border-left: 3px solid var(--ui-accent); background: var(--ui-panel); color: var(--ui-text); }

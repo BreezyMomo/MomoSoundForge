@@ -6,6 +6,8 @@ import JSZip from 'jszip';
 
 const root = process.cwd(), zip = new JSZip(), name = 'momo-sound-forge';
 const folder = zip.folder(name), fingerprint = {}, dependencies = new Set();
+const libraryPackage = '@momo/supercollider-library';
+const libraryFile = `node_modules/${libraryPackage}/bundle.json`;
 async function addTree(dir, prefix = '') {
   for (const file of await readdir(dir, { withFileTypes: true })) {
     const relative = path.posix.join(prefix, file.name), full = path.join(dir, file.name);
@@ -22,6 +24,14 @@ for (const [entry, target] of [['tools/ai-server.mjs', 'server.mjs'], ['tools/ai
   folder.file(`scripts/${target}`, bytes, { date: new Date('2026-01-01') });
   for (const file of Object.keys(result.metafile.inputs)) if (!file.includes('node_modules')) fingerprint[file] = createHash('sha256').update(await readFile(file)).digest('hex');
   for (const file of Object.keys(result.metafile.inputs)) {
+    if (file.replaceAll('\\', '/') === libraryFile) {
+      // SoundForge's own sound library is distributed alongside the engine. Record its exact source.
+      const spec = JSON.parse(await readFile('package.json', 'utf8')).dependencies[libraryPackage];
+      folder.file('sound-library-source.json', JSON.stringify({
+        name: libraryPackage, source: spec, sha256: createHash('sha256').update(await readFile(file)).digest('hex'),
+      }, null, 2));
+      continue;
+    }
     const match = file.replaceAll('\\', '/').match(/^(.*node_modules\/(?:@[^/]+\/)?[^/]+)\//);
     if (match) dependencies.add(match[1]);
   }

@@ -99,6 +99,8 @@ export const STUDIO_MESSAGES: Record<string, [string, string]> = {
   "studio.close": ["关闭", "Close"],
   "studio.all": ["全部作品", "All projects"],
   "studio.savedFile": ["工程已导出", "Project downloaded"],
+  "studio.conflictCopy": ["并行编辑副本", "Parallel edit copy"],
+  "studio.conflictSaved": ["另一标签页已修改这份作品。你的修改已另存为副本，可在「我的作品」找到两份。", "Another tab edited this project. Your changes were saved separately. Both drafts are in My projects."],
   "studio.draftError": [
     "本机草稿无法保存，请使用「保存工程」下载备份。",
     "Local drafts are unavailable. Use Save project to download a copy.",

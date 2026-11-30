@@ -1,4 +1,5 @@
 import { openResourceGraph } from '../src/resourceGraph';
+import { bundledCatalog, loadBundledResource, searchCatalog } from '../src/authoringCatalog';
 import { fetchRemoteIndex, createRemoteLoader, remoteIndexUrl } from '../src/remoteLibrary';
 import { createSamplePreparer } from '../src/prepareSamples';
 import { packProject, unpackProject, packResource, unpackResource } from '../src/resourcePackage';
@@ -84,7 +85,7 @@ async function run() {
     const resource=await createRemoteLoader(index,url)(entry);
     return write(need('--out'),await packResource(resource));
   }
-  if (!command || command === 'help' || command === '--help') return console.log('Commands: schema; catalog; remote-catalog --url INDEX_URL; remote-fetch --url INDEX_URL --id ID --out RESOURCE; resource-validate --input RESOURCE; resource-pack --input DEFINITION_OR_PROJECT --out RESOURCE; resource-project --input RESOURCE --out PROJECT; resource-render --input RESOURCE --out WAV; new --name NAME [--preset ID] --out FILE; edit --input PROJECT --operations JSON --out FILE; validate --input PROJECT; render --input PROJECT --out WAV; fetch-sound --id ID --url INDEX_URL --out PROJECT; fetch-recording --id ID --url INDEX_URL --out RESOURCE; import-wav --audio WAV --metadata JSON --out PROJECT; instrument --manifest JSON --out PROJECT; lesson --id e01-a --out PROJECT. Outputs never overwrite files.');
+  if (!command || command === 'help' || command === '--help') return console.log('Commands: schema; catalog [--query TERM] [--url INDEX_URL]; fetch-resource --id bundled:ID --out RESOURCE; remote-catalog --url INDEX_URL; remote-fetch --url INDEX_URL --id ID --out RESOURCE; resource-validate --input RESOURCE; resource-pack --input DEFINITION_OR_PROJECT --out RESOURCE; resource-project --input RESOURCE --out PROJECT; resource-render --input RESOURCE --out WAV; new --name NAME [--preset ID] --out FILE; edit --input PROJECT --operations JSON --out FILE; validate --input PROJECT; render --input PROJECT --out WAV; fetch-sound --id ID [--url INDEX_URL] --out PROJECT; fetch-recording --id ID --url INDEX_URL --out RESOURCE; import-wav --audio WAV --metadata JSON --out PROJECT; instrument --manifest JSON --out PROJECT; lesson --id e01-a --out PROJECT. Outputs never overwrite files.');
   if (command === 'schema') return console.log(JSON.stringify(AUTHORING_SCHEMA, null, 2));
   if (['resource-validate','resource-pack','resource-project','resource-render'].includes(command)) {
     const bytes=await readFile(need('--input'));if(bytes.length>PACKAGE_BYTES)throw Error('Resource exceeds budget');
@@ -98,7 +99,13 @@ async function run() {
   }
   if (command === 'catalog') {
     const index = options['--url'] ? await fetchRemoteIndex(remoteIndexUrl(options['--url'])) : undefined;
-    return console.log(JSON.stringify({ presets: [], sounds: index?.entries.map(({ preview, ...entry }) => entry) ?? [] }));
+    const query = options['--query'] ?? '';
+    const sounds = index ? searchCatalog(index.entries.map(({ preview, ...entry }) => entry), query)
+      : searchCatalog(bundledCatalog, query);
+    return console.log(JSON.stringify({ presets: [], sounds }));
+  }
+  if (command === 'fetch-resource') {
+    return write(need('--out'), await packResource(await loadBundledResource(need('--id')), audioReader));
   }
   if (command === 'new') {
     if (options['--preset'] && !PRESETS.some(p => p.id === options['--preset'])) throw Error('Unknown preset');
@@ -124,6 +131,7 @@ async function run() {
     return console.log(JSON.stringify({ id: resource.id, version: resource.version, kind: resource.kind, listeningVerified: false }));
   }
   if (command === 'fetch-sound') {
+    if (!options['--url']) return save(resourceProject(await loadBundledResource(need('--id'))));
     const url = remoteIndexUrl(need('--url'));
     const index = await fetchRemoteIndex(url);
     const entry = index.entries.find(e => e.id === need('--id').replace(/^builtin:/, ''));

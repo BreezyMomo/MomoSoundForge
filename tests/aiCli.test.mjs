@@ -30,6 +30,25 @@ it('runs outside the repository, renders deterministically and refuses to overwr
   expect(JSON.parse((await run('validate', '--input', 'a.soundforge')).stdout).valid).toBe(true);
 });
 
+it('finds offline sounds by action and description, and renders a resource from its catalog ID', async () => {
+  const sounds = async query => JSON.parse((await run('catalog', '--query', query)).stdout).sounds;
+  const [coin] = await sounds('捡钱');
+  expect(coin.name).toBe('金币拾取');
+  expect((await sounds('pick up money'))[0].id).toBe(coin.id);
+  const doors = await sounds('门');
+  const axle = doors.find(e => e.names.en === 'Squeaky Axle');
+  expect(axle.description).toContain('门轴');
+  expect(doors.findIndex(e => e.name === '木门开合')).toBeLessThan(doors.indexOf(axle));
+  expect((await sounds('Wobble')).map(e => e.id)).toContain(axle.id);
+  await run('fetch-resource', '--id', coin.id, '--out', 'coin.sfresource');
+  await run('fetch-sound', '--id', coin.id, '--out', 'coin.soundforge');
+  await copyFile('node_modules/supersonic-scsynth-core/wasm/clockwork-scsynth.wasm', join(root, 'scripts/clockwork-scsynth.wasm'));
+  const preview = JSON.parse((await run('resource-render', '--input', 'coin.sfresource', '--out', 'coin.wav')).stdout);
+  expect(preview.peak).toBeGreaterThan(0);
+  expect(JSON.parse((await run('validate', '--input', 'coin.soundforge')).stdout).valid).toBe(true);
+  await expect(run('fetch-sound', '--id', 'bundled:missing', '--out', 'missing.soundforge')).rejects.toThrow();
+});
+
 it('imports PCM with provenance and diagnoses uncovered instrument notes', async () => {
   await run('new', '--preset', 'pickup', '--out', 'source.soundforge');
   await run('render', '--input', 'source.soundforge', '--out', 'source.wav');

@@ -11,6 +11,20 @@
 
 AI 的每批编辑只占一次撤销。你手动编辑后，旧快照不能再用于写入；AI 必须重新读取。关闭面板保持连接；点击断开或刷新页面会结束连接。多页面通过页面 ID 区分，Skill 要求先选择目标作品。
 
+## 让 AI 找到编辑器里的声音
+
+例如「找一个捡钱的声音，让我先听听」。连接页面后，AI 可用 `sound_catalog` 搜「捡钱」，取得「金币拾取」及其资源 ID。`sound_resources` 可以按同一 ID 读取具体源码和参数。搜「门」会匹配「尖轴吱响」的用途说明「门轴、旧轮和绳索受力」。目录结果会同时给出说明和可调参数，方便判断为什么命中。要加入作品，先读取当前快照，再把结果 ID 交给 `sound_edit`。
+
+如果 AI 客户端不连接网页，也可在「AI 工具 → 导出声音目录」下载 JSON，里面带有资源 ID、名称和说明。
+
+默认查询随附音库和已启用、已加载的订阅。用户明确要找自己的资源时，`sound_resources` 用 `scope: versions` 查此浏览器保存的调音版本，用 `scope: local` 查所选文件夹。离线 CLI 自带同一份 SuperCollider 音库，可以直接查找并导出试听。解压工具包后运行以下命令。
+
+```sh
+node scripts/cli.mjs catalog --query 捡钱
+node scripts/cli.mjs fetch-resource --id bundled:sc-coin-pickup --out coin.sfresource
+node scripts/cli.mjs resource-render --input coin.sfresource --out coin.wav
+```
+
 ## 内置能力
 
 - 原生创作：声音层、分组、时长、后处理、自动化、组合控件及乐器音符。试听与离线 WAV 使用同一引擎；采样随工程携带。

@@ -7,6 +7,15 @@ import { compileExpression, reservedVariables, type ExpressionContext } from './
 export type SynthParameter = { variable: string; name: string; min: number; max: number; step: number; default: number;
   bind?: "duration" | "cutoff" | "endFrequency"; scale?: "log"; ends?: Record<"zh" | "en", [string, string]> };
 
+export function formatSynthValue(p:SynthParameter, value:number) {
+  if (p.scale === "log") return Math.round(100 * Math.log(value / p.min) / Math.log(p.max / p.min)) + "%";
+  return p.bind === "duration" ? value.toFixed(2) + " s" : String(Number(value.toFixed(3)));
+}
+export function synthControlSummary(definition:SynthDefinition) {
+  return synthParameters(definition).slice(0,3).map(p =>
+    (p.name || p.variable) + " " + formatSynthValue(p,p.default)).join(" · ");
+}
+
 export type SynthDefaults = {
   wave: Wave; frequency: number; endFrequency: number;
   attack: number; release: number; decay: number; cutoff: number; drive: number;

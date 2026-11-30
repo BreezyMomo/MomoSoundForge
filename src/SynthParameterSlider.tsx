@@ -1,6 +1,6 @@
 import { Slider } from "@momo/workbench/react";
 import { language } from "./i18n";
-import type { SynthParameter } from "./synthesizers";
+import { formatSynthValue, type SynthParameter } from "./synthesizers";
 
 type Props = {
   parameter: SynthParameter;
@@ -22,8 +22,7 @@ export function SynthParameterSlider({parameter:p, value, disabled, onChange, on
   const ends = p.ends?.[language.interfaceLanguage().startsWith("zh") ? "zh" : "en"];
   const label = p.name || p.variable;
   return <div className="effect-control">
-    <div><strong>{label}</strong><output>{logarithmic ? position + "%" :
-      p.bind === "duration" ? value.toFixed(2) + " s" : Number(value.toFixed(3))}</output></div>
+    <div><strong>{label}</strong><output>{formatSynthValue(p,value)}</output></div>
     <Slider aria-label={label} thumbAlignment="center" disabled={disabled} value={[position]}
       min={logarithmic ? 0 : p.min} max={logarithmic ? 100 : p.max} step={logarithmic ? 1 : p.step}
       onValueChange={v => onChange(read(v))} onValueCommitted={v => onCommit?.(read(v))}/>

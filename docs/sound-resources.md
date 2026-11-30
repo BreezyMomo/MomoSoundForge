@@ -15,9 +15,9 @@
 
 ## 创建和使用
 
-点击左侧搜索框旁的 **管理资源** 打开统一管理窗口。顶栏和侧栏列表不再重复提供库管理区；资源卡片中的 **更多操作** 只处理该资源。侧栏与管理窗口共用内置及当前本地库的资源，按类型、来源、分类、名称搜索，支持收藏和最近使用。默认显示音源，录音逐份列出并显示总数，没有按乐器折叠或在卡片中切换录音的入口。搜索覆盖全部资源，首批显示 48 项，点击“继续显示”加载下一批。卡片上的主要操作随类型显示“用这份录音创作”“用它创作”“使用乐器写音符”“添加到作品”。内置乐器仍按现有音区提供，不自动扩充原录音范围。
+打开左侧 **声音资源库**，按名称、用途或参数找声音。搜「捡钱」会通过常见动作词找到「金币拾取」。搜「门」也会找到「尖轴吱响」，因为音库用途说明里写着「门轴、旧轮和绳索受力」。卡片默认展示可调参数；对这条音效，卡片显示「紧绷感、抖动」。先点卡片试听，再点 **调节** 或 **加入作品**。
 
-无需连接本地库即可创建、试听、导出或使用资源；只有保存入库需要选择文件夹。搜索时如有匹配但被类型筛选隐藏的乐器，会提供“查看乐器”入口。资源编辑器提供独立撤销和重做，不影响作品时间线。
+想保留某个合成音效的调法，在 **调节 → 保存为我的版本** 中命名，之后从来源 **我的版本（本机）** 找回。这个入口使用当前浏览器的网站存储。需要备份或跨设备时，导出 `.sfresource`。保存到自己选择的文件夹库是另一项操作。资源编辑器的撤销和重做只作用于正在编辑的资源。
 
 在 **管理资源 → 新建与导入** 中可以添加三类内容。
 
@@ -29,7 +29,7 @@
 
 作品工具栏的 **保存当前作品为资源** 会保存完整作品。在当前会话中，从本地库打开的作品可保存为原资源的新版本，也可另存新资源。新建、导入工程或切换库后会保存为新资源。
 
-合成器创建一个可调整时长和参数的合成声音；乐器创建空谱，随后在音符编辑器写旋律。内置资源修改后保存为自己的资源。有未保存修改时，关闭会在屏幕中央弹出确认窗口；“继续编辑”或 Esc 保留草稿，“放弃修改并关闭”只退出当前编辑窗口。
+合成音效加入作品后可继续调参数。乐器加入作品后会创建空乐谱，双击轨道片段即可写旋律。内置资源修改后保存为自己的资源。有未保存修改时，关闭会在屏幕中央弹出确认窗口；“继续编辑”或 Esc 保留草稿，“放弃修改并关闭”只退出当前编辑窗口。
 
 逐音符绑定只改变当前音符的当前行，轻弹与重弹不会互相覆盖。同一份录音绑定多个音符时只保存一份音频数据，各行的根音与增益保持独立。已有音域共用设置保持原样，新增单音设置优先负责这个音符；移除单音设置后会恢复使用共用声音。合成器保留生成器快照；录音复用原始音频并保留已设置的原始音高、调音和增益。例如 C3 录音绑定 C4 时自动升高一个八度，无需重新制作录音。未标记音高的录音保持原速；共享音域也不自动变调。音源在库中更新或删除，不会联动乐器里的副本。取消选择或取消创建不改变绑定；添加成功但绑定失败时，已保存的音源保留并提示重新选择。
 
@@ -83,7 +83,7 @@ sin(2*pi*phase + brightness*sin(6*pi*phase)*exp(-3*t))
 
 ## 用户与 AI 导入
 
-**导入资源文件…** 接受新的 `.sfresource` / `.soundforge` 完整依赖包；先校验并打开草稿供试听，不自动入库。同 ID 同内容复用，同 ID 不同内容拒绝。AI 编写的定义 JSON 先通过 CLI 的 `resource-pack` 封存。
+**导入文件** 接受音频、`.scd` 和 `.sfresource` / `.soundforge` 包。编辑器校验文件，打开草稿供试听。AI 编写的定义 JSON 可通过 CLI 的 `resource-pack` 封存。
 
 编辑器／AI 的定义 JSON 结构（交付时封装为 ZIP 依赖包）：
 
@@ -108,14 +108,14 @@ sin(2*pi*phase + brightness*sin(6*pi*phase)*exp(-3*t))
 离线创作工具支持：
 
 ```sh
-node cli.mjs schema
-node cli.mjs resource-validate --input fm-bell.sfsynth
-node cli.mjs resource-pack --input fm-bell.sfsynth --out fm-bell.sfresource
-node cli.mjs resource-render --input fm-bell.sfresource --out preview.wav
-node cli.mjs resource-project --input fm-bell.sfresource --out editable.soundforge
+node scripts/cli.mjs schema
+node scripts/cli.mjs resource-validate --input fm-bell.sfsynth
+node scripts/cli.mjs resource-pack --input fm-bell.sfsynth --out fm-bell.sfresource
+node scripts/cli.mjs resource-render --input fm-bell.sfresource --out preview.wav
+node scripts/cli.mjs resource-project --input fm-bell.sfresource --out editable.soundforge
 ```
 
-命令输出不覆盖文件。`resource-render` 产生临时试听；`resource-project` 对乐器创建空谱。MCP 的 `sound_resources` 查询内置或用户明确要求的本地资源，`sound_import_resource` 将资源作为新条目保存到已连接文件夹，要求新鲜作品 snapshot 和当前库 destination；不替用户选择文件夹，不修改作品或覆写资源。`sound_edit` 可用 `local:<ID>` 插入库资源。网页和 AI 共用校验与资源预算。
+`resource-render` 为乐器生成临时试听，`resource-project` 为乐器建立空谱。网页 AI 默认查询随附音库和已加载的订阅。用户要求查自己的资源时，`sound_resources` 可指定 `versions` 查询浏览器版本，或指定 `local` 查询已连接文件夹。`sound_import_resource` 凭当前快照和目录标识保存新条目。
 
 
 ## 本轮验证范围

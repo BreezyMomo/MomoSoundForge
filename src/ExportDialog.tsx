@@ -58,6 +58,7 @@ export function ExportDialog({
   const region = project.loopRegion;
   const tempo = projectTempo(project);
   const loopOnly = settings.loopOnly && !!region;
+  const silent = !!output && !preparing && !preparationError && output.peak === 0;
   return (
     <Dialog
       open={open}
@@ -223,6 +224,9 @@ export function ExportDialog({
         </p>
         <p className="wb:text-muted-foreground">{t("pro.exportHelp")}</p>
         {encodingStatus && <p role="status">{t(encodingStatus)}</p>}
+        {silent && <p id="export-silent-notice" role="status" className="export-silent-notice">
+          {t("export.silentNotice")}
+        </p>}
         <div className="wb:flex wb:flex-wrap wb:gap-2">
           <Button
             variant="outline"
@@ -233,9 +237,10 @@ export function ExportDialog({
           </Button>
           <Button
             disabled={busy || preparing || !!preparationError || !output}
+            aria-describedby={silent ? "export-silent-notice" : undefined}
             onClick={onExport}
           >
-            {t("export.downloadFormat", settings.format.toUpperCase())}
+            {t(silent ? "export.downloadSilent" : "export.downloadFormat", settings.format.toUpperCase())}
           </Button>
           <Button
             variant="outline"
@@ -255,7 +260,7 @@ export function ExportDialog({
               (20 * Math.log10(output.peak || 1e-9)).toFixed(1),
               (20 * Math.log10(output.rms || 1e-9)).toFixed(1),
             )}
-            {output.rms < 0.001 && " · " + t("pro.silentWarning")}
+            {!silent && output.rms < 0.001 && " · " + t("pro.silentWarning")}
             {output.gainReduction < 0.999 && " · " + t("pro.limitWarning")}
             {output.sourcePeak > 1 && " · " + t("pro.clipWarning")}
           </p>
