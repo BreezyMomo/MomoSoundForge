@@ -3,6 +3,13 @@ import { AudioPlayer } from "../src/audio";
 import type { RenderResult } from "../src/model";
 afterEach(() => vi.unstubAllGlobals());
 describe("audition cancellation", () => {
+  it("resumes an interrupted output on the next user audition", async () => {
+    const context = { state: "interrupted", resume: vi.fn(async () => {}) };
+    vi.stubGlobal("AudioContext", class { constructor() { return context; } });
+    const ready = new AudioPlayer().prepare();
+    expect(context.resume).toHaveBeenCalledOnce();
+    expect(await ready).toBe(context);
+  });
   it("starts at the requested offset, preserves pause position, and rebases loop changes", async () => {
     const sources: {
       start: ReturnType<typeof vi.fn>;

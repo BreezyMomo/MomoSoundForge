@@ -30,11 +30,14 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
       return;
     }
     setPlaying(key);
+    let failure = "error.audio";
     try {
-      const [result] = await Promise.all([
-        typeof source === "function" ? source() : "left" in source ? source : renderer.render(source),
-        player.prepare(),
-      ]);
+      await player.prepare();
+      if (ticket !== serial.current) return;
+      failure = "error.render";
+      const result = typeof source === "function" ? await source() : "left" in source ? source : await renderer.render(source);
+      if (ticket !== serial.current) return;
+      failure = "error.audio";
       if (
         await player.play(
           result,
@@ -48,10 +51,13 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
         )
       )
         setAudible(result);
-    } catch {
+    } catch (error) {
       if (ticket === serial.current) {
         stop();
-        report("error.render");
+        if (!(error instanceof DOMException && error.name === "AbortError")) {
+          report(error instanceof Error && ["error.scRuntime","error.scVersion","error.scSignal","error.renderBudget"].includes(error.message)
+            ? error.message : failure);
+        }
       }
     }
   }

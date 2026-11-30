@@ -1679,7 +1679,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     }
   }
   const resourceProps = {
-    project: history.project, targetName: project.name, ready: ready && !ioBusy, playback: playing ?? pendingPlayback,
+    project: history.project, targetName: project.name, ready: ready && !ioBusy, playback: playing ?? pendingPlayback, pendingPlayback,
     canInsert: project.inputs.length < 16,
     currentAssets: project.assets,
     onInsert: insertSound, onOpen: openResourceProject,
@@ -2544,12 +2544,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         initialDefinition={definitionEditor.initial} editInitial={definitionEditor.editInitial}
         partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
         stale={history.project !== definitionEditor.base}
-        onPreviewPhrase={definitionEditor.phraseRange && ((candidate, key) => {
+        onRenderPhrase={definitionEditor.phraseRange && (async candidate => {
           const next = projectWithBinding(candidate);
           const audition = originalAudition ? beforeSoundPolish(next, { path: definitionEditor.path, id: definitionEditor.id! }) : next;
           const range = definitionEditor.phraseRange!;
           phrasePlaybackStart.current = range.start;
-          void play(async () => makeLoop(await renderer.current!.render(audition), { ...range, crossfade: 0 }), key);
+          return makeLoop(await renderer.current!.render(audition), { ...range, crossfade: 0 });
         })}
         onClose={() => { stop(); setDefinitionEditor(undefined); }}
         onInsert={(p,kind) => {

@@ -166,7 +166,7 @@ export class AudioPlayer {
   }
   async prepare() {
     this.context ??= new AudioContext();
-    if (this.context.state === "suspended") await this.context.resume();
+    if (this.context.state !== "running") await this.context.resume();
     return this.context;
   }
   async play(

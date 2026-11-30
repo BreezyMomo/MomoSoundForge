@@ -34,7 +34,7 @@ import { type RecordingSummary } from './recordingSources';
 import './resources.css';
 
 type Props = {
-  project: Project; ready: boolean; playback: string|null; saveHost?:HTMLElement|null;
+  project: Project; ready: boolean; playback: string|null; pendingPlayback?: string|null; saveHost?:HTMLElement|null;
   targetName?: string;
   currentAssets?: Project['assets'];
   standalone?: boolean;
@@ -50,7 +50,7 @@ type Props = {
   initialDefinition?:SoundDefinition;
   editInitial?:boolean;
   partNotes?: import('./instruments').NoteEvent[];
-  onPreviewPhrase?: (definition: InstrumentDefinition, playbackKey: string) => void;
+  onRenderPhrase?: (definition: InstrumentDefinition) => Promise<RenderResult>;
   sourceSelection?: { note:string; onSelect:(resource:SoundResource)=>Promise<void>|void };
 };
 function fresh(kind:'synth'|'instrument'):SoundResource {
@@ -201,9 +201,9 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     try{return await c.load(complete,{signal:controller.signal,onProgress:p=>{if(alive.current)setLoadProgress({...p,name:c.name});}});}
     finally{if(loadController.current===controller)loadController.current=null;if(alive.current)setLoadProgress(null);}
   };
-  const previewPhrase = bindingType === 'instrument' ? props.onPreviewPhrase : undefined;
-  const previewDisabled = busy || !ready || (!!previewPhrase && !!stale);
-  const previewKey = (card: Card) => (previewPhrase ? 'phrase-preview-' : 'resource-preview-') + card.key;
+  const renderPhrase = bindingType === 'instrument' ? props.onRenderPhrase : undefined;
+  const previewDisabled = busy || !ready || (!!renderPhrase && !!stale);
+  const previewKey = (card: Card) => (renderPhrase ? 'phrase-preview-' : 'resource-preview-') + card.key;
   const clipAudio=(key:string,resource:SoundResource,values:TrialValues) =>
     renderTrial(JSON.stringify([key,values]),applyTrial(resource,values),onRender);
   async function downloadClip(key:string,resource:SoundResource,values:TrialValues) {
@@ -211,32 +211,36 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     if(alive.current)download(encodeWav(audio),safeFilename(resource.name)+'.wav','audio/wav');
   }
   function togglePreview(card: Card) {
-    if (previewDisabled) return;
     const key = previewKey(card);
     if (playback === key) { onStop(); return; }
+    if (previewDisabled) return;
     void run(async () => {
       remember(card.key);
-      const resource = await loadCard(card, !!previewPhrase);
-      if (!alive.current) return;
-      if (previewPhrase) {
-        const candidate = parseDefinition(resource.payload);
-        if (candidate.schema !== 'momo.instrument/v1') throw Error('definition.typeMismatch');
-        previewPhrase(candidate, key);
-        const missing = props.partNotes?.filter(n => noteCoverageIssue(candidate.instrument, n)).length;
-        if (missing) setStatus(t('grid.uncovered', missing));
-      } else {
+      const loading = loadCard(card, !!renderPhrase);
+      // Start Web Audio in the click handler, even when fetching the definition takes longer than the gesture.
+      props.onAudition(async () => {
+        const resource = await loading;
+        if (!alive.current) throw new DOMException('Closed', 'AbortError');
+        if (renderPhrase) {
+          const candidate = parseDefinition(resource.payload);
+          if (candidate.schema !== 'momo.instrument/v1') throw Error('definition.typeMismatch');
+          const missing = props.partNotes?.filter(n => noteCoverageIssue(candidate.instrument, n)).length;
+          if (missing) setStatus(t('grid.uncovered', missing));
+          return renderPhrase(candidate);
+        }
         const id=trialKey(card);
-        props.onAudition(()=>clipAudio(id,resource,libraryTrials.get(id)??{}),key);
-      }
+        return clipAudio(id,resource,libraryTrials.get(id)??{});
+      },key);
+      await loading;
     });
   }
   function cardPreview(card: Card) {
     const active = playback === previewKey(card);
     const iconLabel = adjustableCard(card) ? card.name : undefined;
-    const action = t(active ? 'resources.stop' : previewPhrase ? 'grid.previewPhrase' : 'resources.listen');
+    const action = t(active ? 'resources.stop' : renderPhrase ? 'grid.previewPhrase' : 'resources.listen');
     return <Button variant={iconLabel ? "ghost" : "outline"} size={iconLabel ? "icon-sm" : "default"}
       aria-label={iconLabel ? action + ' · ' + iconLabel : undefined} title={iconLabel ? action : undefined}
-      disabled={previewDisabled} aria-pressed={active}
+      disabled={previewDisabled && !active} aria-pressed={active}
       onClick={() => togglePreview(card)}>{iconLabel ? (active ? <Square size={14}/> : <Play size={14}/>) : action}</Button>;
   }
   const actionLabel = sourceSelection ? t('instrument.bind',sourceSelection.note)
@@ -424,7 +428,8 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       </header>
       <div className="resource-badges"><span>{t(libraryKind(c)==='effect'?'add.effects':c.kind==='instrument'?'resources.instrument':'phrase.clip')}</span>
         <span>{c.source==='engine'?c.description:c.sourceLabel??t('resources.'+c.source)}</span>{c.entry&&<span>{t('resources.version',c.entry.version)}</span>}
-        {libraryTrials.has(trialKey(c))&&<span>{t('resources.trialAdjusted')}</span>}</div>
+        {libraryTrials.has(trialKey(c))&&<span>{t('resources.trialAdjusted')}</span>}
+        {props.pendingPlayback === previewKey(c) && <span role="status">{t('resources.preparingPreview')}</span>}</div>
       {c.versionEntry && <VersionControls entry={c.versionEntry}/>}
       {c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}
       {c.description && c.source!=='engine' && <p className="field-help">{c.description}</p>}{c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{actionLabel}</Button></div></div>)}</div></details>}<div className="button-group">

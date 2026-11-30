@@ -38,7 +38,7 @@ export default function StudioLibrary({audio, onAdd}: {
   }
   return <section className="sf-home sf-library">
     <h1>{t("studio.library")}</h1>
-    <SoundLibrary standalone project={scope} ready playback={audio.playing}
+    <SoundLibrary standalone project={scope} ready playback={audio.playing} pendingPlayback={audio.audible ? null : audio.playing}
       onPreview={(p,key)=>void audio.audition(key,p)} onStop={audio.stop}
       onAudition={(getAudio,key)=>void audio.audition(key,getAudio)}
       onRender={p=>audio.renderer.render(p)} onImportAudio={async file=>(await decodeAudioFile(audio.player,file)).asset}

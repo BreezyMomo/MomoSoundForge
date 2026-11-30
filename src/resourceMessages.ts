@@ -1,5 +1,6 @@
 export const RESOURCE_MESSAGES: Record<string,[string,string]> = {
  'resources.trialAdjusted':['已调节','Adjusted'],
+ 'resources.preparingPreview':['正在准备试听…','Preparing preview…'],
  'resources.addDestination':['将「{0}」加入哪个作品？','Add “{0}” to which project?'],
  'resources.versionStorage':['无法访问本浏览器的版本存储。请检查可用空间和网站存储权限。','Browser version storage is unavailable. Check available space and site storage permissions.'],
  'resources.target':['加入到「{0}」','Adding to “{0}”'],
