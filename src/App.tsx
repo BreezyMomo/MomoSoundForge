@@ -17,7 +17,7 @@ import { PHRASE_BEATS, writePhrase } from './phraseEditing';
 import { shouldLoopPlayback } from './playback';
 import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
-import { Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
+import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
 import { HelpDialog } from "./HelpDialog";
 import { SupportDialog } from "./SupportDialog";
@@ -135,6 +135,16 @@ import {
 import { language, t, useLanguage } from "./i18n";
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
+function draftFailureStatus(error: unknown, fallback = "status.draftUnsaved") {
+  if (error instanceof DOMException) {
+    switch (error.name) {
+      case "VersionError": return "status.draftVersion";
+      case "InvalidStateError": return "status.draftClosed";
+      case "QuotaExceededError": return "status.draftQuota";
+    }
+  }
+  return fallback;
+}
 const db = (v: number) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : "−∞");
 export default function App({ initialProject, draftKey = "current", initialPanel, initialOrigin, initialInsert, onNewWork, onHome, offline = false }: {
   offline?: boolean;
@@ -158,6 +168,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const pendingInsert = useRef(initialInsert);
   const switchingWork = useRef(false);
   const pendingDraft = useRef<Project | null>(null);
+  const returningHome = useRef(false);
+  const homeButton = useRef<HTMLButtonElement>(null);
+  const keepEditingButton = useRef<HTMLButtonElement>(null);
+  const [leaveFailure, setLeaveFailure] = useState("");
   const projectTitleInput = useRef<HTMLInputElement>(null);
   const savedSnapshot = useRef<Project | null>(null);
   const savingDraft = useRef<{snapshot:Project; promise:Promise<void>} | null>(null);
@@ -483,7 +497,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }, [flash]);
   const persistDraft = useCallback(async (snapshot:Project) => {
     const writer = draftWriter.current;
-    if (!writer) throw Error("status.unavailable");
+    if (!writer) throw new DOMException("Draft writer unavailable", "InvalidStateError");
     if (savingDraft.current?.snapshot === snapshot) return savingDraft.current.promise;
     if (!savingDraft.current && savedSnapshot.current === snapshot) return;
     const previousKey = writer.key;
@@ -501,6 +515,32 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     savingDraft.current = {snapshot,promise};
     return promise;
   }, [flash]);
+  async function returnHome() {
+    if (!onHome || returningHome.current) return;
+    returningHome.current = true;
+    try {
+      if (ready) {
+        let snapshot: Project;
+        do {
+          snapshot = rootCurrent.current;
+          await persistDraft(snapshot);
+          if (!alive.current) return;
+        } while (snapshot !== rootCurrent.current);
+      }
+    } catch (error) {
+      if (alive.current) {
+        const reason = draftFailureStatus(error);
+        setSaveState(reason);
+        setLeaveFailure(reason);
+      }
+      return;
+    }
+    onHome(rootCurrent.current);
+  }
+  function keepEditing() {
+    returningHome.current = false;
+    setLeaveFailure("");
+  }
   useEffect(() => {
     alive.current = true;
     renderer.current = createRenderer();
@@ -508,8 +548,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     let cancelled = false;
     const flush = () => {
       const snapshot = pendingDraft.current;
-      if (snapshot) void persistDraft(snapshot).catch(() => {
-        if (!cancelled) setSaveState("status.unavailable");
+      if (snapshot && !returningHome.current) void persistDraft(snapshot).catch(error => {
+        if (!cancelled) setSaveState(draftFailureStatus(error));
       });
     };
     // If reload interrupts conflict resolution, this tab can still resume its own copy.
@@ -557,8 +597,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         setSaveState("status.local");
         setReady(true);
       })
-      .catch(() => {
-        if (!cancelled) setSaveState("status.unavailable");
+      .catch(error => {
+        if (!cancelled) setSaveState(draftFailureStatus(error, "status.draftRestoreFailed"));
       });
     if (initialPanel) manager.current?.show(initialPanel === "notes" ? "editor" : initialPanel);
     return () => {
@@ -597,10 +637,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     setSaveState("status.saving");
     let cancelled = false;
     const timer = window.setTimeout(() => {
+      if (returningHome.current) return;
       void persistDraft(history.project).then(() => {
         if (!cancelled) setSaveState("status.local");
-      }).catch(() => {
-        if (!cancelled) setSaveState("status.unavailable");
+      }).catch(error => {
+        if (!cancelled) setSaveState(draftFailureStatus(error));
       });
     }, 400);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -729,7 +770,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         if (token === playToken.current)
           flash(
             error instanceof Error &&
-              ["library.builtinLoadError","error.scRuntime","error.scVersion","error.scSignal","error.renderBudget"].includes(error.message)
+              ["library.builtinLoadError","error.scRuntime","error.scVersion","error.scSignal","error.renderBudget","definition.missingDrumPiece"].includes(error.message)
               ? error.message
               : phase === "render"
                 ? "error.render"
@@ -2229,10 +2270,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </span>
         </div>
         <div className="header-actions">
-          {onHome && <button className="text-button" disabled={ioBusy} onClick={async () => {
-            try { if (ready) await persistDraft(rootCurrent.current); onHome(rootCurrent.current); }
-            catch { flash("status.unavailable"); }
-          }}>{t("studio.home")}</button>}
+          {onHome && <button ref={homeButton} className="text-button" disabled={ioBusy} onClick={returnHome}>{t("studio.home")}</button>}
           <button
             className="icon-button"
             disabled={!history.past.length}
@@ -2417,13 +2455,29 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       </main>
       <footer className="statusbar">
         <span
-          className={saveState === "status.unavailable" ? "error-status" : ""}
+          className={saveState.startsWith("status.draft") ? "error-status" : ""}
         >
           <Check size={12} />
           {t(saveState)}
         </span>
         <span>{t(offline?"studio.offline":"app.version")}</span>
       </footer>
+      {onHome && leaveFailure && <Dialog open onOpenChange={open => { if (!open) keepEditing(); }}>
+        <DialogContent className="resource-close-confirmation" role="alertdialog" showCloseButton={false}
+          initialFocus={keepEditingButton} finalFocus={homeButton}>
+          <DialogHeader>
+            <DialogTitle>{t("draft.leaveTitle")}</DialogTitle>
+            <DialogDescription>{t(leaveFailure)} {t("draft.leaveConsequence")}</DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="resource-close-actions">
+            <Button ref={keepEditingButton} variant="outline" onClick={keepEditing}>{t("resources.keep")}</Button>
+            <Button variant="destructive" onClick={() => {
+              pendingDraft.current = null;
+              onHome(rootCurrent.current);
+            }}>{t("draft.leaveWithoutSaving")}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>}
       <input
         type="file"
         hidden

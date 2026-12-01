@@ -64,6 +64,9 @@
 .grid-tick { font-size:10px; height:15px; }
 .phrase-key,.instrument-pads button { min-height:30px; border:1px solid var(--ui-line); background:var(--ui-panel); color:var(--ui-text); font-size:12px; }
 .phrase-key { min-height:20px; justify-content:flex-end; padding:0 6px; border:none; background:var(--tree-row-background); font-size:11px; }
+.grid-row-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.custom-grid-controls { width:fit-content; max-width:100%; }
+.custom-grid-controls:empty { display:none; }
 .grid-event { position:absolute; height:17px; min-width:2px; display:flex; z-index:1; border-radius:4px; background:var(--ui-accent); overflow:hidden; }
 .grid-event.picked,.grid-event:focus-within { outline:2px solid var(--ui-text); outline-offset:0; z-index:2; }
 .grid-event.unmapped { background:#85421c; }

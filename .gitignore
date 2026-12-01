@@ -4,6 +4,8 @@ test-results/
 .taste-skill/
 *.log
 .cache/
+.env*.local
+/exports/instrument-calibration/
 __pycache__/
 
 # Generated deployment artifacts.

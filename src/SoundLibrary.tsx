@@ -5,7 +5,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom';
 import { Button, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@momo/workbench/react';
 import { ChevronDown, Ellipsis, Grid2X2, List, Play, Plus, Settings2, Square } from 'lucide-react';
-import { bundledEntries } from './bundledLibrary';
+import { bundledCredits, bundledEntries } from './bundledLibrary';
 import { resourceSearch, suggestedSearches } from './resourceSearch';
 import { applyTrial, libraryAudioCache, libraryTrials, type TrialValues } from './libraryAudition';
 import { encodeWav } from './engine';
@@ -21,8 +21,8 @@ import { type GenerationMethod, resourceFromDefinition, resourceFromProject, res
 import { resourceOrigin, type ResourceOrigin } from './resourceOrigin';
 import { ResourceEditor, resourceError } from './ResourceEditor';
 import { uid, type Project, type RenderResult, type SampleAsset } from './model';
-import { noteTrackDefinition, parseDefinition, synthFromPlayer, type SoundDefinition, type InstrumentDefinition } from './soundDefinitions';
-import { PIANO_KEY_RANGE, setInstrumentRange } from './instrumentEditing';
+import { parseDefinition, remapDrumNotes, synthFromPlayer, type SoundDefinition, type InstrumentDefinition } from './soundDefinitions';
+import { performanceEditorOptions, performanceEditorText, type PerformanceEditor } from './performanceEditors';
 import { download, safeFilename } from './storage';
 import { Waveform } from './Waveform';
 import { SOUND_CATEGORIES, rememberSound } from './libraryPreferences';
@@ -53,16 +53,8 @@ type Props = {
   onRenderPhrase?: (definition: InstrumentDefinition) => Promise<RenderResult>;
   sourceSelection?: { note:string; onSelect:(resource:SoundResource)=>Promise<void>|void };
 };
-function fresh(kind:'synth'|'instrument'):SoundResource {
-  if(kind==='synth')return resourceFromDefinition({...structuredClone(BASIC_SYNTH),id:uid(),name:t('definition.untitledSynth')});
-  const bell=authoredSynth(STARTER_SC_SOURCE,t('instrument.starterBell'),uid());
-  const definition=noteTrackDefinition(bell);
-  definition.instrument.name=t('definition.untitledInstrument');
-  Object.assign(definition.instrument.regions[0],{playback:'one-shot',releaseSeconds:1});
-  return resourceFromDefinition(setInstrumentRange(definition,PIANO_KEY_RANGE.low,PIANO_KEY_RANGE.high));
-}
 type LibraryKind='effect'|'instrument'|'sound';
-type Card = {role?:'effect'|'instrument';search?:string;names?:string[];generation?:GenerationMethod;key:string;relatedKeys?:string[];name:string;kind:ResourceKind;source:'versions'|'local'|'remote'|'engine'|'project';sourceLabel?:string;contentId?:string;category:string;description:string;preview:number[];load:(complete?:boolean,options?:RemoteLoadOptions)=>Promise<SoundResource>;entry?:ResourceEntry;versionEntry?:ResourceEntry;recording?:RecordingSummary;variants?:Card[]};
+type Card = {credits?:string;role?:'effect'|'instrument';search?:string;names?:string[];generation?:GenerationMethod;key:string;relatedKeys?:string[];name:string;kind:ResourceKind;source:'versions'|'local'|'remote'|'engine'|'project';sourceLabel?:string;contentId?:string;category:string;description:string;preview:number[];load:(complete?:boolean,options?:RemoteLoadOptions)=>Promise<SoundResource>;entry?:ResourceEntry;versionEntry?:ResourceEntry;recording?:RecordingSummary;variants?:Card[]};
 function libraryKind(card:Card):LibraryKind {
   if(card.role)return card.role;
   if(card.kind==='synth'||card.kind==='recording')return 'effect';
@@ -170,7 +162,17 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const run=async(fn:()=>Promise<void>|void)=>{if(busy)return;setBusy(true);setError('');setStatus('');try{await fn();}catch(e){if((e as DOMException).name!=='AbortError'&&alive.current)setError(resourceError(e));}finally{if(alive.current){setBusy(false);setLoadProgress(null);}}};
   const remember=(key:string)=>setPreferences(p=>({...p,recent:rememberSound(p.recent,key)}));
   const openEditor=(resource:SoundResource,owned=false,base=latest.current,current=false)=>setEditor({resource,owned,base,current});
-  const newInstrument=()=>setEditor({resource:fresh('instrument'),owned:false,base:latest.current,newInstrument:true});
+  const newInstrument=(mode:PerformanceEditor)=>void run(async()=>{
+    const base=latest.current;
+    const definition=await mode.create();
+    if(definition.instrument.performance?.kind!==mode.id) throw Error('resources.invalid');
+    const resource=resourceFromDefinition(definition);
+    if(!alive.current)return;
+    if(base!==latest.current)throw Error('error.scopeChanged');
+    setEditor({resource,owned:false,base,newInstrument:true});
+  });
+  const instrumentOptions=performanceEditorOptions().map(mode=>
+    <DropdownMenuItem key={mode.id} onClick={()=>newInstrument(mode)}>{performanceEditorText(mode,mode.nameKey)}</DropdownMenuItem>);
   const openScSource=(source:string,name:string)=>openEditor(resourceFromDefinition(authoredSynth(source,name,uid())));
   const useResource=async(r:SoundResource,base:Project=latest.current)=>{
     if(stale||base!==latest.current)throw Error('error.scopeChanged');
@@ -196,7 +198,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     }
   }
   const loadCard=async(c:Card,complete=true)=>{
-    if(c.source!=='remote')return c.load(complete);
+    if(c.source!=='remote' && !(c.source==='engine' && c.generation!=='synth'))return c.load(complete);
     const controller=new AbortController();loadController.current=controller;
     try{return await c.load(complete,{signal:controller.signal,onProgress:p=>{if(alive.current)setLoadProgress({...p,name:c.name});}});}
     finally{if(loadController.current===controller)loadController.current=null;if(alive.current)setLoadProgress(null);}
@@ -224,7 +226,11 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
         if (renderPhrase) {
           const candidate = parseDefinition(resource.payload);
           if (candidate.schema !== 'momo.instrument/v1') throw Error('definition.typeMismatch');
-          const missing = props.partNotes?.filter(n => noteCoverageIssue(candidate.instrument, n)).length;
+          const previous = props.initialDefinition;
+          const notes = previous?.schema === 'momo.instrument/v1'
+            ? remapDrumNotes(props.partNotes ?? [], previous.instrument, candidate.instrument)
+            : props.partNotes;
+          const missing = notes?.filter(n => noteCoverageIssue(candidate.instrument, n)).length;
           if (missing) setStatus(t('grid.uncovered', missing));
           return renderPhrase(candidate);
         }
@@ -254,10 +260,12 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     // Keep existing favorite and recent keys while browsing one offline catalog.
     const key=entry.libraryKey??(starter?'starter-'+starter:entry.id);
     return {key,contentId:entry.contentId,kind:entry.kind,role:entry.role,name:entry.names[english?'en':'zh'],category,
-      names:Object.values(entry.names),source:'engine',sourceLabel:'SuperCollider',description:entry.describe(english),search:entry.search,generation:'synth',preview:[],
-      load:async()=>starter&&props.partNotes?.length
+      names:Object.values(entry.names),source:'engine',sourceLabel:entry.generation==='synth'?'SuperCollider':t('library.builtin'),
+      description:entry.generation==='mixed'?t('phrase.mixedInstrument'):entry.describe(english),search:entry.search,generation:entry.generation,preview:[],
+      credits:entry.generation!=='synth' && bundledCredits ? bundledCredits+'#'+entry.id : undefined,
+      load:async(complete,options)=>starter&&props.partNotes?.length&&entry.generation==="synth"
         ? {...resourceFromDefinition(createStarterVoice(starter,props.partNotes)),category}
-        : entry.load(english)
+        : entry.load(english,complete,options)
     };
   });
   const projectSources=sourceSelection ? projectSynthCards(project) : [];
@@ -317,7 +325,10 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     {!props.standalone && !sourceSelection && (!bindingType || props.newInstrumentTrack) && <p className="resource-target" title={props.targetName??project.name}>{t("resources.target",props.targetName??project.name)}</p>}
     <div className="resource-browser-top"><label className="resource-field"><input aria-label={t('resources.search')} placeholder={t('resources.search')} value={query} onChange={e=>setQuery(e.target.value)}/></label>
       {props.onManage&&<Button variant="outline" aria-haspopup="dialog" disabled={!ready||busy} onClick={()=>{onStop();props.onManage!();}}>{t('resources.manage')}</Button>}
-      {props.selectionOnly&&bindingType==='instrument'&&<Button size="sm" variant="outline" disabled={busy||!!stale} onClick={newInstrument}>{t('definition.newInstrument')}</Button>}
+      {props.selectionOnly&&bindingType==='instrument'&&<DropdownMenu>
+        <DropdownMenuTrigger render={<Button size="sm" variant="outline"/>} disabled={busy||!!stale}>{t('definition.newInstrument')}<ChevronDown size={12}/></DropdownMenuTrigger>
+        <DropdownMenuContent align="end">{instrumentOptions}</DropdownMenuContent>
+      </DropdownMenu>}
       {props.expanded&&<div className="resource-library-tools">
         <DropdownMenu>
           <DropdownMenuTrigger render={<Button size="sm" variant="outline"/>} disabled={busy}>
@@ -327,11 +338,14 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
             {(!bindingType||bindingType==='synth')&&<DropdownMenuSub>
               <DropdownMenuSubTrigger>{t('resources.newSource')}</DropdownMenuSubTrigger>
               <DropdownMenuSubContent>
-                <DropdownMenuItem onClick={()=>openEditor(fresh('synth'))}>{t('resources.sourceControls')}</DropdownMenuItem>
+                <DropdownMenuItem onClick={()=>openEditor(resourceFromDefinition({...structuredClone(BASIC_SYNTH),id:uid(),name:t('definition.untitledSynth')}))}>{t('resources.sourceControls')}</DropdownMenuItem>
                 <DropdownMenuItem onClick={()=>openScSource(STARTER_SC_SOURCE,t('resources.scUntitled'))}>{t('resources.sourceCode')}</DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>}
-            {!sourceSelection&&(!bindingType||bindingType==='instrument')&&<DropdownMenuItem onClick={newInstrument}>{t('definition.newInstrument')}</DropdownMenuItem>}
+            {!sourceSelection&&(!bindingType||bindingType==='instrument')&&<DropdownMenuSub>
+              <DropdownMenuSubTrigger>{t('definition.newInstrument')}</DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>{instrumentOptions}</DropdownMenuSubContent>
+            </DropdownMenuSub>}
             <DropdownMenuItem disabled={!ready} title={t('resources.importHint')} onClick={()=>file.current?.click()}>{t('resources.import')}</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -430,6 +444,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
         <span>{c.source==='engine'?c.description:c.sourceLabel??t('resources.'+c.source)}</span>{c.entry&&<span>{t('resources.version',c.entry.version)}</span>}
         {libraryTrials.has(trialKey(c))&&<span>{t('resources.trialAdjusted')}</span>}
         {props.pendingPlayback === previewKey(c) && <span role="status">{t('resources.preparingPreview')}</span>}</div>
+      {c.credits && <a className="field-help" href={c.credits} target="_blank" rel="noopener noreferrer">{t('help.sampleSources')}</a>}
       {c.versionEntry && <VersionControls entry={c.versionEntry}/>}
       {c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}
       {c.description && c.source!=='engine' && <p className="field-help">{c.description}</p>}{c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{actionLabel}</Button></div></div>)}</div></details>}<div className="button-group">

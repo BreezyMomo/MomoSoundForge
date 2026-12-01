@@ -16,6 +16,7 @@ import {
   DialogClose,
 } from "@momo/workbench/react";
 import { t, useLanguage } from "./i18n";
+import { bundledCredits } from "./bundledLibrary";
 
 const repository = "https://github.com/BreezyMomo/MomoSoundForge";
 
@@ -66,7 +67,7 @@ export function HelpDialog() {
             <section>
               <h3>{t("help.resources")}</h3>
               <div className="sound-help-links">{(section === "license" ? [
-                { key: "help.sampleSources", href: `${repository}/tree/main/samples` },
+                ...(bundledCredits ? [{ key: "help.sampleSources", href: bundledCredits }] : []),
                 { key: "help.scSource", href: "./licenses/supercollider/SOURCE.md" },
                 { key: "help.thirdParty", href: `${repository}/blob/main/THIRD_PARTY_NOTICES.md` },
               ] : links).map(link => <a key={link.key} href={link.href} target="_blank" rel="noopener noreferrer">{t(link.key)}<ExternalLink size={14} aria-hidden="true" /></a>)}</div>

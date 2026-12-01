@@ -5,6 +5,7 @@ import { BUILTIN_MESSAGES } from "./builtinMessages";
 import { t, language } from "./i18n";
 import { localizedArticulationName } from './articulationNames';
 import { pitchName } from "./noteEditing";
+import { getPerformanceEditor } from "./performanceEditors";
 import {
   noteCoverageIssue,
   playableNoteCandidates,
@@ -49,16 +50,19 @@ export function NoteCoverageNotice({
   const candidates = playableNoteCandidates(instrument, note);
   useEffect(() => setSelected("0"), [instrument?.id, note.id, note.midi, note.velocity, note.articulation]);
   if (!issue) return null;
+  const editor = getPerformanceEditor(instrument);
+  const english = !language.interfaceLanguage().startsWith("zh");
+  const rowName = (midi: number) => instrument ? editor.label(instrument, midi, english) : pitchName(midi);
   const choice = candidates[Number(selected)] ?? candidates[0];
   return (
     <div className="note-coverage-notice" role="status">
-      <p>{t(`note.coverage.${issue}`)}</p>
+      <p>{t(editor.layout === "lanes" && issue === "pitch" ? "grid.laneUnavailable" : `note.coverage.${issue}`)}</p>
       {choice && (
         <>
           <p>
             {t(
               "note.coverage.proposal",
-              pitchName(choice.midi),
+              rowName(choice.midi),
               velocityPercent(choice.velocity),
               articulationName(choice.articulation, instrument),
             )}
@@ -69,7 +73,7 @@ export function NoteCoverageNotice({
               value={selected}
               items={candidates.map((candidate, index) => ({
                 value: String(index),
-                label: `${pitchName(candidate.midi)} · ${velocityPercent(candidate.velocity)}% · ${articulationName(candidate.articulation, instrument)}`,
+                label: `${rowName(candidate.midi)} · ${velocityPercent(candidate.velocity)}% · ${articulationName(candidate.articulation, instrument)}`,
               }))}
               onValueChange={setSelected}
             />

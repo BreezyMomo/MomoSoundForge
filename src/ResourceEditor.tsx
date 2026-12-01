@@ -9,6 +9,7 @@ import { parseResource, resourceProject, type SoundResource } from './soundResou
 import type { InstrumentDefinition } from './soundDefinitions';
 import { uid, type Project, type RenderResult } from './model';
 import { InstrumentEditor, InstrumentRangeControls, type ChooseInstrumentSource } from './InstrumentEditor';
+import { getPerformanceEditor } from './performanceEditors';
 import { editInstrumentCode, instrumentCodeProgram, sharedInstrumentVoice } from './instrumentEditing';
 import { download, safeFilename } from './storage';
 import { SOUND_CATEGORIES } from './libraryPreferences';
@@ -36,8 +37,12 @@ export function ResourceEditor({initial,currentAssets,owned=false,newInstrument=
   const draft=history.present, dirty=draft!==history.baseline;
   const instrument=draft.kind==='instrument'?draft.payload as InstrumentDefinition:undefined;
   const emptyInstrument=instrument && !instrument.instrument.regions.length;
-  const instrumentProgram=useMemo(()=>instrument?.instrument.regions[0]?.synth?.scProgram?.voice==='authored-v1'
-    ? instrumentCodeProgram(sharedInstrumentVoice(instrument)) : undefined,[instrument]);
+  const performanceEditor=instrument && getPerformanceEditor(instrument.instrument);
+  const customAuthor=!!performanceEditor?.authorComponent;
+  const padLayout=performanceEditor?.authoring==='drum-pads';
+  const pitchAuthor=!!performanceEditor && !padLayout && !customAuthor;
+  const instrumentProgram=useMemo(()=>pitchAuthor&&instrument?.instrument.regions[0]?.synth?.scProgram?.voice==='authored-v1'
+    ? instrumentCodeProgram(sharedInstrumentVoice(instrument)) : undefined,[instrument,pitchAuthor]);
   const [codeOpen,setCodeOpen]=useState(false);
   const codeFile=useRef<HTMLInputElement>(null);
   const codeField=useRef<HTMLTextAreaElement>(null);
@@ -139,13 +144,13 @@ export function ResourceEditor({initial,currentAssets,owned=false,newInstrument=
     <header className="resource-header"><DialogTitle>{instrument?t(newInstrument&&!isOwn?'definition.newInstrument':'grid.editInstrument'):authored?t('resources.scSource'):t('resources.edit')+' · '+t('resources.'+draft.kind)}</DialogTitle><Button ref={closeButton} variant="ghost" onClick={close} disabled={busy}>{t('resources.close')}</Button></header>
     <div className="button-group resource-history"><Button variant="outline" disabled={busy||!history.past.length} onClick={()=>travel()}>{t("resources.undo")}</Button><Button variant="outline" disabled={busy||!history.future.length} onClick={()=>travel(true)}>{t("resources.redo")}</Button></div>
     <div className="resource-editor-scroll"><fieldset disabled={busy} className="resource-editor-fields">
-      {(!authored||instrument&&!editingInstrumentCode)&&<p>{t('resources.'+draft.kind+'Help')}</p>}
+      {!customAuthor&&(!authored||instrument&&!editingInstrumentCode)&&<p>{t(padLayout?'instrument.kitHelp':'resources.'+draft.kind+'Help')}</p>}
       {draft.kind==='instrument'&&Object.values((draft.payload as InstrumentDefinition).assets).some(a=>a.reference)&&<p className="field-help">{t('resources.referencedInstrument')}</p>}
       <div className={draft.kind==='instrument'?'instrument-name-field':'resource-metadata'}>
         <label className="resource-field"><span>{t('resources.name')}</span><input maxLength={120} value={draft.name} onChange={e=>change({...draft,name:e.target.value})}/></label>
         {draft.kind!=='instrument'&&<label className="resource-field"><span>{t('resources.category')}</span><input maxLength={120} value={SOUND_CATEGORIES.includes(draft.category as never)?t('library.'+draft.category):draft.category} onChange={e=>change({...draft,category:e.target.value})}/></label>}
       </div>
-      {instrument&&<InstrumentRangeControls definition={instrument} onChange={d=>change({...draft,payload:d})}/>}
+      {instrument&&pitchAuthor&&<InstrumentRangeControls definition={instrument} onChange={d=>change({...draft,payload:d})}/>}
       {draft.kind==='instrument'?<details className="instrument-metadata"><summary>{t('instrument.optionalMetadata')}</summary><div className="resource-metadata">
         <label className="resource-field"><span>{t('resources.category')}</span><input maxLength={120} value={SOUND_CATEGORIES.includes(draft.category as never)?t('library.'+draft.category):draft.category} onChange={e=>change({...draft,category:e.target.value})}/></label>
         <label className="resource-field"><span>{t('resources.description')}</span><textarea rows={2} maxLength={2000} value={draft.description} onChange={e=>change({...draft,description:e.target.value})}/></label>
@@ -178,7 +183,7 @@ export function ResourceEditor({initial,currentAssets,owned=false,newInstrument=
       {draft.kind==='sound'&&onOpen&&!onSaved&&<p className="field-help">{t('resources.soundHelp')} <Button variant="outline" onClick={()=>void act(()=>onOpen(clean(),isOwn,destination.current))}>{t('resources.open')}</Button></p>}
     </fieldset></div>
     <footer className="resource-footer"><p className="field-help">{t('resources.snapshot')}</p>
-      {emptyInstrument&&<p className="field-help" role="status">{t('instrument.emptyHelp')}</p>}
+      {emptyInstrument&&!customAuthor&&<p className="field-help" role="status">{t(padLayout?'instrument.emptyKit':'instrument.emptyHelp')}</p>}
       {!folderLibrary.connected&&<p className="field-help">{t('resources.noFolder')} <Button variant="outline" onClick={()=>void act(async()=>{await folderLibrary.choose();destination.current=folderLibrary.destination;setTarget(undefined);savedTarget.current=undefined;})}>{t('resources.choose')}</Button></p>}
       <div className="button-group">
         {draft.kind!=='instrument'&&<><Button variant="outline" disabled={busy||incomplete} onClick={()=>void act(()=>onPreview(resourceProject(clean(),true),previewKey))}>{t('resources.listen')}</Button>

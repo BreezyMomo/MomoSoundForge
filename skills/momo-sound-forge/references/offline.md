@@ -25,7 +25,7 @@ node scripts/cli.mjs resource-render --input dizi.sfresource --out dizi.wav
 
 `.soundforge` 和 `.sfresource` 都是带依赖的 ZIP 包，用 CLI 打开。自写定义 JSON 可用 `resource-pack` 封存。
 
-若随附目录与网页版本不同，重新下载网页的 Skill。离线 CLI 可读取随附音库和用户提供的资源包。浏览器内的「我的版本」需通过已连接页面查询，或先从网页导出。
+若随附目录与网页版本不同，重新下载网页的 Skill。CLI 可离线检索随附目录和读取用户提供的资源包。录音乐器首次从目录导出资源包需要联网获取采样。浏览器内的「我的版本」需通过已连接页面查询，或先从网页导出。
 
 ## 导入原始 WAV
 

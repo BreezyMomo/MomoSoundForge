@@ -1,5 +1,5 @@
 import bundle from "@momo/supercollider-library/bundle.json";
-import { createRemoteLoader, parseRemoteIndex } from "./remoteLibrary";
+import { createRemoteLoader, parseRemoteIndex, type RemoteLoadOptions } from "./remoteLibrary";
 import { parseResource, type SoundResource } from "./soundResources";
 import type { SynthDefinition } from "./synthesizers";
 import type { InstrumentDefinition } from "./soundDefinitions";
@@ -14,15 +14,22 @@ type Label = {
 };
 const labels = bundle.labels as Record<string, Label>;
 const files: Record<string, string> = bundle.files;
-// The ordinary remote loader verifies size, SHA-256 and graph closure. Its transport here
-// only reads bytes packaged with the application, including on the first offline audition.
+// Definitions ship with the editor. Recordings use the same verified loader as subscriptions.
 const base = "https://bundled.invalid/index.json";
 const index = parseRemoteIndex(bundle.index, base);
-const read = createRemoteLoader(index, base, async (url) => {
+const distribution = bundle as { audioBase?: string; developmentAudio?: string[] };
+const recordings = new Set(index.audio.map(item => item.file));
+const developmentAudio = new Set(import.meta.env?.DEV ? distribution.developmentAudio : []);
+export const bundledCredits = distribution.audioBase && new URL("credits.html", distribution.audioBase).href;
+const read = createRemoteLoader(index, base, async (url, options) => {
   const path = new URL(String(url)).pathname.slice(1);
   const bytes = files[path];
-  if (!bytes) throw Error("remote.missing");
-  return new Response(Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)));
+  if (bytes) return new Response(Uint8Array.from(atob(bytes), (c) => c.charCodeAt(0)));
+  if (developmentAudio.has(path))
+    return fetch(import.meta.env.BASE_URL + "__instrument_samples/" + path, options);
+  if (recordings.has(path) && distribution.audioBase)
+    return fetch(new URL(path, distribution.audioBase), options);
+  throw Error("remote.missing");
 });
 
 function nameControls(voice: SynthDefinition | undefined, names: string[]) {
@@ -39,6 +46,7 @@ export const bundledEntries = index.entries.map((entry) => {
     id: entry.id,
     contentId: entry.contentId,
     kind: entry.kind,
+    generation: entry.generation ?? "synth",
     role: label.role === "source" ? "effect" as const : label.role,
     enginePreset: label.enginePreset,
     libraryKey: label.libraryKey,
@@ -60,8 +68,8 @@ export const bundledEntries = index.entries.map((entry) => {
       (english ? label.englishControls : label.controls).join(
         english ? " · " : "、",
       ),
-    async load(english: boolean): Promise<SoundResource> {
-      const resource = await read(entry);
+    async load(english: boolean, complete = false, options?: RemoteLoadOptions): Promise<SoundResource> {
+      const resource = await read(entry, complete, options);
       if (english) {
         resource.name = entry.names?.en ?? entry.name;
         resource.category = label.family;

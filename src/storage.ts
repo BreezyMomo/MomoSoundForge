@@ -52,7 +52,6 @@ const database = () =>
 const completed = (tx: IDBTransaction) =>
   new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? Error("Storage transaction aborted"));
   });
 export type EditorDraft = {id:string; name:string; updatedAt:number; revision?:string; snapshotKey?:string; conflictCopy?:boolean};
@@ -153,12 +152,19 @@ export async function openDraftWriter(initialKey: string, possibleForks: string[
       // No IDB read or callback before commit. Even if pagehide tears down JS,
       // the next tab can finish this already-recorded edit and detect conflicts.
       const tx = db.transaction(["drafts","draft-edits"],"readwrite");
-      const recorded = completed(tx);
+      let writeError: unknown;
+      const recorded = completed(tx).catch(error => {
+        unsettledForks.delete(forkKey);
+        throw writeError ?? error;
+      });
       try {
         tx.objectStore("drafts").add(document,revision);
         tx.objectStore("draft-edits").add(edit);
         tx.commit?.();
-      } catch { tx.abort(); }
+      } catch (error) {
+        writeError = error;
+        tx.abort();
+      }
       unsettledForks.add(forkKey);
       parent = revision;
       const preceding = previousSave;

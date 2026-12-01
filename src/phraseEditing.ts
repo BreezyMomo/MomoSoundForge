@@ -3,6 +3,7 @@ import {
   MAX_SCORE_NOTES,
   type Instrument,
   type NoteEvent,
+  type SampleRegion,
 } from "./instruments";
 import { uid, type Project } from "./model";
 import {
@@ -12,6 +13,7 @@ import {
 import { BASIC_SYNTH, type SynthDefinition } from "./synthesizers";
 import { t } from "./i18n";
 import { scProgram } from "./supercollider/program";
+import type { ChordAction } from "./instrumentActions";
 
 export const PHRASE_BEATS = 8;
 export type StarterVoice = "drum" | "flute";
@@ -36,6 +38,7 @@ export function createStarterVoice(voice: StarterVoice, performance: NoteEvent[]
     },
   };
   const d = noteTrackDefinition(synth);
+  if (drum) d.instrument.performance = {kind: "pitch", settings: {chordAction: "sequential-strike"}};
   const first = d.instrument.regions[0];
   const pitches = [60, 62, 64, 65, 67, 69, 71, 72];
   d.instrument.keyRange = { low: 60, high: drum ? 72 : 84 };
@@ -61,11 +64,11 @@ export function createStarterVoice(voice: StarterVoice, performance: NoteEvent[]
   return d;
 }
 
-export function playableKeys(instrument: Instrument) {
+export function playableKeys(instrument: Instrument, orderedRows?: number[]) {
   const pitches = new Set<number>();
   for (const r of instrument.regions)
     for (let midi = r.keyLow; midi <= r.keyHigh; midi++) pitches.add(midi);
-  return [...pitches].sort((a, b) => a - b);
+  return orderedRows ? orderedRows.filter(midi => pitches.has(midi)) : [...pitches].sort((a, b) => a - b);
 }
 
 /** Fit the phrase without changing the distance between adjacent semitones. */
@@ -102,6 +105,47 @@ export function padNote(
     velocity: Math.max(region.velocityLow, Math.min(88, region.velocityHigh)),
     articulation: region.articulation,
   };
+}
+
+/** Carry the performance across named rows, using a playable style and strength at the destination. */
+export function moveNoteToLane(instrument: Instrument, note: NoteEvent, midi: number): NoteEvent {
+  if (midi === note.midi) return note;
+  const regions = instrument.regions.filter(r => r.keyLow <= midi && midi <= r.keyHigh);
+  if (!regions.length) return note;
+  const sameStyle = regions.filter(r => r.articulation === note.articulation);
+  const choices = sameStyle.length ? sameStyle : regions;
+  const distance = (r: Instrument["regions"][number]) =>
+    Math.max(r.velocityLow - note.velocity, note.velocity - r.velocityHigh, 0);
+  const region = choices.reduce((a, b) => distance(b) < distance(a) ? b : a);
+  return {
+    ...note, midi, articulation: region.articulation,
+    velocity: Math.min(region.velocityHigh, Math.max(region.velocityLow, note.velocity)),
+  };
+}
+
+export function chordAtNote(notes: NoteEvent[], selected: NoteEvent, regions: ReadonlyMap<string, SampleRegion | undefined>): NoteEvent[] {
+  if (!regions.get(selected.id)) return [];
+  const notesAtStart = notes.filter(note =>
+    note.instrumentId === selected.instrumentId && Math.abs(note.start - selected.start) < 1e-7 && regions.get(note.id));
+  return notesAtStart.some(note => note.midi !== selected.midi) ? notesAtStart : [];
+}
+
+export const chordSpacingMs = {
+  strum: 20,
+  'sequential-strike': 60,
+  arpeggiate: 100,
+  'sequential-pluck': 45,
+} satisfies Record<ChordAction, number>;
+
+/** Shift note attacks on the current timeline. Unisons keep their shared attack. */
+export function spreadChord(chord: NoteEvent[], secondsPerBeat: number, action: ChordAction, direction: 'ascending' | 'descending') {
+  const pitches = [...new Set(chord.map(note => note.midi))].sort((a, b) => a - b);
+  if (pitches.length < 2) return chord;
+  if (direction === 'descending') pitches.reverse();
+  const start = Math.min(...chord.map(note => note.start));
+  const step = chordSpacingMs[action] / 1000 / secondsPerBeat;
+  const attacks = new Map(pitches.map((midi, index) => [midi, start + index * step]));
+  return chord.map(note => ({...note, start: attacks.get(note.midi)!}));
 }
 
 // Preserve intentional trims and speed changes. Extend the untrimmed right edge when composing past it.

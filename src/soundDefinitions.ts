@@ -1,7 +1,9 @@
 import { BASIC_SYNTH, parseSynth, playerSynthValues, synthValues, type SynthDefinition } from "./synthesizers";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { withScDefaults, withScSource } from "./supercollider/parameters";
-import { emptyScore, noteEndSeconds, type Instrument } from "./instruments";
+import { emptyScore, noteEndSeconds, type Instrument, type NoteEvent } from "./instruments";
+import { getInstrumentPads, isDrumPerformance } from "./instrumentPads";
+import { getChordAction } from "./instrumentActions";
 import { makeLayer, makeProject, parseProject, projectForSave, uid, type Project, type SampleAsset } from "./model";
 export type InstrumentDefinition = {
   schema: "momo.instrument/v1";
@@ -31,6 +33,16 @@ export function parseDefinition(raw: unknown): SoundDefinition {
     inputs: [makeLayer({ type: "instrument", score: { ...emptyScore(), instruments: [d.instrument] } })] });
   return { schema: "momo.instrument/v1", instrument: p.inputs[0].player.score!.instruments[0], assets: projectForSave(p).assets };
 }
+/** Carry the reviewed action into a new score even if an older library kept it in the catalog. */
+function instrumentForScore(source: Instrument): Instrument {
+  const instrument = structuredClone(source);
+  if (!instrument.performance) {
+    const action = getChordAction(instrument);
+    if (action) instrument.performance = {kind: "pitch", settings: { chordAction: action }};
+  }
+  return instrument;
+}
+
 export function definitionProject(raw: SoundDefinition, preview = false): Project {
   const d = parseDefinition(raw), p = makeProject(definitionName(d));
   p.master = 1; p.duration = d.schema === "momo.synth/v1" ? 0.5 : preview ? 2 : 4;
@@ -41,7 +53,7 @@ export function definitionProject(raw: SoundDefinition, preview = false): Projec
     }
     p.inputs = [makeLayer({ name: d.name, synth: d, ...d.defaults, ...(d.initialGain !== undefined && {gain:d.initialGain}), duration: p.duration })];
   } else {
-    const instrument = structuredClone(d.instrument), score = { ...emptyScore(), instruments: [instrument] };
+    const instrument = instrumentForScore(d.instrument), score = { ...emptyScore(), instruments: [instrument] };
     if (preview) {
       const r = instrument.regions.find(r => d.assets[r.assetId]?.reference && r.keyLow <= 60 && r.keyHigh >= 60 && r.velocityLow <= 90 && r.velocityHigh >= 90) ?? instrument.regions[0];
       score.notes = [{ id: 'definition-audition', instrumentId: instrument.id, midi: Math.max(r.keyLow,Math.min(r.keyHigh,r.rootMidi)),
@@ -53,6 +65,20 @@ export function definitionProject(raw: SoundDefinition, preview = false): Projec
       gain: 1, attack: 0, release: 0, decay: 0, cutoff: 22000 })];
   }
   return p;
+}
+/** Match the drum that was played even when the destination kit assigns it to another note. */
+export function remapDrumNotes(notes: NoteEvent[], previous: Instrument, next: Instrument): NoteEvent[] {
+  if (!isDrumPerformance(previous) || !isDrumPerformance(next)) return notes;
+  const idsByMidi = new Map(getInstrumentPads(previous).map(pad => [pad.midi, pad.id]));
+  const keysById = new Map(getInstrumentPads(next).map(pad => [pad.id, pad.midi]));
+  const assigned = new Set(next.regions.map(region => region.keyLow));
+  return notes.map(note => {
+    if (note.instrumentId !== previous.id) return note;
+    const id = idsByMidi.get(note.midi);
+    const midi = id !== undefined ? keysById.get(id) : undefined;
+    if (midi === undefined || !assigned.has(midi)) throw Error('definition.missingDrumPiece');
+    return midi === note.midi ? note : { ...note, midi };
+  });
 }
 /** Definitions are immutable snapshots in players; replacing one never edits library records. */
 export function bindDefinition(project: Project, id: string, raw: SoundDefinition, voiceId?:string): Project {
@@ -72,15 +98,18 @@ export function bindDefinition(project: Project, id: string, raw: SoundDefinitio
     assets = { ...assets, ...Object.fromEntries(Object.values(d.assets).map(a => {
       const id = mapping.get(a.id)!; return [id, { ...a, id }];
     })) };
-    const instrument = structuredClone(d.instrument);
+    const instrument = instrumentForScore(d.instrument);
     instrument.regions = instrument.regions.map(r => ({ ...r, assetId: r.synth ? '' : mapping.get(r.assetId)!,
       ...(r.releaseAssetId ? { releaseAssetId: mapping.get(r.releaseAssetId)! } : {}) }));
     const score=input.player.score??emptyScore();
     if(voiceId&&!score.instruments.some(i=>i.id===voiceId))throw Error('error.scopeChanged');
     if(voiceId&&score.instruments.some(i=>i.id!==voiceId&&i.id===instrument.id))instrument.id=uid();
+    let notes = score.notes;
+    for (const previous of score.instruments)
+      if (!voiceId || previous.id === voiceId) notes = remapDrumNotes(notes, previous, instrument);
     input.player.score = {...score,
       instruments:voiceId?score.instruments.map(i=>i.id===voiceId?instrument:i):[instrument],
-      notes:score.notes.map(n=>(!voiceId||n.instrumentId===voiceId)?{...n,instrumentId:instrument.id}:n)};
+      notes:notes.map(n=>(!voiceId||n.instrumentId===voiceId)?{...n,instrumentId:instrument.id}:n)};
 
   }
   // All parent read settings, notes, own effects and the player body duration survive selection.

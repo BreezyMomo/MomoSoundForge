@@ -84,6 +84,21 @@ describe("persistent editable sound library", () => {
       expect(await listEditorDrafts()).toHaveLength(2);
     } finally { a.close(); b.close(); }
   });
+  it("reports a rejected draft write and keeps the previous draft available for retry", async () => {
+    const key = "studio-editor-retry", project = sound();
+    await writeDraft(project, key);
+    const writer = await openDraftWriter(key);
+    try {
+      const quotaError = new DOMException("Full", "QuotaExceededError");
+      vi.spyOn(IDBObjectStore.prototype, "add").mockImplementationOnce(() => { throw quotaError; });
+      const edited = { ...project, name: "Latest edit" };
+      await expect(writer.save(edited)).rejects.toBe(quotaError);
+      expect(writer.possibleForks).toEqual([]);
+      expect((await readDraft(key))?.name).toBe(project.name);
+      expect(await writer.save(edited)).toBe(key);
+      expect((await readDraft(key))?.name).toBe(edited.name);
+    } finally { writer.close(); }
+  });
   it("recovers the last committed edit even when the writing tab closes before resolving its destination", async () => {
     const key = "studio-editor-reload", project = sound();
     await writeDraft(project,key);

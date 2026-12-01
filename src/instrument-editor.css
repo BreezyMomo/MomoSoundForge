@@ -5,6 +5,12 @@
   .instrument-metadata { margin: 8px 0 18px; color: var(--ui-muted); font-size: 12px; }
   .instrument-metadata summary, .instrument-advanced summary { cursor: pointer; }
   .instrument-list-heading { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .instrument-drum-list { list-style: none; margin: 8px 0; padding: 0; }
+  .instrument-drum-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(100px, 1.6fr) auto; align-items: center; gap: 8px 12px; padding: 8px 0; border-bottom: 1px solid var(--ui-line); }
+  .instrument-drum-row > .resource-field, .instrument-drum-sources { min-width: 0; }
+  .instrument-drum-sources { display: grid; gap: 4px; }
+  .instrument-drum-row .instrument-note-source { flex-wrap: nowrap; }
+  .instrument-drum-row .instrument-source-choice small { flex-basis: 100%; }
   .resource-dialog .instrument-list-heading h3 { margin: 0; }
   .instrument-editor > .field-help { margin: 8px 0 12px; }
   .instrument-editor h3 { margin: 10px 0 6px; font-size: 13px; }
@@ -53,6 +59,9 @@
   .instrument-advanced > summary { font-size: 12px; color: var(--ui-muted); }
   .instrument-advanced > .resource-field { margin-top: 12px; }
   @media (max-width: 520px) {
+    .instrument-drum-row { grid-template-columns: minmax(0, 1fr) auto; }
+    .instrument-drum-sources { grid-column: 1; grid-row: 2; }
+    .instrument-drum-row > button { grid-column: 2; grid-row: 1; }
     .instrument-timbre-control { grid-template-columns: minmax(0, 1fr) 70px; gap: 4px 8px; }
     .instrument-timbre-control > span { grid-column: 1 / -1; }
     .instrument-note-table tbody th { width: 66px; padding-inline: 10px; }

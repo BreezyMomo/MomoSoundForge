@@ -8,6 +8,7 @@ import { sampleFrames, embeddedFrames } from './sampleReference';
 import { validateArticulationNames, type ArticulationNames } from './articulationNames';
 export const MAX_SCORE_NOTES = 256;
 export const MAX_TOTAL_NOTES = 1024;
+export const MAX_NOTE_EVENT_FILE_BYTES = 4 * 1024 * 1024;
 export type SampleRegion = {
   id: string;
   assetId: string;
@@ -35,6 +36,19 @@ export type SampleRegion = {
   releaseVoice?: { rootMidi: number; tuneCents: number; gainDb: number; offset: number; decayDbPerSecond: number };
   loop?: { start: number; end: number; crossfade: number; verified: true };
 };
+export type InstrumentPad = {
+  id: string;
+  midi: number;
+  name: string;
+  names?: { zh: string; en: string };
+};
+export type PerformanceSetting = string | number | boolean | null | PerformanceSetting[] | { [key: string]: PerformanceSetting };
+export type InstrumentPerformance = {
+  /** An unrecognized playing surface can still use the instrument's ordinary note regions. */
+  kind: string;
+  pads?: InstrumentPad[];
+  settings?: Record<string, PerformanceSetting>;
+};
 export type Instrument = {
   id: string;
   name: string;
@@ -42,6 +56,8 @@ export type Instrument = {
   license?: string;
   /** Localized display labels; excluded from immutable sound identity. */
   articulationNames?: ArticulationNames;
+  /** Omitted for instruments played by pitch. Pads use the same MIDI events and render path. */
+  performance?: InstrumentPerformance;
   /** Intended keyboard range; unassigned notes inside it remain silent. */
   keyRange?: { low: number; high: number };
   regions: SampleRegion[];
@@ -54,6 +70,8 @@ export type NoteEvent = {
   duration: number;
   velocity: number;
   articulation: string;
+  /** Performed values for this action, separate from the instrument's playing-surface settings. */
+  performanceData?: Record<string, PerformanceSetting>;
 };
 export type Score = {
   schema: "momo.score/v1";
@@ -76,6 +94,55 @@ const integer = (v: unknown, low: number, high: number) =>
   number(v, low, high) && Number.isInteger(v);
 const text = (v: unknown, max = 120) =>
   typeof v === "string" && v.length > 0 && v.length <= max;
+const instrumentDataLimits = { nodes: 1024, depth: 8, bytes: 16 * 1024 };
+const eventDataLimits = { nodes: 128, depth: 6, bytes: 2 * 1024 };
+function validatePerformanceObject(settings: unknown, limits: typeof instrumentDataLimits) {
+  let count = 0;
+  function check(value: unknown, depth: number) {
+    if (++count > limits.nodes || depth > limits.depth) throw Error('score.invalid');
+    if (value === null || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))) return;
+    if (typeof value === 'string' && value.length <= 512) return;
+    if (Array.isArray(value) && value.length <= 128) {
+      for (const item of value) check(item, depth + 1);
+      return;
+    }
+    if (!value || typeof value !== 'object' || ![null, Object.prototype].includes(Object.getPrototypeOf(value))) throw Error('score.invalid');
+    const keys = Object.keys(value);
+    if (keys.length > 64) throw Error('score.invalid');
+    for (const key of keys) {
+      if (!key.trim() || key.length > 64 || ['__proto__', 'prototype', 'constructor'].includes(key)) throw Error('score.invalid');
+      check((value as Record<string, unknown>)[key], depth + 1);
+    }
+  }
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw Error('score.invalid');
+  check(settings, 0);
+  if (new TextEncoder().encode(JSON.stringify(settings)).length > limits.bytes) throw Error('score.invalid');
+}
+function validatePerformance(performance: InstrumentPerformance, regions: SampleRegion[]) {
+  if (!performance || typeof performance !== 'object' || Array.isArray(performance)
+    || !text(performance.kind, 60) || !performance.kind.trim()
+    || Object.keys(performance).some(key => !['kind', 'pads', 'settings'].includes(key))) throw Error('score.invalid');
+  if (performance.settings !== undefined) validatePerformanceObject(performance.settings, instrumentDataLimits);
+  const { pads } = performance;
+  if (pads === undefined && performance.kind !== 'drums') return;
+  if (!Array.isArray(pads) || pads.length > 128 || (performance.kind === 'drums' && !pads.length)) throw Error('score.invalid');
+  const padIds = new Set<string>(), keys = new Set<number>();
+  for (const pad of pads) {
+    if (!pad || typeof pad !== 'object' || Array.isArray(pad)
+      || Object.keys(pad).some(key => !['id', 'midi', 'name', 'names'].includes(key))
+      || !text(pad.id, 60) || !pad.id.trim() || ['__proto__','constructor','prototype'].includes(pad.id)
+      || !text(pad.name) || !pad.name.trim() || !integer(pad.midi, 0, 127)
+      || padIds.has(pad.id) || keys.has(pad.midi)) throw Error('score.invalid');
+    if (pad.names !== undefined) validateArticulationNames({ [pad.id]: pad.names });
+    keys.add(pad.midi);
+    padIds.add(pad.id);
+  }
+  // A pad can be waiting for a source. Every mapped key in a drum kit must still be reachable.
+  if (performance.kind === 'drums') {
+    for (const region of regions)
+      if (region.keyLow !== region.keyHigh || !keys.has(region.keyLow)) throw Error('score.invalid');
+  }
+}
 export function validateScore(
   score: Score,
   assets: Record<string, SampleAsset>,
@@ -162,6 +229,7 @@ export function validateScore(
           fail();
       }
     }
+    if (inst.performance !== undefined) validatePerformance(inst.performance, inst.regions);
   }
   const noteIds = new Set<string>();
   for (const n of score.notes) {
@@ -179,6 +247,7 @@ export function validateScore(
     )
       fail();
     // Unknown instruments remain editable and explicitly silent, rather than silently substituted.
+    if (n.performanceData !== undefined) validatePerformanceObject(n.performanceData, eventDataLimits);
     noteIds.add(n.id);
   }
 }
@@ -372,14 +441,19 @@ export function renderScore(
     counters = new Map<string, number>();
   const scNotes: ScNote[] = [];
   for (const note of orderedNotes(score)) {
+    const instrument = score.instruments.find(i => i.id === note.instrumentId);
     const region = selectRegion(
-      score.instruments.find((i) => i.id === note.instrumentId),
+      instrument,
       note,
       seed,
       counters,
     );
     if (region?.synth) {
       const s = region.synth, defaults = s.defaults;
+      // Fixed-pitch regions trigger the source at its authored tuning on any playing surface.
+      const frequency = region.fixedPitch
+        ? defaults.frequency * 2 ** (region.tuneCents / 1200)
+        : 440 * 2 ** ((note.midi - 69 + region.tuneCents / 100) / 12);
       const held = beatsToSeconds(note.duration,score.bpm), duration = synthVoiceSeconds(region, held);
       const frames = Math.ceil(duration*sampleRate), start = Math.round(beatsToSeconds(note.start,score.bpm)*sampleRate);
       if (s.algorithm === "supercollider-v1") {
@@ -387,7 +461,6 @@ export function renderScore(
         const program=s.scProgram!;
         budget.synthOperations += audible * (program.voice==="authored-v1"?Math.max(12,compileAuthoredSynth(program.source).graph.units.length):12);
         if (frames > 8_000_000 || budget.synthOperations > 60_000_000) throw Error("error.renderBudget");
-        const frequency = 440 * 2**((note.midi-69+region.tuneCents/100)/12);
         const sweep = program.voice === "authored-v1" && program.controls?.find(p=>p.bind==="endFrequency");
         const values = sweep ? {...region.synthValues,
           [sweep.variable]:frequency * (region.synthValues?.[sweep.variable] ?? defaults.endFrequency) / defaults.frequency,
@@ -403,7 +476,7 @@ export function renderScore(
       budget.synthOperations+=Math.min(frames,Math.max(0,left.length-start))*cost;
       if (frames > 8_000_000 || budget.synthOperations>60_000_000) throw Error('error.renderBudget');
       const random = rng((seed ^ stableHash(note.id))>>>0), expression = expressionVoice(s,region.synthValues,random,frames);
-      const frequency = 440 * 2**((note.midi-69+region.tuneCents/100)/12), gain = (note.velocity/127)*10**(region.gainDb/20);
+      const gain = (note.velocity/127)*10**(region.gainDb/20);
       const alpha = 1-Math.exp(-2*Math.PI*Math.min(defaults.cutoff,sampleRate*0.45)/sampleRate);
       let phase=0, filter=0, previous=0, dcPrevious=0;
       for(let i=0;i<frames && start+i<left.length;i++) {
@@ -525,7 +598,10 @@ export function importNoteEvents(
     return {
       ...score,
       bpm: r.bpm as number,
-      notes: r.notes.map((n) => ({ ...n })) as NoteEvent[],
+      notes: r.notes.map(n => {
+        if (n?.performanceData !== undefined) validatePerformanceObject(n.performanceData, eventDataLimits);
+        return structuredClone(n);
+      }) as NoteEvent[],
     };
   if (r.format !== "melody-design/recipe-v1") throw Error("score.invalid");
   return {

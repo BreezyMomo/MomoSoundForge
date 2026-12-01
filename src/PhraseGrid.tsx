@@ -14,13 +14,15 @@ import {
 } from "@momo/workbench/react";
 import { ChevronDown, Ellipsis, Music2 } from "lucide-react";
 import { createPortal } from "react-dom";
-import { t } from "./i18n";
+import { language, t } from "./i18n";
 import {
   MAX_SCORE_NOTES,
   beatsToSeconds,
   secondsToBeats,
   scoreRegions,
+  type Instrument,
   type NoteEvent,
+  type SampleRegion,
 } from "./instruments";
 import { useTrackViewport, type TrackTimeline } from "./useTrackViewport";
 import { trackBeatWindows, placedSpan, canExtendScore } from "./trackGridTime";
@@ -29,13 +31,19 @@ import "./notes-workspace.css";
 import type { PlayerInput, Project } from "./model";
 import { pitchName, editNote } from "./noteEditing";
 import { constrainNotePitch, noteCoverageIssue } from "./noteCoverage";
+import { getPerformanceEditor, performanceEditorText } from "./performanceEditors";
+import { getChordAction } from "./instrumentActions";
 import { SelectedNoteProperties } from "./BasicScoreEditor";
 import { ScoreTools } from "./ScoreEditor";
 import {
   PHRASE_BEATS,
+  chordAtNote,
+  chordSpacingMs,
   playableKeys,
+  moveNoteToLane,
   padNote,
   melodyPitchRows,
+  spreadChord,
 } from "./phraseEditing";
 
 export type GridActions = {
@@ -52,7 +60,7 @@ export type GridActions = {
   ) => void;
 };
 export type TrackPitchView = {voiceId:string; octave:number | "used" | null};
-type Props = GridActions & {
+type GridProps = GridActions & {
   pitchView?: TrackPitchView;
   rememberPitchView:(view:TrackPitchView)=>void;
   inspectorHost: HTMLDivElement | null;
@@ -64,6 +72,10 @@ type Props = GridActions & {
   timeline: TrackTimeline;
   follow: boolean;
   onSeekTime: (time: number) => void;
+};
+export type PhraseGridProps = GridProps & {
+  instrument?: Instrument;
+  onSelectVoice: (voiceId: string) => void;
 };
 type Gesture = {
   pointer: number;
@@ -77,7 +89,72 @@ type Gesture = {
   mode: "move" | "resize";
   score: PlayerInput["player"]["score"];
 };
-export function PhraseGrid(props: Props) {
+const displayBeat = (start: number) => Number((start + 1).toFixed(4));
+
+export function PhraseGrid(props: GridProps) {
+  const score = props.layer.player.score!;
+  const [voiceId, setVoiceId] = useState(() => {
+    const remembered = score.instruments.find(i => i.id === props.pitchView?.voiceId);
+    if (remembered) return remembered.id;
+    const nearest = score.notes.reduce<NoteEvent | undefined>((best, n) =>
+      !best || Math.abs(n.start - props.initialBeat) < Math.abs(best.start - props.initialBeat) ? n : best, undefined);
+    return nearest?.instrumentId ?? score.instruments[0]?.id;
+  });
+  const instrument = score.instruments.find(i => i.id === voiceId) ?? score.instruments[0];
+  const CustomEditor = getPerformanceEditor(instrument).scoreComponent;
+  function selectVoice(id: string) {
+    props.rememberPitchView({voiceId:id, octave:null});
+    setVoiceId(id);
+  }
+  const view = {...props, instrument, onSelectVoice:selectVoice};
+  if (!CustomEditor) return <NoteGrid {...view}/>;
+  const note = score.notes.find(n => n.id === props.selectedNote && n.instrumentId === instrument?.id);
+  return <>
+    <div className="inline-grid-controls custom-grid-controls">
+      {score.instruments.length > 1 && <label className="grid-step">
+        {t("score.instrument")}
+        <select value={instrument?.id} onChange={event => {
+          const id = event.target.value;
+          props.onSelectNote("");
+          selectVoice(id);
+        }}>
+          {score.instruments.map(i => <option key={i.id} value={i.id}>{i.name}</option>)}
+        </select>
+      </label>}
+      {note && <TrackNoteInspector view={view} note={note} region={scoreRegions(score, props.layer.player.noiseSeed).get(note.id)}
+        onUpdate={next => {
+          props.onWrite(score.notes.map(n => n.id === next.id ? next : n), next.start + next.duration);
+          if (next.instrumentId !== instrument?.id) selectVoice(next.instrumentId);
+        }}
+        onRemove={id => {
+          props.onWrite(score.notes.filter(n => n.id !== id), 0);
+          props.onSelectNote("");
+        }}/>}
+    </div>
+    <CustomEditor {...view}/>
+  </>;
+}
+
+type NoteInspectorProps = {
+  view: PhraseGridProps;
+  note: NoteEvent;
+  region?: SampleRegion;
+  onUpdate: (next: NoteEvent) => void;
+  onRemove: (id: string) => void;
+};
+
+function TrackNoteInspector({view, note, region, onUpdate, onRemove}: NoteInspectorProps) {
+  return <>
+    {!view.inspectorVisible && <button className="grid-tool-trigger" onClick={view.onShowInspector}>{t("grid.noteProperties")}</button>}
+    {view.inspectorHost && createPortal(<>
+      <button className="text-button" onClick={view.onReturnToTrack}>{t("grid.backToTrack", view.layer.name)}</button>
+      <SelectedNoteProperties key={note.id} score={view.layer.player.score!} note={note} region={region}
+        onAudition={view.onAudition} onUpdate={(_, patch) => onUpdate({...note, ...patch})} onRemove={onRemove}/>
+    </>,view.inspectorHost)}
+  </>;
+}
+
+function NoteGrid(props: PhraseGridProps) {
   const {
     layer,
     project,
@@ -85,26 +162,24 @@ export function PhraseGrid(props: Props) {
     onSelectNote,
     onWrite,
     onAudition,
+    instrument,
   } = props;
   const score = layer.player.score!;
   const [start, setStart] = useState(Math.floor(props.initialBeat / 4) * 4);
   const [step, setStep] = useState(0.5);
-  const [voiceIndex, setVoiceIndex] = useState(() => {
-    const remembered = score.instruments.findIndex(i=>i.id===props.pitchView?.voiceId);
-    if (remembered >= 0) return remembered;
-    const nearest = score.notes.reduce<NoteEvent | undefined>((best, n) =>
-      !best || Math.abs(n.start - props.initialBeat) < Math.abs(best.start - props.initialBeat) ? n : best, undefined);
-    return Math.max(0, score.instruments.findIndex(i => i.id === nearest?.instrumentId));
-  });
   const [octave, setOctave] = useState<TrackPitchView["octave"]>(() =>
-    props.pitchView?.voiceId === score.instruments[voiceIndex]?.id ? props.pitchView?.octave ?? null : null);
+    props.pitchView?.voiceId === instrument?.id ? props.pitchView?.octave ?? null : null);
   const pitchList = useRef<HTMLDivElement>(null);
   const pendingPitch = useRef<number | null>(null);
   const [draft, setDraft] = useState<NoteEvent>();
   const gesture = useRef<Gesture | null>(null);
   const matrix = useRef<HTMLDivElement>(null);
   const suppressClick = useRef(false);
-  const instrument = score.instruments[voiceIndex] ?? score.instruments[0];
+  const editor = getPerformanceEditor(instrument);
+  const namedRows = editor.layout === "lanes";
+  const english = !language.interfaceLanguage().startsWith("zh");
+  const rowName = (midi: number, voice: Instrument | undefined) =>
+    voice ? getPerformanceEditor(voice).label(voice, midi, english) : pitchName(midi);
   const end = start + PHRASE_BEATS;
   const {
     viewport,
@@ -115,7 +190,8 @@ export function PhraseGrid(props: Props) {
   const { scale, revealTime, from, to, frozen, viewportWidth } =
     useTrackViewport(props.timeline);
   const placement = props.timeline.placement ?? layer;
-  const beatWidth = (beatsToSeconds(1, score.bpm) / placement.speed) * scale;
+  const secondsPerBeat = beatsToSeconds(1, score.bpm) / placement.speed;
+  const beatWidth = secondsPerBeat * scale;
   const signedBeatWidth = placement.reverse ? -beatWidth : beatWidth;
   const windows = trackBeatWindows(placement, trackOffset, from, to, 1 / scale);
   const cycleRef = useRef(0);
@@ -130,7 +206,7 @@ export function PhraseGrid(props: Props) {
     if (pendingBeat.current !== undefined && viewportWidth > 1) {
       if (openingGrid.current) {
         openingGrid.current = false;
-        if (instrument && props.timeline.zoomForNotes(beatsToSeconds(1, score.bpm) / placement.speed)) return;
+        if (instrument && props.timeline.zoomForNotes(secondsPerBeat)) return;
       }
       revealBeat(pendingBeat.current);
       pendingBeat.current = undefined;
@@ -157,9 +233,16 @@ export function PhraseGrid(props: Props) {
     return () => onGuide(null);
   }, [guideTime, onGuide]);
   const selected = score.notes.find((n) => n.id === selectedNote);
+  const chordAction = instrument && editor.layout === "pitch" && !placement.reverse ? getChordAction(instrument) : undefined;
+  const chord = chordAction && selected && selected.instrumentId === instrument?.id
+    ? chordAtNote(score.notes, selected, regions) : [];
+  const editorRows = useMemo(
+    () => (instrument ? editor.rows(instrument) : []),
+    [editor, instrument],
+  );
   const playable = useMemo(
-    () => (instrument ? playableKeys(instrument) : []),
-    [instrument],
+    () => namedRows && instrument ? playableKeys(instrument, editorRows) : editorRows,
+    [namedRows, instrument, editorRows],
   );
   const voiceNotes = score.notes.filter(
     (n) => n.instrumentId === instrument?.id,
@@ -167,7 +250,7 @@ export function PhraseGrid(props: Props) {
   const pitches = Array.from(
     new Set([...playable, ...voiceNotes.map((n) => n.midi)]),
   ).sort((a, b) => a - b);
-  const octaves = [...new Set(pitches.map(p => Math.floor(p / 12)))];
+  const octaves = namedRows ? [] : [...new Set(pitches.map(p => Math.floor(p / 12)))];
   const hasPitchView = octave === null || (octave === "used" ? voiceNotes.length > 0 : octaves.includes(octave));
   useLayoutEffect(() => {
     if (!instrument) return;
@@ -177,7 +260,8 @@ export function PhraseGrid(props: Props) {
     }
     props.rememberPitchView({voiceId:instrument.id,octave});
   }, [instrument, octave, hasPitchView, props.rememberPitchView]);
-  const keys = (octave === null ? melodyPitchRows(pitches, voiceNotes, instrument?.id)
+  const keys = namedRows ? [...new Set([...editorRows, ...voiceNotes.map(n => n.midi)])]
+    : (octave === null ? melodyPitchRows(pitches, voiceNotes, instrument?.id)
     : octave === "used" ? pitches.filter(p => voiceNotes.some(n => n.midi === p))
     : Array.from({length:12}, (_,i) => octave * 12 + i).filter(p => p >= pitches[0] && p <= pitches[pitches.length - 1])).reverse();
   function revealPendingPitch() {
@@ -267,8 +351,7 @@ export function PhraseGrid(props: Props) {
     setStart(Math.floor(beat / 4) * 4);
   }
   function reveal(note: NoteEvent) {
-    const idx = score.instruments.findIndex((i) => i.id === note.instrumentId);
-    if (idx >= 0) setVoiceIndex(idx);
+    if (score.instruments.some(i => i.id === note.instrumentId)) props.onSelectVoice(note.instrumentId);
     targetBar(note.start);
     revealBeat(note.start);
     setOctave(null);
@@ -286,6 +369,20 @@ export function PhraseGrid(props: Props) {
     if (!keys.includes(note.midi) || note.instrumentId !== instrument?.id)
       reveal(note);
     else onSelectNote(note.id);
+  }
+  function moveToRow(moved: NoteEvent, previous: NoteEvent) {
+    if (namedRows && instrument) {
+      const timed = {...moved, midi: previous.midi};
+      return playable.includes(moved.midi) ? moveNoteToLane(instrument, timed, moved.midi) : timed;
+    }
+    return constrainNotePitch(instrument, moved, previous);
+  }
+  function applyChordAction(direction: 'ascending' | 'descending') {
+    if (!chordAction || !chord.length) return;
+    const played = spreadChord(chord, secondsPerBeat, chordAction, direction);
+    const changed = new Map(played.map(note => [note.id, note]));
+    onWrite(score.notes.map(note => changed.get(note.id) ?? note),
+      Math.max(...played.map(note => note.start + note.duration)));
   }
   function remove(id: string) {
     onWrite(
@@ -371,7 +468,7 @@ export function PhraseGrid(props: Props) {
       .elementFromPoint(drag.clientX, drag.clientY)
       ?.closest<HTMLElement>("[data-grid-pitch]");
     const midi =
-      drag.mode === "move" && row
+      drag.mode === "move" && row && matrix.current?.contains(row)
         ? Number(row.dataset.gridPitch)
         : drag.note.midi;
     const moved = editNote(
@@ -405,7 +502,7 @@ export function PhraseGrid(props: Props) {
       }
     }
     if (Math.abs(dx) < 3 && drag.mode === "move") moved.start = drag.note.start;
-    return constrainNotePitch(instrument, moved, drag.note);
+    return moveToRow(moved, drag.note);
   }
   function finish(e: PointerEvent) {
     const drag = gesture.current;
@@ -440,7 +537,7 @@ export function PhraseGrid(props: Props) {
       className="phrase-workspace tree-note-editor"
       style={{ "--view-width": viewportWidth + "px", "--pitch-pan": (viewport.current?.scrollLeft ?? 0) + "px" } as CSSProperties}
     >
-      <div className="inline-grid-controls" role="group" aria-label={t("grid.open")}>
+      <div className="inline-grid-controls" role="group" aria-label={performanceEditorText(editor, editor.scoreLabels?.open ?? "grid.open")}>
         {instrument ? (
           <DropdownMenu>
             <DropdownMenuTrigger className="grid-voice-trigger" aria-label={t("grid.instrumentMenu", instrument.name)} title={instrument.name}>
@@ -449,7 +546,7 @@ export function PhraseGrid(props: Props) {
             <DropdownMenuContent align="start">
               {score.instruments.length > 1 && <>
                 <DropdownMenuRadioGroup value={instrument.id} onValueChange={id => {
-                  setVoiceIndex(score.instruments.findIndex(i => i.id === id));
+                  props.onSelectVoice(id);
                   setOctave(null);
                   onSelectNote("");
                 }}>
@@ -473,22 +570,27 @@ export function PhraseGrid(props: Props) {
           </label>
         )}
         <div className="grid-secondary-tools">
+          {chordAction && chord.length > 0 && <DropdownMenu>
+            <DropdownMenuTrigger className="grid-tool-trigger" title={t("grid.chordTiming", chordSpacingMs[chordAction])}>
+              {t("grid.chordAction." + chordAction)}
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onClick={() => applyChordAction('ascending')}>{t("grid.chordAscending", chordSpacingMs[chordAction])}</DropdownMenuItem>
+              <DropdownMenuItem onClick={() => applyChordAction('descending')}>{t("grid.chordDescending", chordSpacingMs[chordAction])}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>}
           {issues.length > 0 && <Popover>
             <PopoverTrigger className="grid-warning">{t("grid.uncovered", issues.length)}</PopoverTrigger>
             <PopoverContent align="end" className="layer-tool-popover" aria-label={t("grid.uncovered", issues.length)}>
               <div className="phrase-toolbar">{issues.map(n =>
                 <Button key={n.id} size="sm" variant="outline" onClick={() => reveal(n)}>
-                  {pitchName(n.midi)} · {t("grid.beatNumber", n.start + 1)}
+                  {rowName(n.midi, score.instruments.find(i => i.id === n.instrumentId))} · {t("grid.beatNumber", displayBeat(n.start))}
                 </Button>
               )}</div>
             </PopoverContent>
           </Popover>}
-          {selected && !props.inspectorVisible && <button className="grid-tool-trigger" onClick={props.onShowInspector}>{t("grid.noteProperties")}</button>}
-          {selected && props.inspectorHost && createPortal(<>
-              <button className="text-button" onClick={props.onReturnToTrack}>{t("grid.backToTrack", layer.name)}</button>
-              <SelectedNoteProperties key={selected.id} score={score} note={selected} region={regions.get(selected.id)}
-                onAudition={onAudition} onUpdate={(_, patch) => update({ ...selected, ...patch })} onRemove={remove} />
-            </>, props.inspectorHost)}
+          {selected && <TrackNoteInspector view={props} note={selected} region={regions.get(selected.id)}
+            onUpdate={update} onRemove={remove}/>}
           <Popover>
             <PopoverTrigger className="grid-tool-trigger" aria-label={t("grid.moreTools")} title={t("grid.moreTools")}>
               <Ellipsis size={16} aria-hidden="true" />
@@ -499,10 +601,10 @@ export function PhraseGrid(props: Props) {
                 onWrite(score.notes, (bars + 1) * 4);
               }}>{t("grid.extendBar")}</Button>}
               <ScoreTools project={project} layer={layer} inst={instrument}
-                onVoice={() => setVoiceIndex(score.instruments.length)} onChange={props.onProject} />
+                onVoice={props.onSelectVoice} onChange={props.onProject} />
               <details className="grid-tools">
                 <summary>{t("tree.operationHelp")}</summary>
-                <p className="field-help">{t("grid.hint")}</p>
+                <p className="field-help">{performanceEditorText(editor, editor.scoreLabels?.help ?? "grid.hint")}</p>
               </details>
             </PopoverContent>
           </Popover>
@@ -550,6 +652,7 @@ export function PhraseGrid(props: Props) {
           >
             <div className={`grid-ruler${showBeatTicks ? " with-beats" : ""}`}>
               <div className="grid-ruler-key">
+                {namedRows && <span>{performanceEditorText(editor, editor.rowLabelKey)}</span>}
                 {octaves.length > 0 && <>
                   {voiceNotes.length > 0 && <button className="melody-return" onClick={returnToMelody}>{t("grid.findNotes")}</button>}
                   <select aria-label={t("grid.pitchRange")} value={octave ?? "fit"} onChange={e => {
@@ -619,6 +722,7 @@ export function PhraseGrid(props: Props) {
             <div className="grid-pitch-list" ref={pitchList}>
             {keys.map((midi) => {
               const canPlay = playable.includes(midi);
+              const name = rowName(midi, instrument);
               const rowNotes = notes
                 .filter((n) => n.midi === midi)
                 .sort((a, b) => a.start - b.start);
@@ -642,10 +746,11 @@ export function PhraseGrid(props: Props) {
                     type="button"
                     className="phrase-key"
                     disabled={!canPlay}
-                    aria-label={t("phrase.audition", pitchName(midi))}
+                    aria-label={t("phrase.audition", name)}
+                    title={name}
                     onClick={() => onAudition(padNote(instrument, midi, 0))}
                   >
-                    {pitchName(midi)}
+                    <span className="grid-row-name">{name}</span>
                   </button>
                   <div
                     className="grid-lane"
@@ -662,7 +767,7 @@ export function PhraseGrid(props: Props) {
                         style={styleSpan(cell)}
                         aria-label={t(
                           "phrase.cell",
-                          pitchName(midi),
+                          name,
                           1 + Math.floor(cell.beat / 4),
                           1 + (cell.beat % 4),
                         )}
@@ -720,11 +825,11 @@ export function PhraseGrid(props: Props) {
                               className="grid-note"
                               aria-label={t(
                                 "grid.note",
-                                pitchName(midi),
-                                note.start + 1,
+                                name,
+                                displayBeat(note.start),
                               )}
                               aria-pressed={note.id === selectedNote}
-                              title={t("grid.note", pitchName(midi), note.start + 1)}
+                              title={t("grid.note", name, displayBeat(note.start))}
                               onPointerDown={(e) => {
                                 cycleRef.current = w.cycle;
                                 begin(e, note, "move");
@@ -760,7 +865,9 @@ export function PhraseGrid(props: Props) {
                                     : e.key === "ArrowDown"
                                       ? -1
                                       : 0;
-                                const pitch = direction
+                                const pitch = namedRows && direction
+                                  ? playable[playable.indexOf(midi) - direction]
+                                  : direction
                                   ? playable
                                       .filter((m) => direction * (m - midi) > 0)
                                       .sort((a, b) => direction * (a - b))[0]
@@ -775,11 +882,11 @@ export function PhraseGrid(props: Props) {
                                 );
                                 if (direction) moved.start = note.start;
                                 update(
-                                  constrainNotePitch(instrument, moved, note),
+                                  moveToRow(moved, note),
                                 );
                               }}
                             >
-                              {bad ? "!" : oneShot ? (span.width * scale >= 12 ? "●" : "") : (span.width * scale >= 32 ? pitchName(midi) : "")}
+                              {bad ? "!" : oneShot ? (span.width * scale >= 12 ? "●" : "") : (span.width * scale >= 32 ? name : "")}
                             </button>
                             {!oneShot && right <= w.high + 0.000001 && (
                               <button
@@ -787,8 +894,8 @@ export function PhraseGrid(props: Props) {
                                 className="grid-resize"
                                 aria-label={t(
                                   "grid.resize",
-                                  pitchName(midi),
-                                  note.start + 1,
+                                  name,
+                                  displayBeat(note.start),
                                 )}
                                 onPointerDown={(e) => {
                                   cycleRef.current = w.cycle;

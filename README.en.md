@@ -8,7 +8,7 @@ Create game sound effects and short melodies in your browser: choose sounds, lay
 
 **[Use online (GitHub Pages)](https://breezymomo.github.io/MomoSoundForge/) · [User guide](docs/user-guide.en.md) · [Instruments and notes (Chinese)](docs/instruments.md) · [Development and deployment](docs/development.md)**
 
-Synthesis, mixing and export run on your device. The bundled SuperCollider sounds work offline once the editor finishes its first offline cache. You can subscribe to additional libraries. Drafts and **My versions** stay in this browser. Download a project or resource package with its dependencies to take it to another device.
+Synthesis, mixing and export run on your device. Synthesized sounds work offline after the editor is cached. Adding a recorded instrument to a project downloads its recordings for offline use. Drafts and **My versions** stay in this browser. Download a project or resource package with its dependencies to take it to another device.
 
 ![Momo Sound Forge: sound library, note tracks and layer inspector](docs/images/workspace.png)
 
@@ -88,7 +88,7 @@ npm run dev
 
 Open the printed URL, normally `http://127.0.0.1:5180/`, or run `start.bat` on Windows. The pinned MomoWorkbench package is included in `vendor/`; sibling repositories are not required.
 
-The editor includes 168 sound effects and 72 playable instruments. Search using English or Chinese names, adjust and audition an effect, or write notes on an instrument track. Once the application has cached its first online visit, these SuperCollider sounds work offline. Import personal files or subscribe to other catalogs in Manage resources.
+The editor includes 168 sound effects and 72 playable instruments. Search using English or Chinese names, adjust and audition an effect, or write notes on an instrument track. Synthesized effects are cached with the editor. Recordings download on demand. Each recorded instrument links to its sources and license terms. Import personal files or subscribe to other catalogs in Manage resources.
 
 ```sh
 npm test

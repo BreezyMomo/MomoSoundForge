@@ -10,6 +10,7 @@ import {
 import {
   emptyScore,
   importNoteEvents,
+  MAX_NOTE_EVENT_FILE_BYTES,
   scoreIssues,
   scoreRegions,
   noteEndSeconds,
@@ -134,7 +135,7 @@ export function ScoreTools({
   const importNotes = async (file?: File) => {
     if (!file) return;
     try {
-      if (file.size > 256 * 1024) throw Error();
+      if (file.size > MAX_NOTE_EVENT_FILE_BYTES) throw Error();
       const raw = JSON.parse(await file.text());
       if (latestProject.current !== project) throw Error();
       const next = importNoteEvents(

@@ -1062,10 +1062,14 @@ const words: Record<string, [string, string]> = {
   "status.local": ["草稿已保存在本机", "Draft saved on this device"],
   "status.saving": ["正在保存草稿…", "Saving draft…"],
   "status.loading": ["正在恢复本机草稿…", "Restoring local draft…"],
-  "status.unavailable": [
-    "草稿保存失败，请下载工程备份",
-    "Draft save failed. Download a project backup.",
-  ],
+  "status.draftUnsaved": ["最近的修改尚未保存到本机草稿。", "Your latest changes could not be saved on this device."],
+  "status.draftRestoreFailed": ["无法读取本机草稿。", "The local draft could not be opened."],
+  "status.draftVersion": ["草稿库已升级。请关闭本站的旧标签页，再重新打开。", "The draft database has been upgraded. Close older tabs for this site, then reopen it."],
+  "status.draftClosed": ["与本机草稿库的连接已关闭。", "The connection to the local draft database has closed."],
+  "status.draftQuota": ["浏览器分配给本站的存储空间不足。", "This site has run out of browser storage space."],
+  "draft.leaveTitle": ["草稿未能保存，要返回首页吗？", "Return home without saving the draft?"],
+  "draft.leaveConsequence": ["现在返回，可能会丢失上次自动保存之后的修改。", "Leaving now may lose changes since the last autosave."],
+  "draft.leaveWithoutSaving": ["不保存，返回首页", "Leave without saving"],
   "status.restored": ["已恢复本机草稿", "Local draft restored"],
   "status.saved": [
     "工程已保存，采样已包含在文件中",
@@ -1115,8 +1119,8 @@ const words: Record<string, [string, string]> = {
   ],
   "help.samples.title": ["内置采样", "Factory samples"],
   "help.samples.body": [
-    "内置实录采样采用 CC0 素材，来源与许可记录随官方音库分发。",
-    "Factory recordings use CC0 material. Sources and license records ship with the official sound library.",
+    "录音乐器按各自的素材许可使用。部分录音仅限非商业用途，部分要求署名或以相同方式共享。可在「素材来源与许可」按乐器查看。",
+    "Each recorded instrument has its own terms. Some recordings allow only noncommercial use. Others require attribution or sharing adaptations under the same license. See the credits for each instrument below.",
   ],
   "help.imports.title": ["自行导入的素材", "Imported material"],
   "help.imports.body": [

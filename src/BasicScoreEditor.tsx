@@ -6,40 +6,47 @@ import {
   WorkbenchNumberInput,
 } from "@momo/workbench/react";
 import { type NoteEvent, type Score, type SampleRegion } from "./instruments";
-import { t } from "./i18n";
+import { language, t } from "./i18n";
 import { NoteStrength } from "./NoteStrength";
 import { pitchName } from "./noteEditing";
-import { playablePitches } from "./noteCoverage";
+import { nearestPlayableVelocity, playablePitches } from "./noteCoverage";
+import { getPerformanceEditor, performanceEditorText } from "./performanceEditors";
+import { moveNoteToLane, playableKeys } from "./phraseEditing";
 import {
   articulationName,
   coverageLabel,
   NoteCoverageNotice,
 } from "./NoteCoverageNotice";
 
-export function SelectedNoteProperties({
-  score,
-  note,
-  region,
-  onUpdate,
-  onRemove,
-  onAudition,
-}: {
+export type BasicScoreEditorProps = {
   score: Score;
   note: NoteEvent;
   region?: SampleRegion;
   onUpdate: (id: string, patch: Partial<NoteEvent>) => void;
   onRemove: (id: string) => void;
   onAudition: (note: NoteEvent) => void;
-}) {
+};
+
+export function SelectedNoteProperties(props: BasicScoreEditorProps) {
+  const instrument = props.score.instruments.find(i => i.id === props.note.instrumentId);
+  const Editor = getPerformanceEditor(instrument).basicComponent ?? NoteProperties;
+  return <Editor {...props} />;
+}
+
+function NoteProperties({score, note, region, onUpdate, onRemove, onAudition}: BasicScoreEditorProps) {
   const index = score.notes.indexOf(note);
   const instrument = score.instruments.find((i) => i.id === note.instrumentId);
-  const pitches = [
-    ...new Set([...playablePitches(instrument, note), note.midi]),
-  ].sort((a, b) => a - b);
+  const editor = getPerformanceEditor(instrument);
+  const namedRows = editor.layout === "lanes" && !!instrument;
+  const english = !language.interfaceLanguage().startsWith("zh");
+  const rowName = (midi: number) => instrument ? editor.label(instrument, midi, english) : pitchName(midi);
+  const pitches = namedRows ? [...new Set([...playableKeys(instrument,editor.rows(instrument)), note.midi])]
+    : [...new Set([...playablePitches(instrument, note), note.midi])].sort((a, b) => a - b);
   const articulations = [
     ...new Set([
       note.articulation,
-      ...(instrument?.regions.map((r) => r.articulation) ?? []),
+      ...(instrument?.regions.filter(r => r.keyLow <= note.midi && note.midi <= r.keyHigh)
+        .map(r => r.articulation) ?? []),
     ]),
   ];
   const label = (key: string) => `${t(key)} ${index + 1}`;
@@ -51,7 +58,7 @@ export function SelectedNoteProperties({
     >
       <header>
         <strong>
-          {t("note.basic.number", index + 1)} · {pitchName(note.midi)}
+          {t("note.basic.number", index + 1)} · {rowName(note.midi)}
         </strong>
         <div className="basic-note-actions">
           <Button
@@ -72,16 +79,16 @@ export function SelectedNoteProperties({
       </header>
       <div className="basic-note-fields">
         <Field>
-          <FieldLabel>{t("note.basic.pitch")}</FieldLabel>
+          <FieldLabel>{performanceEditorText(editor, editor.rowLabelKey)}</FieldLabel>
           <WorkbenchChoice
-            label={label("note.basic.pitch")}
+            label={`${performanceEditorText(editor, editor.rowLabelKey)} ${index + 1}`}
             value={String(note.midi)}
             items={pitches.map((midi) => ({
               value: String(midi),
-              label: pitchName(midi),
+              label: rowName(midi),
             }))}
             onValueChange={(value) =>
-              onUpdate(note.id, { midi: Number(value) })
+              onUpdate(note.id, namedRows ? moveNoteToLane(instrument, note, Number(value)) : { midi: Number(value) })
             }
           />
         </Field>
@@ -91,7 +98,10 @@ export function SelectedNoteProperties({
             instrument={instrument}
             note={note}
             label={label("note.basic.strength")}
-            onChange={(velocity) => onUpdate(note.id, { velocity })}
+            onChange={(velocity) => {
+              onUpdate(note.id, { velocity });
+              if (namedRows) onAudition({...note, velocity});
+            }}
           />
         </Field>
         <Field>
@@ -164,21 +174,22 @@ export function SelectedNoteProperties({
                 value,
                 label: articulationName(value, instrument),
               }))}
-              onValueChange={(articulation) =>
-                onUpdate(note.id, { articulation })
-              }
+              onValueChange={articulation => onUpdate(note.id, {
+                articulation,
+                velocity: nearestPlayableVelocity(instrument, {...note, articulation}, note.velocity),
+              })}
             />
           </Field>
         )}
       </div>
-      <p className="field-help">
+      {!namedRows && <p className="field-help">
         {t(
           "note.basic.coverage",
           instrument?.name ?? t("note.coverage.missing"),
           articulationName(note.articulation, instrument),
           coverageLabel(instrument, note),
         )}
-      </p>
+      </p>}
       <NoteCoverageNotice
         instrument={instrument}
         note={note}

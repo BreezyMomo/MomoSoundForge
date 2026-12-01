@@ -23,7 +23,7 @@
     "@ffmpeg/ffmpeg": "0.12.15",
     "@fontsource/inter": "^5.3.0",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@momo/supercollider-library": "git+https://github.com/BreezyMomo/MomoSoundForge-assets-supercollider.git#594ddb00fbbb7c3530343b314eca481db2ec363c",
+    "@momo/supercollider-library": "https://codeload.github.com/BreezyMomo/MomoSoundForge-assets-supercollider/tar.gz/8c3662aaee38111ee8b5e35e6f9fc115c4f1c810",
     "@momo/workbench": "file:vendor/momo-workbench-0.7.0.tgz",
     "jszip": "^3.10.1",
     "lucide-react": "^0.468.0",

@@ -9,6 +9,9 @@ import { selectRegion, type Instrument, type SampleRegion } from "./instruments"
 import { articulationName } from "./NoteCoverageNotice";
 import { pitchName } from "./noteEditing";
 import { bindInstrumentNote, instrumentSource, noteMappings, playableNoteMappings } from "./instrumentMapping";
+import { getPerformanceEditor } from './performanceEditors';
+import { bindDrumPadSource } from './drumPadEditing';
+import { DrumPadEditor } from './DrumPadEditor';
 import { sharedInstrumentVoice, setPlayableKeys, setInstrumentTimbre, addInstrumentVariant, fillInstrumentRange, instrumentRange, missingVelocities, setInstrumentRange, setNotePlayback, type InstrumentVariant } from './instrumentEditing';
 import { noteEndSeconds } from './instruments';
 import { synthParameters, type SynthParameter } from './synthesizers';
@@ -53,7 +56,7 @@ export function InstrumentRangeControls({definition,onChange}: {
   </fieldset>;
 }
 
-export function InstrumentEditor({ definition, editingCode=false, availableAssets, onChange, onChooseSource, onRender, onPreview, onStop, onError, playback, previewKey }: {
+export type InstrumentEditorProps = {
   definition: InstrumentDefinition;
   editingCode?: boolean;
   availableAssets?: Project["assets"];
@@ -65,7 +68,15 @@ export function InstrumentEditor({ definition, editingCode=false, availableAsset
   previewKey: string;
   onStop: () => void;
   onError: (error: unknown) => void;
-}) {
+};
+
+export function InstrumentEditor(props: InstrumentEditorProps) {
+  const adapter = getPerformanceEditor(props.definition.instrument);
+  const CustomEditor = adapter.authorComponent;
+  return CustomEditor ? <CustomEditor {...props}/> : <BuiltinInstrumentEditor {...props} drumPads={adapter.authoring === 'drum-pads'}/>;
+}
+
+function BuiltinInstrumentEditor({ definition, editingCode=false, availableAssets, onChange, onChooseSource, onRender, onPreview, onStop, onError, playback, previewKey, drumPads }: InstrumentEditorProps & { drumPads: boolean }) {
   const [active, setActive] = useState<number | null>(null);
   const [selected, setSelected] = useState(definition.instrument.regions[0]?.id ?? "");
   const [status, setStatus] = useState<{definition:InstrumentDefinition;text:string}|null>(null);
@@ -81,7 +92,8 @@ export function InstrumentEditor({ definition, editingCode=false, availableAsset
       const prepared = await instrumentSource(resource, onRender, base.assets);
       if (!alive.current || latest.current !== base) throw Error("error.scopeChanged");
       const merged = { ...base, assets: { ...base.assets, ...prepared.assets } };
-      const next = bindInstrumentNote(merged, midi, prepared.source, settingId, keepRange);
+      const next = drumPads ? bindDrumPadSource(merged, midi, prepared.source, settingId)
+        : bindInstrumentNote(merged, midi, prepared.source, settingId, keepRange);
       onChange(next);
       const previous=base.instrument.regions.find(r=>r.id===settingId);
       const changed=next.instrument.regions.find(r=>(keepRange&&r.id===settingId)||
@@ -129,6 +141,10 @@ export function InstrumentEditor({ definition, editingCode=false, availableAsset
       onPreview(project, `${previewKey}:note:${midi}:${setting.id}`);
     } catch (error) { onError(error); }
   };
+  if (drumPads) return <DrumPadEditor definition={definition} onChange={onChange}
+    onChoose={(midi, region, label)=>choose(midi, region?.id, false, label)}
+    onPreview={preview} describeVariant={variantLabel} onStop={onStop} playback={playback} previewKey={previewKey}
+    status={status?.definition===definition ? status.text : ''} onError={onError}/>;
   const update = (region: SampleRegion, patch: Partial<SampleRegion>) => {
     try {
       const range = definition.instrument.keyRange;

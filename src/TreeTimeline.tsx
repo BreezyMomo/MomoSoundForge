@@ -27,6 +27,7 @@ import { PlayheadTimeline } from "./PlayheadTimeline";
 import { boundedSelection } from "./timeline";
 import { TimelineClip } from "./TimelineClip";
 import { t } from "./i18n";
+import { getPerformanceEditor, performanceEditorText } from "./performanceEditors";
 import "./node-tree.css";
 export function TreeTimeline({
   root,
@@ -301,6 +302,9 @@ export function TreeTimeline({
             const key = nodeKey(address),
               group = layer.player.type === "composition";
             const chosen = selectionAt(address.path) && ids.includes(layer.id);
+            const voices = layer.player.score?.instruments;
+            const mode = voices?.length === 1 ? getPerformanceEditor(voices[0]) : undefined;
+            const scoreLabels = mode?.scoreLabels;
             const movingIds = chosen ? ids : [layer.id];
             const tail = result?.tails?.[key] ?? 0;
             const editDuration = Math.max(parent.duration, duration - offset);
@@ -424,10 +428,12 @@ export function TreeTimeline({
                     <button
                       className="tree-note-toggle"
                       aria-expanded={key === expandedTrack}
-                      aria-label={t(key === expandedTrack ? "grid.collapseTrack" : "grid.openTrack", layer.name)}
+                      aria-label={mode && scoreLabels
+                        ? performanceEditorText(mode, key === expandedTrack ? scoreLabels.collapse : scoreLabels.open) + " · " + layer.name
+                        : t(key === expandedTrack ? "grid.collapseTrack" : "grid.openTrack", layer.name)}
                       onClick={() => key === expandedTrack ? onCollapseNotes() : onOpenNotes(address)}
                     >
-                      {t("roll.notes")}
+                      {mode && scoreLabels ? performanceEditorText(mode, scoreLabels.button) : t("roll.notes")}
                     </button>
                   )}
                 </div>
