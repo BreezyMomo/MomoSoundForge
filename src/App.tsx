@@ -54,6 +54,7 @@ import { beforeSoundPolish, padAudition } from "./polishAudition";
 
 import {
   noteEndSeconds,
+  instrumentAssets,
   orderedNotes,
   selectRegion,
   type NoteEvent,
@@ -679,7 +680,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             if (!cancelled) {
               setRenderFailed(true);
               flash(
-                ["error.renderBudget","error.scRuntime","error.scVersion","error.scSignal"].includes(error?.message)
+                ["error.renderBudget","error.scRuntime","error.soundFontRuntime","error.scVersion","error.scSignal"].includes(error?.message)
                   ? error.message
                   : "error.render",
               );
@@ -770,7 +771,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         if (token === playToken.current)
           flash(
             error instanceof Error &&
-              ["library.builtinLoadError","error.scRuntime","error.scVersion","error.scSignal","error.renderBudget","definition.missingDrumPiece"].includes(error.message)
+              ["library.builtinLoadError","error.scRuntime","error.soundFontRuntime","error.scVersion","error.scSignal","error.renderBudget","definition.missingDrumPiece"].includes(error.message)
               ? error.message
               : phase === "render"
                 ? "error.render"
@@ -1185,7 +1186,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     const layer = parent.inputs.find(l=>l.id===address.id);
     const voices = layer?.player.score?.instruments;
     const instrument=voices?.find(i=>i.id===voiceId)??voices?.[0];
-    const dependencies=new Set(instrument?.regions.flatMap(r=>[r.assetId,r.releaseAssetId]));
+    const dependencies=new Set(instrument ? instrumentAssets(instrument) : []);
     const initial=instrument?parseDefinition({schema:'momo.instrument/v1',instrument,assets:Object.fromEntries(Object.entries(parent.assets).filter(([id])=>dependencies.has(id)))}):undefined;
     let phraseRange;
     if (phrase && layer?.player.score) {

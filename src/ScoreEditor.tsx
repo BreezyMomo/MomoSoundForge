@@ -14,6 +14,7 @@ import {
   scoreIssues,
   scoreRegions,
   noteEndSeconds,
+  remapInstrumentAssets,
   type Instrument,
   type Score,
 } from "./instruments";
@@ -109,17 +110,8 @@ export function ScoreTools({
       };
       if (score.instruments.some((i) => i.id === raw.instrument.id))
         throw Error();
-      const imported = {
-        ...raw.instrument,
-        id: raw.instrument.id,
-        regions: raw.instrument.regions.map((r) => ({
-          ...r,
-          assetId: r.synth ? "" : mapping.get(r.assetId)!,
-          releaseAssetId: r.releaseAssetId
-            ? mapping.get(r.releaseAssetId)
-            : undefined,
-        })),
-      };
+      const imported = structuredClone(raw.instrument);
+      remapInstrumentAssets(imported, id => mapping.get(id)!);
       if (
         commit(
           { ...score, instruments: [...score.instruments, imported] },

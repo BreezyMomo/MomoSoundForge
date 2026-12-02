@@ -1,6 +1,6 @@
 import { uid } from './model';
 import { bindInstrumentNote, type NoteSource } from './instrumentMapping';
-import type { InstrumentPad } from './instruments';
+import { instrumentAssets, type InstrumentPad } from './instruments';
 import { getInstrumentPads, getPerformanceEditor } from './performanceEditors';
 import type { InstrumentDefinition } from './soundDefinitions';
 
@@ -37,7 +37,7 @@ export function removeDrumPad(d: InstrumentDefinition, id: string): InstrumentDe
   const next = withPads(d, pads.filter(item => item.id !== id));
   const regions = d.instrument.regions.filter(region => region.keyLow !== pad.midi);
   next.instrument.regions = regions;
-  const used = new Set(regions.flatMap(region => [region.assetId, region.releaseAssetId]));
+  const used = new Set(instrumentAssets(next.instrument));
   next.assets = Object.fromEntries(Object.entries(d.assets).filter(([assetId]) => used.has(assetId)));
   return next;
 }

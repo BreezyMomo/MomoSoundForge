@@ -146,8 +146,14 @@ export async function openResourceGraph(raw:unknown):Promise<{resource:SoundReso
 
 function instrumentBindings(instrument:Record<string,unknown>,assets:Record<string,SampleAsset>){
   const bindings:Record<string,unknown>=Object.create(null);
-  for(const r of instrument.regions as Record<string,unknown>[])for(const key of ['assetId','releaseAssetId']){
-    const id=r[key];if(typeof id==='string'&&id){const asset=assets[id];if(!asset?.reference||asset.reference.schema!=='momo.audio-reference/v1')throw Error('resources.missing');bindings[id]=asset.reference;}
+  const ids=(instrument.regions as Record<string,unknown>[]).flatMap(r=>[r.assetId,r.releaseAssetId]);
+  if(record(instrument.soundFont)){
+    if(!Array.isArray(instrument.soundFont.sampleAssets))throw Error('resources.invalid');
+    ids.push(...instrument.soundFont.sampleAssets);
+  }
+  for(const id of ids)if(typeof id==='string'&&id){
+    const asset=assets[id];if(!asset?.reference||asset.reference.schema!=='momo.audio-reference/v1')throw Error('resources.missing');
+    bindings[id]=asset.reference;
   }
   return bindings;
 }

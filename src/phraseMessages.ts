@@ -52,6 +52,7 @@ export const PHRASE_MESSAGES: Record<string, [string, string]> = {
   "grid.loopSettings": ["持续循环与释放音","Sustain loop and release sample"],
   "phrase.drum": ["空灵鼓", "Tongue drum"],
   "error.scRuntime": ["SuperCollider 引擎未就绪，请重新打开已完整缓存的编辑器，或联网后再试。", "SuperCollider is unavailable. Reopen the fully cached editor or reconnect and retry."],
+  "error.soundFontRuntime": ["SoundFont 引擎未就绪。请联网重新打开编辑器。", "The SoundFont engine is unavailable. Reopen the editor while connected."],
   "error.scVersion": ["当前编辑器不支持工程中的 SuperCollider 引擎版本。", "This editor does not support the SuperCollider engine version in this project."],
   "help.scSource": ["SuperCollider 源码与许可", "SuperCollider source and license"],
   "phrase.flute": ["笛音", "Flute tone"],

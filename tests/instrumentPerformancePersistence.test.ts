@@ -146,9 +146,10 @@ describe('fixed-pitch drum synths', () => {
   });
 
   it('keeps the same kit audio when an existing drum instrument first acquires explicit pads', async () => {
-    const entry = bundledEntries.find(e => e.id === 'sc-electronic-drum-kit')!;
+    const entry = bundledEntries.find(e => e.id === 'sc-acoustic-style-drum-kit')!;
     const { instrument: released } = (await entry.load(false)).payload as InstrumentDefinition;
-    const instrument = { ...released, performance: undefined };
+    // Older kits identified pads through their original fixed-pitch synth voices.
+    const instrument = { ...released, performance: undefined, regions: released.regions.filter(region => region.synth) };
     const pads = getInstrumentPads(instrument);
     expect(pads).toHaveLength(8);
     expect(getInstrumentPads(released).map(pad => pad.id)).toEqual(pads.map(pad => pad.id));

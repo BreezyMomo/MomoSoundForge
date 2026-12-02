@@ -1,3 +1,4 @@
+import { remapInstrumentAssets } from "./instruments";
 import { hasTimeTransform, playerDuration } from "./playerPlayback";
 import { patchLayer, type LayerPatch } from "./model";
 import { DEFAULT_EFFECTS, resolveControls } from "./advanced";
@@ -154,12 +155,7 @@ export function moveNodes(
           replacements[layer.player.assetId] ?? layer.player.assetId;
       if (layer.player.score) {
         for (const instrument of layer.player.score.instruments)
-          for (const region of instrument.regions) {
-            region.assetId = replacements[region.assetId] ?? region.assetId;
-            if (region.releaseAssetId)
-              region.releaseAssetId =
-                replacements[region.releaseAssetId] ?? region.releaseAssetId;
-          }
+          remapInstrumentAssets(instrument, id => replacements[id] ?? id);
       }
     }
     layer.start = Math.max(0, layer.start + delta);

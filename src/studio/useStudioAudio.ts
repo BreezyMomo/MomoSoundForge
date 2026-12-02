@@ -55,7 +55,7 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
       if (ticket === serial.current) {
         stop();
         if (!(error instanceof DOMException && error.name === "AbortError")) {
-          report(error instanceof Error && ["error.scRuntime","error.scVersion","error.scSignal","error.renderBudget"].includes(error.message)
+          report(error instanceof Error && ["error.scRuntime","error.soundFontRuntime","error.scVersion","error.scSignal","error.renderBudget"].includes(error.message)
             ? error.message : failure);
         }
       }

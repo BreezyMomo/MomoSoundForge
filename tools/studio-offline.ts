@@ -12,7 +12,7 @@ export function studioOffline(): Plugin {
         const files = Object.keys(bundle)
           .filter(
             (file) =>
-              file === "index.html" || file.startsWith("licenses/supercollider/") ||
+              file === "index.html" || file.startsWith("licenses/") ||
               (file.startsWith("assets/") &&
                 !file.includes("ffmpeg-core") &&
                 !file.endsWith(".map")),

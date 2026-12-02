@@ -260,9 +260,9 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     // Keep existing favorite and recent keys while browsing one offline catalog.
     const key=entry.libraryKey??(starter?'starter-'+starter:entry.id);
     return {key,contentId:entry.contentId,kind:entry.kind,role:entry.role,name:entry.names[english?'en':'zh'],category,
-      names:Object.values(entry.names),source:'engine',sourceLabel:entry.generation==='synth'?'SuperCollider':t('library.builtin'),
+      names:Object.values(entry.names),source:'engine',sourceLabel:entry.kind==='synth'?'SuperCollider':t('library.builtin'),
       description:entry.generation==='mixed'?t('phrase.mixedInstrument'):entry.describe(english),search:entry.search,generation:entry.generation,preview:[],
-      credits:entry.generation!=='synth' && bundledCredits ? bundledCredits+'#'+entry.id : undefined,
+      credits:entry.kind==='instrument' && bundledCredits ? bundledCredits+'#'+entry.id : undefined,
       load:async(complete,options)=>starter&&props.partNotes?.length&&entry.generation==="synth"
         ? {...resourceFromDefinition(createStarterVoice(starter,props.partNotes)),category}
         : entry.load(english,complete,options)

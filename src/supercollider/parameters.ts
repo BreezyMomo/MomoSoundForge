@@ -3,7 +3,7 @@ import type { AuthoredProgram } from "./program";
 import type { SynthParameter } from "../synthesizers";
 
 export type ScControl = Omit<SynthParameter, "default">;
-const hostControls = new Set(["out", "freq", "gate", "life"]);
+const hostControls = new Set(["out", "freq", "gate", "life", "momoPreviousFreq"]);
 export const isScUserParameter = (key:string) => !hostControls.has(key) && key !== "momoGain" && key !== "momoSeed";
 export const SC_NUMBER_LIMIT = 1e7;
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= SC_NUMBER_LIMIT;

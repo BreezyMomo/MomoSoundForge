@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { makeProject, makeLayer, parseProject, projectForSave, encodeSamples, MAX_ASSET_BYTES, MAX_SAMPLE_FRAMES, type Project } from '../src/model';
 import { prepareScEngine } from '../src/supercollider/runtime';
+import { prepareSoundFontEngine, usesSoundFont } from '../src/soundfont/runtime';
 import { usesSuperCollider } from '../src/supercollider/program';
 import { renderProject, encodeWav } from '../src/engine';
 import { applyEdits, AUTHORING_SCHEMA, projectScoreIssues } from '../src/aiAuthoring';
@@ -42,6 +43,13 @@ const prepareSamples = createSamplePreparer(url => {
   return download!(url);
 }, sampleBase());
 async function prepare(project: Project) {
+  if (usesSoundFont(project)) await prepareSoundFontEngine(async () => {
+    const bytes = await readFile(new URL("./fluidsynth-2.6.3.wasm",import.meta.url)).catch(error=>{
+      if (error.code !== "ENOENT") throw error;
+      return readFile(new URL("../src/soundfont/fluidsynth-2.6.3.wasm",import.meta.url));
+    });
+    return Uint8Array.from(bytes).buffer;
+  });
   if(usesSuperCollider(project)) await prepareScEngine(async () => {
     const bytes = await readFile(new URL("./clockwork-scsynth.wasm",import.meta.url)).catch(error=>{
       if(error.code!=="ENOENT")throw error;

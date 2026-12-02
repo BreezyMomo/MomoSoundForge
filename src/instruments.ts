@@ -1,5 +1,8 @@
 import { mixScNotes, type ScNote } from "./supercollider/performance";
+import { assembleSoundFont, validateSoundFontPreset, type SoundFontPreset } from "./soundFontPreset";
+import { renderSoundFont, SOUND_FONT_RATE, type SoundFontNote } from "./soundfont/runtime";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
+import { gestureReader, validSampleGesture, type SampleGesture } from "./sampleGesture";
 import type { SampleAsset } from "./model";
 import { decodeSamples, stableHash, rng } from "./model";
 import { parseSynth, synthValues, expressionVoice, synthSample, type SynthDefinition } from './synthesizers';
@@ -12,6 +15,7 @@ export const MAX_NOTE_EVENT_FILE_BYTES = 4 * 1024 * 1024;
 export type SampleRegion = {
   id: string;
   assetId: string;
+  soundFont?: true;
   synth?: SynthDefinition;
   synthValues?: Record<string, number>;
   rootMidi: number;
@@ -32,6 +36,7 @@ export type SampleRegion = {
   releaseAssetId?: string;
   /** Authored sample playback, independent of the parent layer's mix envelope. */
   sampleOffset?: number;
+  gesture?: SampleGesture;
   envelope?: { attack: number; decay: number; sustain: number };
   releaseVoice?: { rootMidi: number; tuneCents: number; gainDb: number; offset: number; decayDbPerSecond: number };
   loop?: { start: number; end: number; crossfade: number; verified: true };
@@ -52,6 +57,7 @@ export type InstrumentPerformance = {
 export type Instrument = {
   id: string;
   name: string;
+  soundFont?: SoundFontPreset;
   source?: string;
   license?: string;
   /** Localized display labels; excluded from immutable sound identity. */
@@ -175,6 +181,7 @@ export function validateScore(
     )
       fail();
     ids.add(inst.id);
+    if(inst.soundFont!==undefined) validateSoundFontPreset(inst.soundFont,assets);
     if (inst.articulationNames !== undefined) validateArticulationNames(inst.articulationNames);
     if (inst.keyRange !== undefined && (!inst.keyRange || !integer(inst.keyRange.low, 0, 127) || !integer(inst.keyRange.high, inst.keyRange.low, 127))) fail();
     const regionIds = new Set<string>();
@@ -184,6 +191,7 @@ export function validateScore(
         !r ||
         !text(r.id) ||
         regionIds.has(r.id) ||
+        (r.soundFont !== undefined && (r.soundFont !== true || !inst.soundFont || r.synth)) ||
         (!r.synth && (!text(r.assetId) || !Object.hasOwn(assets, r.assetId))) ||
         !integer(r.rootMidi, 0, 127) ||
         (r.fixedPitch !== undefined && typeof r.fixedPitch !== 'boolean') ||
@@ -201,7 +209,9 @@ export function validateScore(
       )
         fail();
       regionIds.add(r.id);
-      if (r.sampleOffset !== undefined && (r.synth || !assets[r.assetId] || !integer(r.sampleOffset, 0, sampleFrames(assets[r.assetId]) - 1))) fail();
+      if (r.gesture !== undefined && (r.synth || !assets[r.assetId] ||
+          !validSampleGesture(r.gesture, sampleFrames(assets[r.assetId]), assets[r.assetId].sampleRate))) fail();
+      if (r.sampleOffset !== undefined && (r.synth || !assets[r.assetId] || !integer(r.sampleOffset, 0, (r.gesture?.frames ?? sampleFrames(assets[r.assetId])) - 1))) fail();
       if (r.envelope !== undefined && (!r.envelope || !number(r.envelope.attack, 0, 30) || !number(r.envelope.decay, 0, 100) || !number(r.envelope.sustain, 0, 1) || r.synth)) fail();
       if (r.releaseVoice !== undefined && (!r.releaseVoice || !r.releaseAssetId || !assets[r.releaseAssetId] || !integer(r.releaseVoice.rootMidi, 0, 127)
         || !number(r.releaseVoice.tuneCents, -1200, 1200) || !number(r.releaseVoice.gainDb, -60, 24)
@@ -218,7 +228,7 @@ export function validateScore(
       )
         fail();
       if (r.loop) {
-        const frames = sampleFrames(assets[r.assetId]),
+        const frames = r.gesture?.frames ?? sampleFrames(assets[r.assetId]),
           loop = r.loop;
         if (
           loop.verified !== true ||
@@ -252,11 +262,18 @@ export function validateScore(
   }
 }
 export function scoreAssets(score: Score): string[] {
-  return score.instruments.flatMap((i) =>
-    i.regions.flatMap((r) =>
-      r.synth ? [] : r.releaseAssetId ? [r.assetId, r.releaseAssetId] : [r.assetId],
-    ),
-  );
+  return score.instruments.flatMap(instrumentAssets);
+}
+export function instrumentAssets(instrument: Instrument): string[] {
+  return [...(instrument.soundFont?.sampleAssets ?? []), ...instrument.regions.flatMap(r =>
+    r.synth ? [] : r.releaseAssetId ? [r.assetId, r.releaseAssetId] : [r.assetId])];
+}
+export function remapInstrumentAssets(instrument: Instrument, replacement: (id: string) => string) {
+  if(instrument.soundFont) instrument.soundFont.sampleAssets=instrument.soundFont.sampleAssets.map(replacement);
+  for(const region of instrument.regions){
+    if(!region.synth) region.assetId=replacement(region.assetId);
+    if(region.releaseAssetId) region.releaseAssetId=replacement(region.releaseAssetId);
+  }
 }
 export function orderedNotes(score: Score) {
   return [...score.notes].sort(
@@ -277,15 +294,24 @@ export function scoreRegions(score: Score, seed: number) {
 /** Source prefixes needed by this exact deterministic performance, not the entire keyboard. */
 export function requiredScoreAssets(score: Score, assets: Record<string, SampleAsset>, seed: number) {
   const required = new Map<string, number>(), counters = new Map<string, number>();
+  const preparedPresets = new Set<SoundFontPreset>();
   const add = (id: string, frames: number) => {
     if (assets[id]) required.set(id, Math.max(required.get(id) ?? 0, Math.min(sampleFrames(assets[id]), Math.ceil(frames) + 2)));
   };
   for (const note of orderedNotes(score)) {
-    const r = selectRegion(score.instruments.find(i => i.id === note.instrumentId), note, seed, counters);
+    const instrument=score.instruments.find(i => i.id === note.instrumentId);
+    const r = selectRegion(instrument, note, seed, counters);
+    if(r?.soundFont && instrument?.soundFont){
+      if(!preparedPresets.has(instrument.soundFont)){
+        for(const id of instrument.soundFont.sampleAssets) add(id,sampleFrames(assets[id]));
+        preparedPresets.add(instrument.soundFont);
+      }
+      continue;
+    }
     if (!r || r.synth || !assets[r.assetId]) continue;
     const a = assets[r.assetId], held = beatsToSeconds(note.duration, score.bpm);
     const rate = 2 ** (((r.fixedPitch ? 0 : note.midi - r.rootMidi) + r.tuneCents / 100) / 12);
-    add(r.assetId, r.playback === 'one-shot' ? sampleFrames(a) : r.loop ? r.loop.end : (r.sampleOffset ?? 0) + (held + r.releaseSeconds) * a.sampleRate * rate);
+    add(r.assetId, r.gesture || r.playback === 'one-shot' ? sampleFrames(a) : r.loop ? r.loop.end : (r.sampleOffset ?? 0) + (held + r.releaseSeconds) * a.sampleRate * rate);
     if (r.playback !== 'one-shot' && r.releaseAssetId && assets[r.releaseAssetId]) add(r.releaseAssetId, r.releaseVoice
       ? sampleFrames(assets[r.releaseAssetId]) : r.releaseSeconds * assets[r.releaseAssetId].sampleRate * rate);
   }
@@ -354,11 +380,11 @@ export function noteEndSeconds(
 ) {
   const start = beatsToSeconds(note.start, bpm),
     held = beatsToSeconds(note.duration, bpm);
-  if (region?.synth) return start + synthVoiceSeconds(region, held);
+  if (region?.synth || region?.soundFont) return start + synthVoiceSeconds(region, held);
   if (!region || !assets[region.assetId]) return start + held;
   const a = assets[region.assetId],
     rate = 2 ** (((region.fixedPitch ? 0 : note.midi - region.rootMidi) + region.tuneCents / 100) / 12);
-  const available = (sampleFrames(a) - (region.sampleOffset ?? 0)) / a.sampleRate / rate;
+  const available = ((region.gesture?.frames ?? sampleFrames(a)) - (region.sampleOffset ?? 0)) / (region.gesture?.sampleRate ?? a.sampleRate) / rate;
   if (region.playback === 'one-shot') return start + available;
   const main = region.loop
     ? held + region.releaseSeconds
@@ -396,14 +422,14 @@ export function scoreIssues(
       warn("score.noRegion");
       continue;
     }
-    if (r.synth) { if (noteEndSeconds(n,r,assets,score.bpm)>duration+0.001) warn('score.tailClipped'); continue; }
+    if (r.synth || r.soundFont) { if (noteEndSeconds(n,r,assets,score.bpm)>duration+0.001) warn('score.tailClipped'); continue; }
     const asset = assets[r.assetId];
     if (!asset) {
       warn("score.missingSample");
       continue;
     }
     const rate = 2 ** (((r.fixedPitch ? 0 : n.midi - r.rootMidi) + r.tuneCents / 100) / 12);
-    const available = (sampleFrames(asset) - (r.sampleOffset ?? 0)) / asset.sampleRate / rate;
+    const available = ((r.gesture?.frames ?? sampleFrames(asset)) - (r.sampleOffset ?? 0)) / (r.gesture?.sampleRate ?? asset.sampleRate) / rate;
     if (r.playback !== 'one-shot' && !r.loop && beatsToSeconds(n.duration, score.bpm) > available)
       warn("score.noSustain");
     if (noteEndSeconds(n, r, assets, score.bpm) > duration + 0.001)
@@ -412,6 +438,11 @@ export function scoreIssues(
   return issues;
 }
 const cache = new WeakMap<SampleAsset, Float32Array[]>();
+/** Offline MIDI timing uses nearest frame, with ties to even as in the reference renderer. */
+function soundFontFrame(beats: number, bpm: number) {
+  const value=beatsToSeconds(beats,bpm)*SOUND_FONT_RATE, lower=Math.floor(value);
+  return value-lower===.5 && lower%2===0 ? lower : Math.round(value);
+}
 function channels(a: SampleAsset) {
   let c = cache.get(a);
   if (!c) {
@@ -440,6 +471,7 @@ export function renderScore(
     right = new Float32Array(left.length),
     counters = new Map<string, number>();
   const scNotes: ScNote[] = [];
+  const midiParts = new Map<Instrument, Map<number, SoundFontNote[]>>();
   for (const note of orderedNotes(score)) {
     const instrument = score.instruments.find(i => i.id === note.instrumentId);
     const region = selectRegion(
@@ -448,6 +480,16 @@ export function renderScore(
       seed,
       counters,
     );
+    if (region?.soundFont && instrument?.soundFont) {
+      let groups = midiParts.get(instrument);
+      if (!groups) { groups = new Map(); midiParts.set(instrument, groups); }
+      let events = groups.get(region.gainDb);
+      if (!events) { events = []; groups.set(region.gainDb, events); }
+      const key = instrument.soundFont.keyMap?.[String(note.midi)] ?? note.midi;
+      const start = soundFontFrame(note.start, score.bpm);
+      events.push({ key, start, end: Math.max(start+1, soundFontFrame(note.start+note.duration, score.bpm)), velocity: note.velocity });
+      continue;
+    }
     if (region?.synth) {
       const s = region.synth, defaults = s.defaults;
       // Fixed-pitch regions trigger the source at its authored tuning on any playing surface.
@@ -496,8 +538,10 @@ export function renderScore(
         ? assets[region.releaseAssetId]
         : undefined,
       releaseData = releaseAsset ? channels(releaseAsset) : undefined;
+    const mainRate = region.gesture?.sampleRate ?? asset.sampleRate;
+    const mainFrames = region.gesture?.frames ?? sampleFrames(asset);
     const step =
-      (asset.sampleRate / sampleRate) *
+      (mainRate / sampleRate) *
       2 ** (((region.fixedPitch ? 0 : note.midi - region.rootMidi) + region.tuneCents / 100) / 12);
     const start = Math.round(
         beatsToSeconds(note.start, score.bpm) * sampleRate,
@@ -508,10 +552,17 @@ export function renderScore(
       loop = region.playback === 'one-shot' ? undefined : region.loop;
     const oneShot = region.playback === 'one-shot';
     const releaseVoice = region.releaseVoice;
-    const releaseStep = releaseVoice && releaseAsset ? releaseAsset.sampleRate / sampleRate * 2 ** ((note.midi - releaseVoice.rootMidi + releaseVoice.tuneCents / 100) / 12) : step * (releaseAsset?.sampleRate ?? asset.sampleRate) / asset.sampleRate;
+    const releaseStep = releaseVoice && releaseAsset ? releaseAsset.sampleRate / sampleRate * 2 ** ((note.midi - releaseVoice.rootMidi + releaseVoice.tuneCents / 100) / 12) : step * (releaseAsset?.sampleRate ?? mainRate) / mainRate;
     const releaseGain = releaseVoice ? (note.velocity / 127) * 10 ** ((releaseVoice.gainDb - releaseVoice.decayDbPerSecond * held / sampleRate) / 20) : gain;
     const releaseFrames = releaseVoice && releaseAsset ? Math.ceil((sampleFrames(releaseAsset) - releaseVoice.offset) / releaseStep) : tail;
-    const frames = oneShot ? Math.ceil((sampleFrames(asset) - (region.sampleOffset ?? 0)) / step) : held + Math.max(tail, releaseFrames);
+    const frames = oneShot ? Math.ceil((mainFrames - (region.sampleOffset ?? 0)) / step) : held + Math.max(tail, releaseFrames);
+    const gesture = region.gesture;
+    if (gesture) {
+      const resampleCost = asset.sampleRate === mainRate ? 1 : 2 * Math.ceil(10 * Math.max(1, asset.sampleRate / mainRate)) + 1;
+      budget.synthOperations += Math.min(frames, Math.max(0, left.length - start)) * data.length * (resampleCost + 4);
+      if (budget.synthOperations > 60_000_000) throw Error('error.renderBudget');
+    }
+    const readers = gesture ? data.map(channel => gestureReader(channel, asset.sampleRate, gesture)) : undefined;
     let pos = region.sampleOffset ?? 0;
     for (let i = 0; i < frames && start + i < left.length; i++) {
       const off = !oneShot && i >= held;
@@ -536,12 +587,13 @@ export function renderScore(
         : 1;
       for (let ch = 0; ch < 2; ch++) {
         const c = data[ch] ?? data[0];
-        let value = read(c, pos);
+        const virtual = readers?.[ch] ?? readers?.[0];
+        let value = virtual ? virtual(pos) : read(c, pos);
         if (loop && pos >= loop.end - loop.crossfade) {
           const u = (pos - (loop.end - loop.crossfade)) / loop.crossfade;
           value =
             value * (1 - u) +
-            read(c, loop.start + pos - (loop.end - loop.crossfade)) * u;
+            (virtual ? virtual(loop.start + pos - (loop.end - loop.crossfade)) : read(c, loop.start + pos - (loop.end - loop.crossfade))) * u;
         }
         // Source-end taper also protects unlooped one-shots that run out before note-off.
         value *=
@@ -549,7 +601,7 @@ export function renderScore(
             ? 1
             : Math.min(
                 1,
-                Math.max(0, (sampleFrames(asset) - 1 - pos) / (step * sampleRate * 0.005)),
+                Math.max(0, (mainFrames - 1 - pos) / (step * sampleRate * 0.005)),
               )) *
           attack *
           decay *
@@ -575,6 +627,24 @@ export function renderScore(
         (ch === 0 ? left : right)[start + i] += value;
       }
       pos += step;
+    }
+  }
+  for (const [instrument, levels] of midiParts) {
+    const preset = instrument.soundFont!;
+    const bytes = assembleSoundFont(preset, id => channels(assets[id])[0]);
+    const ratio = SOUND_FONT_RATE / sampleRate;
+    const frames = Math.ceil(left.length * ratio);
+    for (const [gainDb, events] of levels) {
+      budget.synthOperations += frames * 4;
+      if (budget.synthOperations > 60_000_000) throw Error("error.renderBudget");
+      const pcm = renderSoundFont(bytes, preset.bank, preset.program, events, frames);
+      const gain = 10 ** ((gainDb + (preset.presentationGainDb ?? 0)) / 20) / 32768;
+      for (let i=0; i<left.length; i++) {
+        const pos = i * ratio, j = Math.floor(pos), frac = pos-j;
+        const next = Math.min(j+1,frames-1);
+        left[i] += gain * (pcm[2*j] + frac*(pcm[2*next]-pcm[2*j]));
+        right[i] += gain * (pcm[2*j+1] + frac*(pcm[2*next+1]-pcm[2*j+1]));
+      }
     }
   }
   mixScNotes(scNotes,sampleRate,left,right);

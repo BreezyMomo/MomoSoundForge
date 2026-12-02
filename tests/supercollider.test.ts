@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createStarterVoice, padNote } from "../src/phraseEditing";
 import { definitionProject, bindDefinition } from "../src/soundDefinitions";
 import { prepareScEngine } from "../src/supercollider/runtime";
+import { mixScNotes, type ScNote } from "../src/supercollider/performance";
 import {
   parseScProgram,
   scProgram,
@@ -97,6 +98,22 @@ describe("library-authored one-shot effects", () => {
   });
 });
 describe("offline scsynth instrument contract", () => {
+  it("supplies the preceding frequency only for nearby notes of the same part and voice", () => {
+    const synth = authoredSynth(String.raw`SynthDef(\probe, { |out=0, freq=440, momoPreviousFreq=440| Out.ar(out, Pan2.ar(SinOsc.ar(momoPreviousFreq) * 0.2)); }).add;`, "Probe", "probe");
+    expect(synthParameters(synth).some(p => p.variable === "momoPreviousFreq")).toBe(false);
+    const note = (part:string,start:number,frequency:number):ScNote => ({
+      program:synth.scProgram!, part, start, frequency, held:.08, release:.01, strength:1, gain:1, seed:17, oneShot:false,
+    });
+    const notes = [note("solo",0,220), note("solo",.12,440), note("other",.24,550), note("solo",.48,660)];
+    const left = new Float32Array(rate), right = new Float32Array(rate);
+    mixScNotes(notes, rate, left, right);
+    const frequency = (start:number) => {
+      const wave=left.subarray(Math.round((start+.01)*rate),Math.round((start+.07)*rate));
+      const rises=wave.reduce((n,value,i) => n + Number(i>0 && wave[i-1]<0 && value>=0), 0);
+      return rises/.06;
+    };
+    for(const [i,want] of [220,220,550,660].entries()) expect(Math.abs(frequency(notes[i].start)-want)).toBeLessThan(19);
+  });
   it("authors a playable instrument from code, repairs a draft, and reopens the same tuned sound", async () => {
     const base=setPlayableKeys(noteTrackDefinition(authoredSynth(STARTER_SC_SOURCE,"Bell","bell")),[60,64,67]);
     const tuned=setInstrumentTimbre(base,"brightness",0.7);

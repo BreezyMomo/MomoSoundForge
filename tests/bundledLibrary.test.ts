@@ -29,7 +29,7 @@ describe("offline SuperCollider catalog", () => {
   it("covers the production list and reuses the existing engine presets", () => {
     const count = (role: string) =>
       bundledEntries.filter((e) => e.role === role).length;
-    expect([count("effect"), count("instrument")]).toEqual([168, 72]);
+    expect([count("effect"), count("instrument")]).toEqual([168, 63]);
     expect(bundledEntries.filter((e) => e.enginePreset)).toHaveLength(2);
     expect(bundledEntries.filter(e=>e.role==="effect").every(e=>e.kind==="synth" && !e.enginePreset)).toBe(true);
     expect(new Set(bundledEntries.map((e) => e.id)).size).toBe(
@@ -81,6 +81,7 @@ describe("offline SuperCollider catalog", () => {
         36, 37, 38, 39, 40, 41, 42, 43,
       ]);
       expect(new Set(regions.filter(r => r.synth).map(r => r.synth!.id)).size).toBe(8);
+      expect(regions.some(region => region.assetId)).toBe(true);
       expect(network).not.toHaveBeenCalled();
     } finally {
       network.mockRestore();

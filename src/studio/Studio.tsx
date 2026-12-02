@@ -1,4 +1,5 @@
 import scWasmUrl from "supersonic-scsynth-core/wasm/clockwork-scsynth.wasm?url";
+import soundFontWasmUrl from "../soundfont/fluidsynth-2.6.3.wasm?url";
 import {
   lazy,
   Suspense,
@@ -157,7 +158,7 @@ export default function Studio() {
     let active = true;
     const check = async () => {
       try {
-        const cached=!!navigator.serviceWorker.controller && !!(await caches.match(scWasmUrl));
+        const cached=!!navigator.serviceWorker.controller && !!(await caches.match(scWasmUrl)) && !!(await caches.match(soundFontWasmUrl));
         if(active)setOffline(cached);
       } catch { if(active)setOffline(false); }
     };

@@ -38,6 +38,8 @@ for (const [entry, target] of [['tools/ai-server.mjs', 'server.mjs'], ['tools/ai
 }
 // Preserve bundled dependency licenses. No vendor source is copied into application code.
 const scPackage = "node_modules/supersonic-scsynth-core";
+folder.file("scripts/fluidsynth-2.6.3.wasm",await readFile(path.join(root,"src/soundfont/fluidsynth-2.6.3.wasm")));
+await addTree(path.join(root,"public/licenses/fluidsynth"),"licenses/fluidsynth");
 folder.file("scripts/clockwork-scsynth.wasm",await readFile(path.join(scPackage,"wasm/clockwork-scsynth.wasm")));
 dependencies.add(scPackage);
 const scLicenses=path.join(root,"public/licenses/supercollider");

@@ -1132,7 +1132,7 @@ const words: Record<string, [string, string]> = {
     "音频编码器等第三方组件的版本、许可和源码出处见仓库的第三方说明。",
     "See the repository’s third-party notices for audio encoder versions, licenses and source locations.",
   ],
-  "help.sampleSources": ["素材来源与许可", "Sample sources and licenses"],
+  "help.sampleSources": ["音源与许可", "Sound sources and licenses"],
   "help.thirdParty": ["第三方说明", "Third-party notices"],
   "support.title": ["投币支持", "Support"],
   "support.description": [

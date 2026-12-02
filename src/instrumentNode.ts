@@ -1,3 +1,4 @@
+import { remapInstrumentAssets } from "./instruments";
 import { uid, type Project } from "./model";
 
 // A library instrument is a leaf node, with portable, independently owned assets.
@@ -34,11 +35,7 @@ export function appendInstrumentNode(
     assets[next] = { ...asset, id: next };
   }
   for (const instrument of layer.player.score.instruments)
-    for (const region of instrument.regions) {
-      if (!region.synth) region.assetId = replacements[region.assetId];
-      if (region.releaseAssetId)
-        region.releaseAssetId = replacements[region.releaseAssetId];
-    }
+    remapInstrumentAssets(instrument, id => replacements[id]);
   return {
     ...parent,
     assets: { ...parent.assets, ...assets },

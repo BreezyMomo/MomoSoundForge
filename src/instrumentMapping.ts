@@ -1,6 +1,6 @@
 import { encodeSamples, uid, type Project, type RenderResult } from "./model";
 import { parseDefinition, type InstrumentDefinition } from "./soundDefinitions";
-import { compareNoteRegions, sameRegionGroup, type SampleRegion } from "./instruments";
+import { instrumentAssets, compareNoteRegions, sameRegionGroup, type SampleRegion } from "./instruments";
 import type { SynthDefinition } from "./synthesizers";
 import { parseResource, resourceProject, type SoundResource } from "./soundResources";
 import { singleRecordingRegion } from "./recordingSources";
@@ -56,7 +56,7 @@ export function bindInstrumentNote(definition: InstrumentDefinition, midi: numbe
     velocityLow: 1, velocityHigh: 127, articulation: previous?.articulation ?? "sustain", roundRobin: 0,
     tuneCents: 0, gainDb: 0, releaseSeconds: 0.15 };
   // Loops, release recordings and generator values belong to the previous sound source.
-  const { assetId: _asset, synth: _synth, synthValues: _values, loop: _loop, releaseAssetId: _release, releaseVoice:_voice, sampleOffset:_offset, envelope:_envelope, fixedPitch:_fixed, playback, ...settings } = selected ?? (previous ? {...previous,id,...(playbackGroup?{playbackGroup}:{})} : defaults);
+  const { assetId: _asset, soundFont: _soundFont, synth: _synth, synthValues: _values, loop: _loop, releaseAssetId: _release, releaseVoice:_voice, gesture:_gesture, sampleOffset:_offset, envelope:_envelope, fixedPitch:_fixed, playback, ...settings } = selected ?? (previous ? {...previous,id,...(playbackGroup?{playbackGroup}:{})} : defaults);
   const region: SampleRegion = { ...settings, ...(playbackGroup?{playbackGroup}:{}), id, rootMidi: keepRange?settings.rootMidi:midi, keyLow: keepRange?settings.keyLow:midi, keyHigh: keepRange?settings.keyHigh:midi,
     ...(source.type === "synth" ? { assetId: "", synth: structuredClone(source.synth), ...(playback?{playback}:{}) } : {
       assetId:source.assetId,rootMidi:source.rootMidi??midi,
@@ -66,7 +66,7 @@ export function bindInstrumentNote(definition: InstrumentDefinition, midi: numbe
       ...(source.releaseSeconds!==undefined?{releaseSeconds:source.releaseSeconds}:{}),...(source.loop?{loop:structuredClone(source.loop)}:{}) }) };
   const candidate: InstrumentDefinition = { ...definition, instrument: { ...definition.instrument,
     regions: selected ? definition.instrument.regions.map(r => r.id === id ? region : playbackGroup&&peers.some(p=>p.id===r.id)?{...r,playbackGroup}:r) : [...definition.instrument.regions, ...overrides.filter(r=>r.id!==id), region] } };
-  const used = new Set(candidate.instrument.regions.flatMap(r => [r.assetId, r.releaseAssetId].filter(Boolean)));
+  const used = new Set(instrumentAssets(candidate.instrument));
   candidate.assets = Object.fromEntries(Object.entries(candidate.assets).filter(([key]) => used.has(key)));
   return parseDefinition(structuredClone(candidate)) as InstrumentDefinition;
 }

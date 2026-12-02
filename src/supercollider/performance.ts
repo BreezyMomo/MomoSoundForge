@@ -32,6 +32,7 @@ export function mixScNotes(
 ) {
   const events: ScEvent[] = [];
   const sources = new Map<string,string>();
+  const lastPortamentoNote = new Map<string, { source:string; start:number; end:number; frequency:number }>();
   const lastFlute = new Map<
     string,
     { end: number; release: ScEvent; node: number; pitch: number }
@@ -51,6 +52,15 @@ export function mixScNotes(
       const id=nextId++, life=note.effectLength??(note.oneShot?note.release:note.held+note.release);
       const args:(number|string)[]=["freq",note.frequency,"gate",1,"life",life,
         "momoGain",note.gain*note.strength,"momoSeed",note.seed];
+      if (Object.hasOwn(defaults, "momoPreviousFreq")) {
+        const previous = lastPortamentoNote.get(note.part);
+        const connected = previous && previous.source === source && previous.start < start
+          && note.start - previous.end < 0.2;
+        args.push("momoPreviousFreq", connected ? previous.frequency : note.frequency);
+        lastPortamentoNote.set(note.part, {source, start, end:note.start + note.held, frequency:note.frequency});
+      } else {
+        lastPortamentoNote.delete(note.part);
+      }
       for (const [key,value] of Object.entries(note.synthValues ?? {})) {
         if (isScUserParameter(key) && Object.hasOwn(defaults,key))
           args.push(key,value);

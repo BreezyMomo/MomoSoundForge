@@ -26,8 +26,12 @@ export default defineConfig(({ command, mode }) => ({
       },
       async generateBundle() {
         // Old local sound-library mirrors may still exist in other checkouts.
-        const scNotices=(await readdir(new URL("./public/licenses/supercollider/",import.meta.url))).map(name=>"licenses/supercollider/"+name);
-        for (const fileName of [...scNotices,"favicon.svg", "wechat-appreciation.png", "ai/momo-sound-forge.zip"]) {
+        const notices: string[] = [];
+        for (const library of ["supercollider", "fluidsynth"]) {
+          const dir = "licenses/" + library + "/";
+          for (const file of await readdir(new URL("./public/" + dir, import.meta.url))) notices.push(dir + file);
+        }
+        for (const fileName of [...notices,"favicon.svg", "wechat-appreciation.png", "ai/momo-sound-forge.zip"]) {
           const source = await readFile(new URL("./public/" + fileName, import.meta.url));
           this.emitFile({ type: "asset", fileName, source });
         }

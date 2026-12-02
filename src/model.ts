@@ -7,6 +7,7 @@ import { validateSampleSource, type SampleSource } from "./sampleSource";
 import {
   validateScore,
   scoreAssets,
+  remapInstrumentAssets,
   MAX_TOTAL_NOTES,
   type Score,
 } from "./instruments";
@@ -756,10 +757,7 @@ export function reusableInput(project: Project): { input: PlayerInput; assets: P
   }
   if (input.player.assetId) input.player.assetId = ids[input.player.assetId];
   for (const instrument of input.player.score?.instruments ?? [])
-    for (const region of instrument.regions) {
-      if (!region.synth) region.assetId = ids[region.assetId];
-      if (region.releaseAssetId) region.releaseAssetId = ids[region.releaseAssetId];
-    }
+    remapInstrumentAssets(instrument, id => ids[id]);
   return { input, assets };
 }
 export function wrapProject(project: Project): Project {

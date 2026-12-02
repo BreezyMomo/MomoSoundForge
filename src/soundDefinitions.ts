@@ -1,7 +1,7 @@
 import { BASIC_SYNTH, parseSynth, playerSynthValues, synthValues, type SynthDefinition } from "./synthesizers";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { withScDefaults, withScSource } from "./supercollider/parameters";
-import { emptyScore, noteEndSeconds, type Instrument, type NoteEvent } from "./instruments";
+import { emptyScore, noteEndSeconds, remapInstrumentAssets, type Instrument, type NoteEvent } from "./instruments";
 import { getInstrumentPads, isDrumPerformance } from "./instrumentPads";
 import { getChordAction } from "./instrumentActions";
 import { makeLayer, makeProject, parseProject, projectForSave, uid, type Project, type SampleAsset } from "./model";
@@ -99,8 +99,7 @@ export function bindDefinition(project: Project, id: string, raw: SoundDefinitio
       const id = mapping.get(a.id)!; return [id, { ...a, id }];
     })) };
     const instrument = instrumentForScore(d.instrument);
-    instrument.regions = instrument.regions.map(r => ({ ...r, assetId: r.synth ? '' : mapping.get(r.assetId)!,
-      ...(r.releaseAssetId ? { releaseAssetId: mapping.get(r.releaseAssetId)! } : {}) }));
+    remapInstrumentAssets(instrument, id => mapping.get(id)!);
     const score=input.player.score??emptyScore();
     if(voiceId&&!score.instruments.some(i=>i.id===voiceId))throw Error('error.scopeChanged');
     if(voiceId&&score.instruments.some(i=>i.id!==voiceId&&i.id===instrument.id))instrument.id=uid();
