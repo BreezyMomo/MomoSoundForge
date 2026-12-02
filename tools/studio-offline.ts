@@ -22,6 +22,7 @@ export function studioOffline(): Plugin {
         if (!html || html.type !== "asset")
           throw Error("Missing studio entry page");
         const version = createHash("sha256")
+          .update("revalidate-unversioned-files-v1\0")
           .update(files.join("\n"))
           .update(html.source)
           .digest("hex")
@@ -33,7 +34,11 @@ const cacheName = prefix + ${JSON.stringify(version)};
 const files = ${JSON.stringify(files)}.map(file => new URL(file, base).href);
 const assets = new Set(files);
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(files)));
+  // The previous release may still have a fresh HTTP cache entry for index.html.
+  // Keep immutable hashed assets reusable, but fetch the shell and license notices again.
+  const hashedAssets = new URL('assets/', base).href;
+  const requests = files.map(file => file.startsWith(hashedAssets) ? file : new Request(file, {cache: 'reload'}));
+  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(requests)));
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
