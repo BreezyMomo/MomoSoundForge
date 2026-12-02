@@ -5,7 +5,7 @@ import { sealResource } from '../src/resourceGraph';
 import { resourceFromDefinition, resourceFromProject, resourceProject } from '../src/soundResources';
 import { BASIC_SYNTH } from '../src/synthesizers';
 import { digest, readAudio, registerAudioProvider } from '../src/sharedAudio';
-import { createRemoteLoader, fetchRemoteIndex, parseRemoteIndex, REMOTE_SCHEMA, remoteIndexUrl, type RemoteIndex } from '../src/remoteLibrary';
+import { createRemoteLoader, fetchRemoteBytes, fetchRemoteIndex, parseRemoteIndex, REMOTE_SCHEMA, remoteIndexUrl, type RemoteIndex } from '../src/remoteLibrary';
 import { remoteLibraries, RemoteLibraries } from '../src/remoteSubscriptions';
 import { makeProject, makeLayer, encodeSamples } from '../src/model';
 import { packResource, unpackResource } from '../src/resourcePackage';
@@ -78,10 +78,53 @@ it('collects a complete resource for offline rendering and portable sharing',asy
 it('rejects corrupt transport, over-budget catalogs and unsafe addresses',async()=>{
   const f=await fixture(),entry=f.index.entries[0];f.files.set(entry.file,new Uint8Array(entry.bytes));
   await expect(createRemoteLoader(f.index,'https://cdn.example/index.json',f.fetcher)(entry)).rejects.toThrow('remote.verify');
+  expect(f.fetcher).toHaveBeenCalledTimes(1);
   for(const address of ['file:///tmp/index.json','http://example.com/','https://user:pass@example.com/','https://example.com/?token=secret'])expect(()=>remoteIndexUrl(address)).toThrow('remote.url');
   expect(remoteIndexUrl('https://cdn.example/sounds/')).toBe('https://cdn.example/sounds/index.json');
   const bad=structuredClone(f.index);bad.entries[0].file='../secret';expect(()=>parseRemoteIndex(bad,'https://cdn.example/index.json')).toThrow();
   bad.entries=[...Array(5001)].map(()=>entry);expect(()=>parseRemoteIndex(bad,'https://cdn.example/index.json')).toThrow();
+});
+it('restarts an interrupted GET without reporting the same bytes twice', async () => {
+  const f = await fixture(), entry = f.index.entries[0];
+  const original = f.files.get(entry.file)!;
+  let sent = false;
+  const interruptedBody = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (sent) controller.error(new TypeError('connection closed'));
+      else { sent = true; controller.enqueue(original.slice(0, 17)); }
+    },
+  });
+  f.fetcher.mockResolvedValueOnce(new Response(interruptedBody));
+  const progress:number[] = [];
+  const load = createRemoteLoader(f.index, 'https://audio.example/index.json', f.fetcher);
+  expect((await load(entry, true, {onProgress:p => progress.push(p.downloadedBytes)})).kind).toBe('synth');
+  expect(f.fetcher.mock.calls.map(([url]) => url)).toEqual(Array(2).fill('https://audio.example/'+entry.file));
+  expect(progress).toContain(17);
+  expect(progress.at(-1)).toBe(entry.bytes);
+  expect(progress).toEqual([...progress].sort((a,b) => a-b));
+});
+it('bounds retries for failed GETs and preserves terminal errors', async () => {
+  const url = 'https://audio.example/sample.bin';
+  const fetcher = vi.fn<typeof fetch>()
+    .mockRejectedValueOnce(new TypeError('connection closed'))
+    .mockImplementation(async () => new Response(null, {status:503}));
+  await expect(fetchRemoteBytes(url, 8, fetcher)).rejects.toThrow('remote.network');
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  fetcher.mockClear().mockImplementation(async () => new Response(null, {status:404}));
+  await expect(fetchRemoteBytes(url, 8, fetcher)).rejects.toThrow('remote.network');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  fetcher.mockClear().mockImplementation(async () => new Response(new Uint8Array(9)));
+  await expect(fetchRemoteBytes(url, 8, fetcher)).rejects.toThrow('remote.budget');
+  expect(fetcher).toHaveBeenCalledTimes(1);
+});
+it('allows cancelling during the retry delay', async () => {
+  const controller = new AbortController();
+  const fetcher = vi.fn(async () => new Response(null, {status:503}));
+  const pending = fetchRemoteBytes('https://audio.example/sample.bin', 8, fetcher, {signal:controller.signal});
+  await new Promise(resolve => setTimeout(resolve, 0));
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({name:'AbortError'});
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });
 it('keeps sources independent, retains valid data on refresh failure, and enforces library identity when moving',async()=>{
   const f=await fixture();let fail=false,changed=false;

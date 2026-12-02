@@ -49,18 +49,61 @@ export function parseRemoteIndex(raw:unknown,url:string):RemoteIndex {
   });
   return {schema:REMOTE_SCHEMA,libraryId:r.libraryId,name:r.name,entries,audio};
 }
-async function bounded(stream:ReadableStream<Uint8Array>,limit:number,onBytes?:(bytes:number)=>void,signal?:AbortSignal) {
+class InterruptedDownload extends Error {}
+function interrupted(error:unknown): never {
+  if (error instanceof Error && error.message.startsWith('remote.')) throw error;
+  throw new InterruptedDownload('remote.network', {cause:error});
+}
+function waitForRetry(delay:number, signal:AbortSignal): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise(resolve => {
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    }
+    const timer = setTimeout(finish, delay);
+    signal.addEventListener('abort', finish, {once:true});
+  });
+}
+async function bounded(stream:ReadableStream<Uint8Array>,limit:number,onBytes?:(bytes:number)=>void,signal?:AbortSignal,onReadError?:(error:unknown)=>never) {
   signal?.throwIfAborted();
   const reader=stream.getReader(),parts:Uint8Array[]=[];let size=0;
   const abort=()=>{void reader.cancel().catch(()=>{});};signal?.addEventListener('abort',abort,{once:true});
-  try { for(;;){const {done,value}=await reader.read();signal?.throwIfAborted();if(done)break;onBytes?.(value.length);if((size+=value.length)>limit)fail('budget');parts.push(value);} }
+  try { for(;;){const {done,value}=await reader.read().catch(onReadError);signal?.throwIfAborted();if(done)break;if((size+=value.length)>limit)fail('budget');onBytes?.(value.length);parts.push(value);} }
   finally{signal?.removeEventListener('abort',abort);await reader.cancel().catch(()=>{});reader.releaseLock();}
   const result=new Uint8Array(size);let offset=0;for(const p of parts){result.set(p,offset);offset+=p.length;}return result;
 }
 export async function fetchRemoteBytes(url:string,limit:number,fetcher:typeof fetch=fetch,options:RemoteLoadOptions={},onBytes?:(bytes:number)=>void) {
-  options.signal?.throwIfAborted();
-  const r=await fetcher(url,{credentials:'omit',redirect:'error',signal:options.signal?AbortSignal.any([options.signal,AbortSignal.timeout(60000)]):AbortSignal.timeout(60000)});
-  if(!r.ok||!r.body)fail('network');return bounded(r.body!,limit,onBytes,options.signal);
+  const timeout = AbortSignal.timeout(60000);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+  let reported = 0;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await waitForRetry(200 * attempt, signal);
+    options.signal?.throwIfAborted();
+    if (timeout.aborted) return fail('network');
+    try {
+      const response = await fetcher(url, {credentials:'omit', redirect:'error', signal}).catch(interrupted);
+      if (!response.ok || !response.body) {
+        void response.body?.cancel().catch(() => {});
+        if ([408, 502, 503, 504].includes(response.status)) throw new InterruptedDownload('remote.network');
+        return fail('network');
+      }
+      let received = 0;
+      return await bounded(response.body, limit, bytes => {
+        received += bytes;
+        if (received > reported) {
+          onBytes?.(received - reported);
+          reported = received;
+        }
+      }, signal, interrupted);
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (timeout.aborted) return fail('network');
+      if (!(error instanceof InterruptedDownload)) throw error;
+    }
+  }
+  return fail('network');
 }
 export async function fetchRemoteIndex(url:string,fetcher:typeof fetch=fetch) {
   const address=remoteIndexUrl(url),bytes=await fetchRemoteBytes(address,REMOTE_LIMITS.index,fetcher);
