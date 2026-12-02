@@ -16,8 +16,8 @@ node scripts/cli.mjs render --input pickup.soundforge --out pickup.wav
 随附的 SuperCollider 音效和乐器可直接离线检索、取出和试听。点听一个乐器时先取资源，再生成临时试听乐句。
 
 ```sh
-node scripts/cli.mjs catalog --query 笛音
-node scripts/cli.mjs fetch-resource --id bundled:sc-bamboo-dizi --out dizi.sfresource
+node scripts/cli.mjs catalog --query 中音笛
+node scripts/cli.mjs fetch-resource --id bundled:sc-minidizi-tenor2 --out dizi.sfresource
 node scripts/cli.mjs resource-render --input dizi.sfresource --out dizi.wav
 ```
 

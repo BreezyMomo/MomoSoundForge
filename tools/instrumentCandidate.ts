@@ -44,12 +44,13 @@ export function instrumentCandidate(env: Record<string, string>, command: "serve
         entry.kind !== "instrument" || !original.some(item => item.id === entry.id && item.kind === entry.kind)))
         throw Error("Candidate entries must identify existing bundled instruments");
       await Promise.all(candidate.entries.map(async entry => {
-        if (!/^graphs\/[a-z0-9-]+\.json\.gz$/.test(entry.file)) throw Error("Invalid candidate graph path");
+        if (!/^graphs\/[a-z0-9-]+\.json\.(?:gz|bin)$/.test(entry.file)) throw Error("Invalid candidate graph path");
         bundle.files[entry.file] = (await readFile(join(directory, entry.file))).toString("base64");
       }));
       audioPaths.clear();
       for (const item of candidate.audio) {
-        if (item.file !== "audio/" + item.audioId + ".pcm.gz" || !/^audio-[a-f0-9]{64}$/.test(item.audioId))
+        const stem = "audio/" + item.audioId + ".pcm";
+        if ((item.file !== stem + ".gz" && item.file !== stem + ".bin") || !/^audio-[a-f0-9]{64}$/.test(item.audioId))
           throw Error("Invalid candidate recording path");
         audioPaths.add(item.file);
       }

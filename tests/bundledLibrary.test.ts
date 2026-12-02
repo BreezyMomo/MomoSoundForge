@@ -29,8 +29,8 @@ describe("offline SuperCollider catalog", () => {
   it("covers the production list and reuses the existing engine presets", () => {
     const count = (role: string) =>
       bundledEntries.filter((e) => e.role === role).length;
-    expect([count("effect"), count("instrument")]).toEqual([168, 63]);
-    expect(bundledEntries.filter((e) => e.enginePreset)).toHaveLength(2);
+    expect([count("effect"), count("instrument")]).toEqual([168, 68]);
+    expect(bundledEntries.filter((e) => e.enginePreset).map((e) => e.enginePreset)).toEqual(["drum"]);
     expect(bundledEntries.filter(e=>e.role==="effect").every(e=>e.kind==="synth" && !e.enginePreset)).toBe(true);
     expect(new Set(bundledEntries.map((e) => e.id)).size).toBe(
       bundledEntries.length,
@@ -97,7 +97,7 @@ describe("offline SuperCollider catalog", () => {
       await expect(entry.load(false, true)).rejects.toThrow("remote.verify");
       const url = new URL(String(network.mock.calls[0][0]));
       expect(new URL("../credits.html", url).href).toBe(bundledCredits);
-      expect(url.pathname).toMatch(/\/audio\/audio-[a-f0-9]{64}\.pcm\.gz$/);
+      expect(url.pathname).toMatch(/\/audio\/audio-[a-f0-9]{64}\.pcm\.bin$/);
     } finally {
       network.mockRestore();
     }
