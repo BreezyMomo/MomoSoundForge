@@ -1,6 +1,8 @@
 import { hasReadOverflow, playerDuration } from "./playerPlayback";
-import { SynthParameterEnds, SynthParameterSlider } from "./SynthParameterSlider";
-import { synthParameters, type SynthParameter } from "./synthesizers";
+import { SynthParameterSlider } from "./SynthParameterSlider";
+import { Range } from "./Range";
+export { Range } from "./Range";
+import { synthParameters } from "./synthesizers";
 import { parameterLabel } from "./ScParameterEditor";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import {
@@ -12,17 +14,14 @@ import {
 import {
   Button, Popover, PopoverTrigger, PopoverContent, PopoverTitle,
   WorkbenchNumberInput,
-  WorkbenchSlider,
-  Field,
-  FieldLabel,
   Tabs,
   TabsList,
   TabsTrigger,
   TabsContent,
 } from "@momo/workbench/react";
 import type { ReactNode, Ref } from "react";
-import { useEffect, useRef, useState, useId } from "react";
-import { Copy, Trash2, SlidersHorizontal, Ellipsis, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Copy, Trash2, SlidersHorizontal, Ellipsis, Play, X } from "lucide-react";
 import type { PlayerInput, Project } from "./model";
 import { t } from "./i18n";
 import { AutomationEditor } from "./AuthoringTools";
@@ -36,6 +35,10 @@ import {
 import { InspectorSection, useInspectorTab, type InspectorTab } from "./InspectorSection";
 import { PhysicalImpactEditor } from "./PhysicalImpactEditor";
 import { defaultImpactParameters } from "./impactPhysical";
+import { isWaterScene } from "./waterParameters";
+import { isFoleyScene } from "./foleyParameters";
+import { rodSwingParameterKey } from "./rodSwing";
+import { rodSwingControls, WaterAndFoleyControls } from "./NativeEffectControls";
 import "./inspector.css";
 export function CommitText({
   value,
@@ -104,75 +107,16 @@ export function TimeInput({
     />
   );
 }
-export function Range({
-  label,
-  value,
-  min,
-  max,
-  step = 0.01,
-  unit = "",
-  onChange,
-  disabled = false,
-  unbounded = false,
-  exactValue = false,
-  ends,
-}: {
-  ends?: SynthParameter["ends"];
-  exactValue?: boolean;
-  unbounded?: boolean;
-  disabled?: boolean;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  step?: number;
-  unit?: string;
-  onChange: (v: number) => void;
-}) {
-  const id = useId();
-  const precision = step >= 1 ? 0 : step >= 0.1 ? 1 : step >= 0.01 ? 2 : 3;
-  return (
-    <Field className="wb:gap-1">
-      <div className="wb:flex wb:items-center wb:justify-between wb:gap-2">
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <div className="wb:flex wb:items-center wb:gap-1">
-          <WorkbenchNumberInput
-            id={id}
-            label={label}
-            value={exactValue ? value : Number(value.toFixed(precision))}
-            min={min}
-            max={unbounded ? undefined : max}
-            step={step}
-            disabled={disabled}
-            onValueCommit={onChange}
-            className="sound-range-number"
-          />
-          {unit && <span>{unit}</span>}
-        </div>
-      </div>
-      <WorkbenchSlider
-        label={t("control.slider", label)}
-        value={value}
-        min={min}
-        max={max}
-        step={step}
-        disabled={disabled}
-        onValueChange={onChange}
-      />
-      <SynthParameterEnds ends={ends}/>
-    </Field>
-  );
-}
 export function Inspector({
   layer, project, scopeLabel = project.name, onChange, onDuplicate, onDelete, onEnter, onExpose,
-  postProcessing, sourceEditor, onReplaceContent, onFitRange, definitionControl, onPreviewImpact,
+  postProcessing, sourceEditor, onReplaceContent, onFitRange, definitionControl, onAuditionLayer,
 }: {
   postProcessing?: ReactNode;
   sourceEditor?: ReactNode;
   definitionControl?: ReactNode;
   onReplaceContent?: () => void;
   onFitRange?: () => void;
-  onPreviewImpact?: () => void;
+  onAuditionLayer?: () => void;
   layer?: PlayerInput;
   project: Project;
   scopeLabel?: string;
@@ -184,7 +128,9 @@ export function Inspector({
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const voice = layer?.player.synth?.scProgram?.voice;
-  const [tab, setTab] = useInspectorTab(voice==="authored-v1" || layer?.player.type === "impact" ? layer?.id : undefined);
+  const focusSound = voice === "authored-v1" || layer?.player.type === "impact" || layer?.player.type === "rodSwing" ||
+    isWaterScene(layer?.player.type) || isFoleyScene(layer?.player.type);
+  const [tab, setTab] = useInspectorTab(focusSound ? layer?.id : undefined);
   if (!layer) return (
     <div className="empty-state"><SlidersHorizontal size={26} /><p>{t("prop.empty")}</p></div>
   );
@@ -198,7 +144,7 @@ export function Inspector({
     const curve = layer.automation?.[key as AutomationKey]?.length;
     return (
       <div key={key} className="exposable-field">
-        <Range label={t(label)} value={layerValue(effective, key) as number}
+        <Range label={t(label)} value={layerValue(effective, key) as number} exactValue={!!rodSwingParameterKey(key)}
           min={min} max={max} step={step} unit={unit}
           unbounded={key === "start" || key === "duration" || key === "sourceEnd"}
           disabled={!!driver || !!curve} onChange={v => onChange(key, v)} />
@@ -246,10 +192,22 @@ export function Inspector({
         <TabsContent value="sound" keepMounted className="inspector-tab-content">
           <p className="inspector-tab-hint">{t("inspector.soundHint")}</p>
           {type === "impact" ? <PhysicalImpactEditor parameters={layer.player.impact ?? defaultImpactParameters()}
-            onChange={(next, field) => onChange("impact", next, field)} onAudition={onPreviewImpact} />
+            onChange={(next, field) => onChange("impact", next, field)} onAudition={onAuditionLayer} />
             : <InspectorSection key={`source:${sourceKind}`} id={`source:${sourceKind}`}
             title={t(`inspector.source.${type}`)} scope={t("inspector.contentScope")}>
             {definitionControl}
+            {(isWaterScene(type) || isFoleyScene(type)) && <>
+              <WaterAndFoleyControls layer={layer} onChange={onChange} />
+              <Button size="sm" variant="outline" disabled={!onAuditionLayer} onClick={onAuditionLayer}>
+                <Play size={14} aria-hidden="true" />{t(isWaterScene(type) ? "water.audition" : "foley.audition")}
+              </Button>
+            </>}
+            {type === "rodSwing" && <>
+              {rodSwingControls.map(([key, label, min, max, step, unit]) => range(key, label, min, max, step, unit))}
+              <Button size="sm" variant="outline" disabled={!onAuditionLayer} onClick={onAuditionLayer}>
+                <Play size={14} aria-hidden="true" />{t("rodSwing.audition")}
+              </Button>
+            </>}
             {type === "instrument" && range("gain", "prop.volume", 0, 1.5, 0.01)}
             {type === "sample" && <>
               <p className="inspector-resource-name">{sample?.name}</p>
@@ -266,9 +224,9 @@ export function Inspector({
               <p className="field-help">{t("composition.sourceInfo", layer.player.mix?.inputs.length ?? 0,
                 layer.player.mix?.duration.toFixed(2) ?? "0")}</p>
             </>}
-            <div className="inspector-source-actions">
-              {type === "composition" && <button className="secondary" onClick={onEnter}>{t("content.edit")}</button>}
-            </div>
+            {type === "composition" && <div className="inspector-source-actions">
+              <button className="secondary" onClick={onEnter}>{t("content.edit")}</button>
+            </div>}
           </InspectorSection>}
           {type === "synth" && <InspectorSection key={`synthesis:${sourceKind}`} id={`synthesis:${sourceKind}`}
             title={t("inspector.synthesis")}>

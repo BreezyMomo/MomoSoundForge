@@ -1,5 +1,5 @@
 import { availableVersionName } from "./folderLibrary";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Button,
   Dialog,
@@ -9,12 +9,21 @@ import {
 import { SynthParameterSlider } from "./SynthParameterSlider";
 import { t } from "./i18n";
 import type { SoundResource } from "./soundResources";
-import { applyTrial, libraryTrials, trialParameters, type TrialValues } from "./libraryAudition";
+import { applyLibraryTrial, libraryTrials, nativeEffectContext, nativeEffectSettings, trialParameters, type LibraryTrial } from "./libraryAudition";
+import { withLayerValue, type LayerField, type LayerValue } from "./model";
+import { PhysicalImpactEditor } from "./PhysicalImpactEditor";
+import { RodSwingControls, WaterAndFoleyControls } from "./NativeEffectControls";
+import { AutoAuditionToggle } from "./AutoAuditionToggle";
+import { setAutoAuditionPreference, useAutoAuditionPreference } from "./autoAuditionPreference";
+import { useParameterAudition } from "./useParameterAudition";
 
 export function SynthAudition({
   resource,
   trialKey,
   onPreview,
+  onPreparePreview,
+  onStopPreview,
+  autoPreviewActive,
   onExport,
   onClose,
   onSaveVersion,
@@ -25,8 +34,11 @@ export function SynthAudition({
 }: {
   resource: SoundResource;
   trialKey: string;
-  onPreview: (values:TrialValues) => void;
-  onExport: (values:TrialValues) => Promise<void>;
+  onPreview: (trial: LibraryTrial | undefined, signal?: AbortSignal) => void;
+  onPreparePreview: () => void;
+  onStopPreview: () => void;
+  autoPreviewActive: boolean;
+  onExport: (trial: LibraryTrial | undefined) => Promise<void>;
   onClose: () => void;
   onUse: (resource: SoundResource) => void;
   onSaveVersion: (resource: SoundResource, name: string) => Promise<string>;
@@ -34,17 +46,38 @@ export function SynthAudition({
   busy: boolean;
   versionNames: string[];
 }) {
-  const parameters = useMemo(() => trialParameters(resource), [resource]);
-  const [values, setValues] = useState<TrialValues>(() => libraryTrials.get(trialKey) ?? {});
-  function change(next:TrialValues) {
-    if (Object.keys(next).length) libraryTrials.set(trialKey,next);
+  const native = useMemo(() => nativeEffectContext(resource), [resource]);
+  const parameters = useMemo(() => native ? [] : trialParameters(resource), [native, resource]);
+  const [trial, setTrial] = useState(() => libraryTrials.get(trialKey));
+  const autoAudition = useAutoAuditionPreference();
+  const { queue: queueAudition, cancel: cancelAudition } = useParameterAudition();
+  useEffect(() => {
+    if (autoAudition) return;
+    cancelAudition();
+    if (autoPreviewActive) onStopPreview();
+  }, [autoAudition, autoPreviewActive, cancelAudition, onStopPreview]);
+  const adjustedResource = useMemo(() => applyLibraryTrial(resource, trial), [resource, trial]);
+  const layer = trial && native ? nativeEffectContext(adjustedResource)?.layer : native?.layer;
+  const values = trial?.kind === "parameters" ? trial.values : {};
+  function change(next: LibraryTrial | undefined) {
+    if (JSON.stringify(libraryTrials.get(trialKey)) === JSON.stringify(next)) return;
+    if (next) libraryTrials.set(trialKey,next);
     else libraryTrials.delete(trialKey);
-    setValues(next);
+    setTrial(next);
+    if (autoAudition) {
+      onPreparePreview();
+      queueAudition(signal => onPreview(next, signal));
+    }
   }
   function adjusted(variable:string, value:number, initial:number) {
     const next = {...values, [variable]:value};
     if (value === initial) delete next[variable];
-    return next;
+    return Object.keys(next).length ? { kind: "parameters" as const, values: next } : undefined;
+  }
+  function changeNative(key: LayerField, value: LayerValue) {
+    if (!native || !layer) return;
+    const settings = nativeEffectSettings(withLayerValue(layer, key, value).player);
+    change(JSON.stringify(settings) === JSON.stringify(nativeEffectSettings(native.layer.player)) ? undefined : { kind: "native", settings });
   }
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -64,7 +97,7 @@ export function SynthAudition({
     setSaving(true);
     setError("");
     try {
-      const savedName = await onSaveVersion(applyTrial(resource,values), name.trim());
+      const savedName = await onSaveVersion(adjustedResource, name.trim());
       setSaved(savedName);
       setNaming(false);
     } catch (e) { setError(t(e instanceof Error && e.message.startsWith("resources.") ? e.message : "resources.versionStorage")); }
@@ -73,7 +106,7 @@ export function SynthAudition({
   const [exporting,setExporting] = useState(false);
   async function exportWav() {
     setExporting(true); setError("");
-    try { await onExport(values); }
+    try { await onExport(trial); }
     catch (e) { setError(t(e instanceof Error && e.message.startsWith("error.") ? e.message : "error.render")); }
     finally { setExporting(false); }
   }
@@ -86,22 +119,27 @@ export function SynthAudition({
     >
       <DialogContent className="resource-dialog library-tuning">
         <DialogTitle>{resource.name}</DialogTitle>
+        {layer && (layer.player.impact
+          ? <PhysicalImpactEditor inLibrary parameters={layer.player.impact} onChange={impact => changeNative("impact", impact)} />
+          : layer.player.rodSwing
+            ? <RodSwingControls layer={layer} onChange={changeNative} />
+            : <WaterAndFoleyControls layer={layer} onChange={changeNative} />)}
         {parameters.map((p) => (
           <SynthParameterSlider key={p.variable} parameter={p} editNumber={p.bind==="duration"} value={values[p.variable] ?? p.default}
-            onChange={v => change(adjusted(p.variable,v,p.default))}
-            onCommit={v => onPreview(adjusted(p.variable,v,p.default))}/>
+            onChange={v => change(adjusted(p.variable,v,p.default))}/>
         ))}
         <div className="button-group">
-          <Button variant="outline" onClick={() => onPreview(values)}>
+          <Button variant="outline" onClick={() => { cancelAudition(); onPreview(trial); }}>
             {t("resources.listen")}
           </Button>
           <Button disabled={exporting||busy} onClick={()=>void exportWav()}>{t("export.downloadFormat","WAV")}</Button>
-          <Button variant="outline" disabled={!canUse||busy} onClick={() => onUse(applyTrial(resource,values))}>
+          <Button variant="outline" disabled={!canUse||busy} onClick={() => onUse(adjustedResource)}>
             {t("resources.use")}
           </Button>
           {resource.kind==="synth" && !naming && <Button variant="outline" onClick={beginNaming}>{t("resources.saveVersion")}</Button>}
-          {Object.keys(values).length>0 && <Button variant="ghost" onClick={()=>{change({});onPreview({});}}>{t("pro.resetControl")}</Button>}
+          {trial && <Button variant="ghost" onClick={() => change(undefined)}>{t("pro.resetControl")}</Button>}
         </div>
+        <AutoAuditionToggle enabled={autoAudition} onChange={setAutoAuditionPreference} />
         {naming && <form className="version-save" onSubmit={e => {e.preventDefault(); void saveVersion();}}>
           <label className="resource-field">{t("resources.versionName")}
             <input autoFocus maxLength={120} value={name} disabled={saving} onChange={e=>setName(e.target.value)}/>

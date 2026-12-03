@@ -76,7 +76,7 @@ function firScale(grid: number) {
 
 // A centered Kaiser FIR (beta 5, ten zero crossings) matches the author's polyphase resampler.
 // Each phase has its own coefficients. Long relatively prime rates use a bounded phase table.
-function nativeReader(data: Float32Array, sourceRate: number, gesture: SampleGesture) {
+export function resampledFrameReader(data: Float32Array, sourceRate: number, gesture: Pick<SampleGesture, "offset" | "dc" | "sampleRate">) {
   const { offset, dc, sampleRate } = gesture;
   if (sourceRate === sampleRate) return (p: number) =>
     p < 0 || p + offset >= data.length ? 0 : data[p + offset] - dc;
@@ -123,7 +123,7 @@ function nativeReader(data: Float32Array, sourceRate: number, gesture: SampleGes
 
 /** Read the same virtual Float32 recording at fractional positions as an ordinary sample. */
 export function gestureReader(data: Float32Array, sourceRate: number, g: SampleGesture) {
-  const native = nativeReader(data, sourceRate, g);
+  const native = resampledFrameReader(data, sourceRate, g);
   const grains = g.grains, pitch = g.pitch && curveReader(g.pitch), gain = g.gain && curveReader(g.gain);
   const grainAt = (p: number) => {
     if (!grains) return native(p);

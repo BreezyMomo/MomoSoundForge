@@ -2,6 +2,8 @@ import { parseProject, projectDocument, uid, type Project } from './model';
 import { parseDefinition, definitionName, definitionProject, type SoundDefinition } from './soundDefinitions';
 import { parseRecording, recordingProject, type RecordingDefinition } from './recordingDefinition';
 import type { SampleAsset } from './model';
+import { isFoleyScene } from './foleyParameters';
+import { isWaterScene } from './waterParameters';
 
 export type ResourceKind = 'recording' | 'synth' | 'instrument' | 'sound';
 // Origin belongs to a catalog entry, not to the portable sound algorithm.
@@ -23,7 +25,7 @@ export function generationMethod(resource:SoundResource):GenerationMethod|undefi
   }
   function inspectProject(project:Project) {
     for(const {player} of project.inputs) {
-      if(player.type==='synth'||player.type==='impact')methods.add('synth');
+      if(player.type==='synth'||player.type==='impact'||player.type==='rodSwing'||isWaterScene(player.type)||isFoleyScene(player.type))methods.add('synth');
       if(player.type==='sample')methods.add('recording');
       player.score?.instruments.forEach(inspectInstrument);
       if(player.mix)inspectProject(player.mix);

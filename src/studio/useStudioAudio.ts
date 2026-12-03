@@ -20,7 +20,9 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
     source: RenderResult | Project | (()=>Promise<RenderResult>),
     loop = false,
     retrigger = false,
+    signal?: AbortSignal,
   ) {
+    if (signal?.aborted) return;
     const ticket = ++serial.current;
     player.stop();
     setPosition(0);
@@ -33,10 +35,10 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
     let failure = "error.audio";
     try {
       await player.prepare();
-      if (ticket !== serial.current) return;
+      if (ticket !== serial.current || signal?.aborted) return;
       failure = "error.render";
       const result = typeof source === "function" ? await source() : "left" in source ? source : await renderer.render(source);
-      if (ticket !== serial.current) return;
+      if (ticket !== serial.current || signal?.aborted) return;
       failure = "error.audio";
       if (
         await player.play(
@@ -47,18 +49,20 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
             setPlaying("");
             setPosition(0);
           },
-          () => ticket === serial.current,
+          () => ticket === serial.current && !signal?.aborted,
         )
       )
         setAudible(result);
     } catch (error) {
-      if (ticket === serial.current) {
+      if (ticket === serial.current && !signal?.aborted) {
         stop();
         if (!(error instanceof DOMException && error.name === "AbortError")) {
           report(error instanceof Error && ["error.scRuntime","error.soundFontRuntime","error.scVersion","error.scSignal","error.renderBudget"].includes(error.message)
             ? error.message : failure);
         }
       }
+    } finally {
+      if (ticket === serial.current && signal?.aborted) stop();
     }
   }
   useEffect(() => {

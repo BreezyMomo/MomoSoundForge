@@ -6,8 +6,9 @@ import { createPortal } from 'react-dom';
 import { Button, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@momo/workbench/react';
 import { ChevronDown, Ellipsis, Grid2X2, List, Play, Plus, Settings2, Square } from 'lucide-react';
 import { bundledCredits, bundledEntries } from './bundledLibrary';
+import { nativeEffectPresets } from './nativeEffectPresets';
 import { resourceSearch, suggestedSearches } from './resourceSearch';
-import { applyTrial, libraryAudioCache, libraryTrials, type TrialValues } from './libraryAudition';
+import { applyLibraryTrial, libraryAudioCache, libraryTrials, type LibraryTrial } from './libraryAudition';
 import { encodeWav } from './engine';
 import { SynthAudition } from './SynthAudition';
 import { createStarterVoice } from './phraseEditing';
@@ -38,14 +39,13 @@ type Props = {
   targetName?: string;
   currentAssets?: Project['assets'];
   standalone?: boolean;
-  onAudition:(audio:()=>Promise<RenderResult>,key:string)=>void;
+  onPrepareAudition:()=>void;
+  onAudition:(audio:()=>Promise<RenderResult>,key:string,signal?:AbortSignal)=>void;
   onInsert:(p:Project,kind?:ResourceKind)=>Promise<void>|void;onOpen?:(p:Project,origin?:ResourceOrigin)=>void;
   origin?:ResourceOrigin;onProjectSaved?:(p:Project,origin:ResourceOrigin)=>void;onPreview:(p:Project,key:string)=>void;onStop:()=>void;
   onRender:(p:Project)=>Promise<RenderResult>;onImportAudio:(file:File)=>Promise<SampleAsset>;
   selectionOnly?: boolean;
-  effectsOnly?: boolean;
   canInsert?: boolean;
-  newInstrumentTrack?: boolean;
   bindingType?: 'synth'|'instrument'; onBind?:(d:SoundDefinition)=>void; stale?:boolean;
   initialDefinition?:SoundDefinition;
   editInitial?:boolean;
@@ -118,7 +118,7 @@ export function SoundLibrary(props:Props) {
 }
 export function ResourceManager({onClose,...props}:Props&{onClose:()=>void}) {
   return <Dialog open onOpenChange={open=>{if(!open)onClose();}}><DialogContent className="resource-dialog resource-manager" showCloseButton={false}>
-    <header className="resource-header"><DialogTitle>{props.effectsOnly?t('add.effects'):props.sourceSelection?t('instrument.chooseFor',props.sourceSelection.note):t(props.newInstrumentTrack?'add.notes':props.bindingType==='instrument'?'add.chooseVoice':props.bindingType==='synth'?'inspector.choose.synth':props.selectionOnly?'add.library':'resources.title')}</DialogTitle><Button variant="ghost" onClick={onClose}>{t('resources.close')}</Button></header>
+    <header className="resource-header"><DialogTitle>{props.sourceSelection?t('instrument.chooseFor',props.sourceSelection.note):t(props.bindingType==='instrument'?'add.chooseVoice':props.bindingType==='synth'?'inspector.choose.synth':props.selectionOnly?'add.library':'resources.title')}</DialogTitle><Button variant="ghost" onClick={onClose}>{t('resources.close')}</Button></header>
     <ResourceBrowser {...props} onCloseEdit={props.editInitial?onClose:undefined} sourceSelection={props.sourceSelection?{...props.sourceSelection,onSelect:async r=>{await props.sourceSelection!.onSelect(r);onClose();}}:undefined} saveHost={null} expanded={!props.selectionOnly} onOpen={props.onOpen?(p,origin)=>{props.onOpen!(p,origin);onClose();}:undefined} onInsert={async(p,kind)=>{await props.onInsert(p,kind);onClose();}} onBind={props.onBind?d=>{props.onBind!(d);onClose();}:undefined}/>
   </DialogContent></Dialog>;
 }
@@ -206,10 +206,10 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const renderPhrase = bindingType === 'instrument' ? props.onRenderPhrase : undefined;
   const previewDisabled = busy || !ready || (!!renderPhrase && !!stale);
   const previewKey = (card: Card) => (renderPhrase ? 'phrase-preview-' : 'resource-preview-') + card.key;
-  const clipAudio=(key:string,resource:SoundResource,values:TrialValues) =>
-    renderTrial(JSON.stringify([key,values]),applyTrial(resource,values),onRender);
-  async function downloadClip(key:string,resource:SoundResource,values:TrialValues) {
-    const audio=await clipAudio(key,resource,values);
+  const clipAudio=(key:string,resource:SoundResource,trial:LibraryTrial|undefined) =>
+    renderTrial(JSON.stringify([key,trial]),applyLibraryTrial(resource,trial),onRender);
+  async function downloadClip(key:string,resource:SoundResource,trial:LibraryTrial|undefined) {
+    const audio=await clipAudio(key,resource,trial);
     if(alive.current)download(encodeWav(audio),safeFilename(resource.name)+'.wav','audio/wav');
   }
   function togglePreview(card: Card) {
@@ -235,7 +235,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
           return renderPhrase(candidate);
         }
         const id=trialKey(card);
-        return clipAudio(id,resource,libraryTrials.get(id)??{});
+        return clipAudio(id,resource,libraryTrials.get(id));
       },key);
       await loading;
     });
@@ -250,9 +250,16 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       onClick={() => togglePreview(card)}>{iconLabel ? (active ? <Square size={14}/> : <Play size={14}/>) : action}</Button>;
   }
   const actionLabel = sourceSelection ? t('instrument.bind',sourceSelection.note)
-    : t(props.newInstrumentTrack?'add.notes':bindingType==='instrument'?'grid.applyInstrument':bindingType?'resources.bind':'resources.use');
+    : t(bindingType==='instrument'?'grid.applyInstrument':bindingType?'resources.bind':'resources.use');
   const locals=entries.map<Card>(entry=>({key:'local-'+entry.id,contentId:entry.contentId,generation:entry.generation,name:entry.name,kind:entry.kind,source:'local',sourceLabel:folderLibrary.name,category:entry.category,description:entry.description,preview:entry.preview,entry,load:()=>folderLibrary.load(entry.id)}));
   const english=!language.interfaceLanguage().startsWith('zh');
+  const nativeEffects=nativeEffectPresets.map<Card>(preset=>{
+    const name=t(`add.${preset.type}`);
+    return {key:preset.id, name, kind:'sound', role:'effect', source:'engine',
+      generation:'synth', category:preset.category, description:t('sfx.engineSource'),
+      search:t(`${preset.type}.defaultName`), preview:[],
+      load:async()=>preset.load(name)};
+  });
   const presets=bundledEntries.map<Card>(entry=>{
     const preset=entry.enginePreset;
     const starter=preset==='drum'||preset==='flute'?preset:undefined;
@@ -274,7 +281,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     category:entry.category,description:entry.description,generation:'synth',preview:entry.preview,
     sourceLabel:t('resources.myVersions'),load:async()=>(await myVersionLibrary()).load(entry.id),
   }));
-  const cards=[...projectSources,...versionCards,...presets,...remoteCards.values(),...locals];
+  const cards=[...projectSources,...versionCards,...nativeEffects,...presets,...remoteCards.values(),...locals];
   const libraryIsEmpty=!versionCards.length&&!projectSources.length&&!presets.length&&entries.length===0&&!subscriptions.some(s=>s.enabled&&s.index?.entries.length);
   const libraryStatusVisible=subscriptions.some(s=>s.enabled&&(s.loading||s.error));
   const [category,setCategory]=useState('');
@@ -296,8 +303,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     return score > 0;
   };
   const matchingInstruments=!sourceSelection&&!bindingType&&query.trim()&&kind!==''&&kind!=='instrument'?cards.filter(c=>c.kind==='instrument'&&matches(c)).length:0;
-  const selectedKind=props.effectsOnly?'effect':kind;
-  const matchesKind=(c:Card)=>!selectedKind||libraryKind(c)===selectedKind;
+  const matchesKind=(c:Card)=>!kind||libraryKind(c)===kind;
   const candidates=cards.filter(c=>compatible(c)&&matchesKind(c));
   const visibleRaw=candidates.filter(matches);
   if (hasQuery) visibleRaw.sort((a,b) => scores.get(b)! - scores.get(a)!);
@@ -322,7 +328,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const current=()=>void run(async()=>{const snapshot=latest.current,audio=await onRender(snapshot);const preview=Array.from({length:160},(_,i)=>{let peak=0;for(let n=Math.floor(i*audio.left.length/160);n<Math.floor((i+1)*audio.left.length/160);n++)if(Math.abs(audio.left[n])>Math.abs(peak))peak=audio.left[n];return Math.max(-1,Math.min(1,peak));});const origin=props.origin?.destination===folderLibrary.destination&&folderLibrary.connected?props.origin:undefined;const resource=resourceFromProject(snapshot,preview);openEditor(origin?{...resource,id:origin.id,version:origin.version,category:origin.category,description:origin.description}:resource,!!origin,snapshot,true);});
   return <div className={'resource-browser '+(props.expanded?'resource-browser-expanded':'')}>
     {props.saveHost&&createPortal(<Button variant="outline" disabled={!ready||busy} onClick={current}>{t('resources.current')}</Button>,props.saveHost)}
-    {!props.standalone && !sourceSelection && (!bindingType || props.newInstrumentTrack) && <p className="resource-target" title={props.targetName??project.name}>{t("resources.target",props.targetName??project.name)}</p>}
+    {!props.standalone && !sourceSelection && !bindingType && <p className="resource-target" title={props.targetName??project.name}>{t("resources.target",props.targetName??project.name)}</p>}
     <div className="resource-browser-top"><label className="resource-field"><input aria-label={t('resources.search')} placeholder={t('resources.search')} value={query} onChange={e=>setQuery(e.target.value)}/></label>
       {props.onManage&&<Button variant="outline" aria-haspopup="dialog" disabled={!ready||busy} onClick={()=>{onStop();props.onManage!();}}>{t('resources.manage')}</Button>}
       {props.selectionOnly&&bindingType==='instrument'&&<DropdownMenu>
@@ -362,7 +368,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <RemoteLibrarySettings/>
     </section>}
     <div className="resource-filters">
-      {!props.effectsOnly&&!bindingType&&!sourceSelection&&<select aria-label={t('resources.all')} value={kind} onChange={e=>{setKind(e.target.value as LibraryKind|'');setCategory('');}}><option value="">{t('phrase.all')}</option><option value="effect">{t('add.effects')}</option><option value="instrument">{t('resources.instrument')}</option><option value="sound">{t('phrase.clip')}</option></select>}
+      {!bindingType&&!sourceSelection&&<select aria-label={t('resources.all')} value={kind} onChange={e=>{setKind(e.target.value as LibraryKind|'');setCategory('');}}><option value="">{t('phrase.all')}</option><option value="effect">{t('add.effects')}</option><option value="instrument">{t('resources.instrument')}</option><option value="sound">{t('phrase.clip')}</option></select>}
       <select aria-label={t('resources.category')} value={category} onChange={e=>setCategory(e.target.value)}><option value="">{t('resources.allCategories')}</option>{[...categories.keys()].sort().map(c=><option key={c} value={c}>{categoryLabel(c)}</option>)}</select>
       {!bindingType&&<select aria-label={t('phrase.technique')} value={method} onChange={e=>setMethod(e.target.value)}>
         <option value="">{t('phrase.technique')}</option>{['synth','recording','mixed','unknown'].map(m=><option key={m} value={m}>{t('phrase.method.'+m)}</option>)}
@@ -401,7 +407,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <small>{t('resources.problemFilesPreserved')}</small>
       </details>
     </section>}
-    {bindingType&&!props.newInstrumentTrack&&<p className="field-help">{t(bindingType==='instrument'?'add.voiceHint':'resources.bindingHint')}</p>}
+    {bindingType&&<p className="field-help">{t(bindingType==='instrument'?'add.voiceHint':'resources.bindingHint')}</p>}
     {stale&&<p className="field-help" role="alert">{t('error.scopeChanged')}</p>}
     {props.initialDefinition&&<Button variant="outline" disabled={busy} onClick={()=>openEditor(resourceFromDefinition(props.initialDefinition!))}>{t(bindingType==='instrument'?'phrase.editVoice':'resources.fromCurrent')}</Button>}
     {sourceSelection&&<p className="field-help">{t('instrument.libraryHelp',sourceSelection.note)}</p>}
@@ -455,9 +461,9 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
         })}>{t(c.kind==='instrument'?'grid.editInstrument':'sfx.adjust')}</Button> : cardPreview(c)}
         {!bindingType&&!sourceSelection&&!props.selectionOnly&&c.kind!=='instrument'&&
           <Button size="sm" variant={props.standalone?'default':'outline'} disabled={busy||!ready} onClick={()=>void run(async()=>{
-            const id=trialKey(c);await downloadClip(id,await loadCard(c),libraryTrials.get(id)??{});
+            const id=trialKey(c);await downloadClip(id,await loadCard(c),libraryTrials.get(id));
           })}>{t('export.downloadFormat','WAV')}</Button>}
-        <Button variant={props.standalone?'outline':'default'} size={adjustableCard(c)?'sm':'default'} disabled={busy||!ready||!!stale||(!sourceSelection&&(!bindingType||props.newInstrumentTrack)&&props.canInsert===false)} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(applyTrial(r,libraryTrials.get(trialKey(c))??{}),base);})}>{actionLabel}</Button>
+        <Button variant={props.standalone?'outline':'default'} size={adjustableCard(c)?'sm':'default'} disabled={busy||!ready||!!stale||(!sourceSelection&&!bindingType&&props.canInsert===false)} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(applyLibraryTrial(r,libraryTrials.get(trialKey(c))),base);})}>{actionLabel}</Button>
       </div>
     </article>)}</div>
     {visible.length>displayLimit&&<Button variant="outline" className="resource-load-more" onClick={()=>setDisplayLimit(n=>n+48)}>{t('resources.showMore',Math.min(48,visible.length-displayLimit),visible.length-displayLimit)}</Button>}
@@ -467,16 +473,19 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     {tuning && <SynthAudition key={tuning.key} trialKey={tuning.key} resource={tuning.resource} busy={busy} versionNames={versions.map(v=>v.name)} onSaveVersion={async(resource,name)=>{
       const library=await myVersionLibrary();
       return (await library.save({...resource,id:uid(),version:1,name,preview:[]})).name;
-    }} onPreview={values=>props.onAudition(()=>clipAudio(tuning.key,tuning.resource,values),'trial-'+ ++auditionSerial.current)}
+    }} onPreparePreview={props.onPrepareAudition} onStopPreview={onStop}
+      autoPreviewActive={!!playback?.startsWith('resource-preview-trial-auto-')}
+      onPreview={(trial,signal)=>props.onAudition(()=>clipAudio(tuning.key,tuning.resource,trial),
+        `resource-preview-trial-${signal ? 'auto-' : ''}${++auditionSerial.current}`,signal)}
       onExport={values=>downloadClip(tuning.key,tuning.resource,values)} canUse={ready&&!busy&&!stale&&props.canInsert!==false&&tuning.base===project}
       onClose={()=>{onStop();setTuning(null);}} onUse={r=>void run(async()=>{await useResource(r,tuning.base);setTuning(null);})}/>}
-    {editor&&<ResourceEditor initial={editor.resource} newInstrument={editor.newInstrument} owned={editor.owned} binding={!!bindingType&&!props.newInstrumentTrack} onClose={()=>{setEditor(null);props.onCloseEdit?.();}} currentAssets={props.currentAssets??project.assets} onUse={r=>useResource(r,editor.base)} onRender={onRender}
+    {editor&&<ResourceEditor initial={editor.resource} newInstrument={editor.newInstrument} owned={editor.owned} binding={!!bindingType} onClose={()=>{setEditor(null);props.onCloseEdit?.();}} currentAssets={props.currentAssets??project.assets} onUse={r=>useResource(r,editor.base)} onRender={onRender}
       onChooseSource={(midi,onSelect,label)=>setNoteSource({midi,onSelect,label})}
       saveAndBindNote={sourceSelection?.note} onSaved={sourceSelection?r=>useResource(r,editor.base):undefined}
       onPersisted={(r,destination)=>{if(editor.current&&editor.base===latest.current)props.onProjectSaved?.(editor.base,resourceOrigin(r,destination));}}
       onOpen={onOpen?(r,owned,destination)=>{if(editor.base!==latest.current)throw Error('error.scopeChanged');onOpen(resourceProject(r),owned?resourceOrigin(r,destination):undefined);setEditor(null);}:undefined}
       onPreview={onPreview} playback={playback} onStop={onStop}/>}
-    {noteSource&&<ResourceManager {...props} selectionOnly={false} newInstrumentTrack={false} editInitial={false} bindingType={undefined} onBind={undefined} initialDefinition={undefined} saveHost={null}
+    {noteSource&&<ResourceManager {...props} selectionOnly={false} editInitial={false} bindingType={undefined} onBind={undefined} initialDefinition={undefined} saveHost={null}
       sourceSelection={{note:noteSource.label??pitchName(noteSource.midi),onSelect:noteSource.onSelect}} onClose={()=>{onStop();setNoteSource(null);}}/>}
     {deleting&&<Dialog open onOpenChange={v=>{if(!v)setDeleting(null);}}><DialogContent><DialogTitle>{t('resources.delete')}</DialogTitle><p>{t('resources.deleteConfirm',deleting.name)}</p><div className="button-group"><Button variant="outline" disabled={busy} onClick={()=>setDeleting(null)}>{t('resources.cancel')}</Button><Button disabled={busy} onClick={()=>void run(async()=>{const owner=deleting.personalVersion?await myVersionLibrary():folderLibrary;await owner.remove(deleting.id,deleting.version,deleting.destination);setDeleting(null);})}>{t('resources.delete')}</Button></div></DialogContent></Dialog>}
     <input hidden ref={file} type="file" accept={RESOURCE_FILE_ACCEPT} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void run(()=>fileImport(f));}}/>

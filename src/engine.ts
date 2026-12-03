@@ -1,6 +1,11 @@
 import { playerDuration, sourceTime, mixTail } from "./playerPlayback";
 import { effectTail, MAX_RENDER_SAMPLES } from "./nodeEffects";
 import { renderImpact } from "./impactPhysical";
+import { isWaterScene } from "./waterParameters";
+import { waterProject } from "./waterSound";
+import { renderRodSwing } from "./rodSwing";
+import { isFoleyScene } from "./foleyParameters";
+import { renderFoley } from "./foleySound";
 import { mixScNotes } from "./supercollider/performance";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { renderScore } from "./instruments";
@@ -204,6 +209,10 @@ function renderNested(
       Object.assign(inputs, child.inputs); Object.assign(tails, child.tails);
       Object.assign(processedLayers, child.processedLayers); tailLimited ||= !!child.tailLimited;
     }
+    // Water uses the same bounded expression layers and stereo mix as its study project.
+    const water = isWaterScene(layer.player.type)
+      ? renderNested(waterProject(layer.player.type, layer.player.water, layer.player.noiseSeed), sampleRate, 0, context, [...path, layer.id])
+      : null;
     const performance =
       layer.player.type === "instrument" && layer.player.score
         ? renderScore(
@@ -215,10 +224,15 @@ function renderNested(
             context,
           )
         : null;
-    let impact: Float32Array | undefined;
+    let physical: Float32Array | undefined;
     if (layer.player.type === "impact") {
       if (!layer.player.impact) throw Error("Invalid impact parameters");
-      impact = renderImpact(layer.player.impact, sampleRate, layer.duration, reserveSynthOperations);
+      physical = renderImpact(layer.player.impact, sampleRate, layer.duration, reserveSynthOperations);
+    } else if (layer.player.type === "rodSwing") {
+      if (!layer.player.rodSwing) throw Error("Invalid rod swing parameters");
+      physical = renderRodSwing(layer.player.rodSwing, sampleRate, layer.player.noiseSeed, layer.duration, reserveSynthOperations);
+    } else if (isFoleyScene(layer.player.type)) {
+      physical = renderFoley(layer.player.type, layer.player.foley, sampleRate, layer.player.noiseSeed, n, reserveSynthOperations);
     }
     const sc = layer.player.type === "synth" && layer.player.synth?.scProgram;
     if (sc) {
@@ -253,8 +267,8 @@ function renderNested(
             ? 1
             : Math.cos((-layer.pan * Math.PI) / 2)
           : Math.sin(pan);
-    const hasNaturalResponse = layer.player.type === "composition" || layer.player.type === "instrument" || layer.player.type === "impact";
-    const monoSource = layer.player.type === "impact" || (layer.player.type === "synth" && !sc);
+    const hasNaturalResponse = layer.player.type === "composition" || layer.player.type === "instrument" || !!physical || !!water;
+    const monoSource = !!physical || (layer.player.type === "synth" && !sc);
     for (let i = 0; i < n; i++) {
       const t = i / sampleRate,
         u = t / layer.duration,
@@ -264,7 +278,8 @@ function renderNested(
       phase = (phase + Math.min(frequency, sampleRate * 0.45) / sampleRate) % 1;
       let value = 0,
         stereo = 0;
-      if (impact) { value = impact[i] ?? 0; stereo = value; }
+      if (physical) { value = physical[i] ?? 0; stereo = value; }
+      else if (water) { value = water.left[i] ?? 0; stereo = water.right[i] ?? 0; }
       else if(sc) { value=sourceLeft[i]; stereo=sourceRight[i]; }
       else if (layer.player.type !== "synth" && channels) {
         // frequency is the playback-rate control for samples; 440 Hz means original pitch.
@@ -371,7 +386,7 @@ function renderNested(
       const u = i / Math.max(1, outputLength);
       const gain = curveValue(clip.automation?.gain, u, clip.gain);
       const panValue = curveValue(clip.automation?.pan, u, clip.pan);
-      const stereo = clip.player.type === 'composition' || clip.player.type === 'instrument';
+      const stereo = !!water || clip.player.type === 'composition' || clip.player.type === 'instrument';
       const leftPan = stereo ? (panValue <= 0 ? 1 : Math.cos(panValue * Math.PI / 2)) : Math.cos((panValue + 1) * Math.PI / 4);
       const rightPan = stereo ? (panValue >= 0 ? 1 : Math.cos(-panValue * Math.PI / 2)) : Math.sin((panValue + 1) * Math.PI / 4);
       const l = read(completeL, pos) * gain * leftPan, r = read(completeR, pos) * gain * rightPan;

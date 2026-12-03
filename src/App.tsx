@@ -1,6 +1,6 @@
 import { AddSoundMenu, type AddSoundAction } from './AddSoundMenu';
 import { followSourceLength } from './model';
-import { createTrack } from './createTrack';
+import { createTrack, isNativeEffect } from './createTrack';
 import { packProject, readProjectFile } from './resourcePackage';
 import { ProjectResourceOrigins, type ResourceOrigin } from './resourceOrigin';
 import { prepareProjectSamples } from './prepareSamples';
@@ -15,6 +15,7 @@ import {
 import { patchLayer, type LayerPatch } from "./model";
 import { PHRASE_BEATS, writePhrase } from './phraseEditing';
 import { parameterPreviewId, shouldLoopPlayback } from './playback';
+import { setAutoAuditionPreference, useAutoAuditionPreference } from './autoAuditionPreference';
 import { AutoAuditionToggle } from './AutoAuditionToggle';
 import { useParameterAudition } from './useParameterAudition';
 import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
@@ -28,7 +29,7 @@ import { useAIEditor } from "./useAIEditor";
 import { ContentReplacementDialog } from "./ContentReplacementDialog";
 import { ResourceManager } from "./SoundLibrary";
 import { readSavedSound } from "./localSoundStorage";
-import { bindDefinition, definitionProject, synthFromPlayer, parseDefinition, type SoundDefinition } from "./soundDefinitions";
+import { bindDefinition, synthFromPlayer, parseDefinition, type SoundDefinition } from "./soundDefinitions";
 import { localContentCandidate } from "./contentReplacement";
 import { AUDIO_FILE_ACCEPT } from "./resourceFileImport";
 import { resourceFromRecording, resourceProject } from "./soundResources";
@@ -138,7 +139,6 @@ import {
 import { language, t, useLanguage } from "./i18n";
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
-const autoAuditionPreference = "soundforge.autoAudition.v1";
 function mappedMacroSettings(project: Project) {
   return JSON.stringify((project.controls ?? [])
     .filter(control => control.mappings.length)
@@ -215,7 +215,6 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const rememberPitchView = useCallback((view: TrackPitchView) => {
     trackPitchViews.current.set(gridLocation.key,view);
   }, [gridLocation.key]);
-  const [effectPicker, setEffectPicker] = useState<{base: Project; path: string[]}>();
 
   const [selected, setSelected] = useState("ice-0"),
     [ready, setReady] = useState(false),
@@ -237,10 +236,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     [monitor, setMonitor] = useState(0.7),
     [progress, setProgress] = useState(0);
   const [cue, setCue] = useState(0);
-  const [autoAudition, setAutoAudition] = useState(() => {
-    try { return localStorage.getItem(autoAuditionPreference) !== "off"; }
-    catch { return true; }
-  });
+  const autoAudition = useAutoAuditionPreference();
   const { queue: queueAudition, cancel: cancelAudition } = useParameterAudition();
   const [workAudition, setWorkAudition] = useState<{project: Project; signal: AbortSignal} | null>(null);
   const [originalAudition, setOriginalAudition] = useState(false);
@@ -257,7 +253,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [exportOpen, setExportOpen] = useState(false);
   const [definitionEditor, setDefinitionEditor] = useState<{
     base: Project; path: string[]; id?: string; initial?: SoundDefinition; instrumentId?:string;
-    type?: "synth" | "instrument"; editInitial?: boolean; newInstrumentTrack?: boolean;
+    type?: "synth" | "instrument"; editInitial?: boolean;
     phraseRange?: { start: number; end: number };
   }>();
   const [selection, setSelection] = useState<string[]>([]),
@@ -840,13 +836,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       }
     });
   }
-  function toggleAutoAudition(enabled: boolean) {
+  useEffect(() => {
+    if (autoAudition) return;
     if (activePlaybackRef.current === parameterPreviewId || pendingPlaybackRef.current === parameterPreviewId) stop();
     else cancelAudition();
-    setAutoAudition(enabled);
-    try { localStorage.setItem(autoAuditionPreference, enabled ? "on" : "off"); }
-    catch { /* The setting still applies to this session. */ }
-  }
+  }, [autoAudition, cancelAudition, stop]);
   const comparisonReady =
     !!result &&
     rendered?.target === nodeKey({ path: context.path, id: selected });
@@ -1191,17 +1185,13 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }
   function addSound(action: AddSoundAction, path: string[]) {
     stop();
-    if (action === 'effects') {
-      setEffectPicker({base: rootCurrent.current, path: [...path]});
+    if (action === 'library') {
+      setDefinitionEditor({ base: rootCurrent.current, path: [...path] });
       return;
     }
-    if (action === 'notes') {
-      setDefinitionEditor({base:rootCurrent.current, path:[...path], type:"instrument", newInstrumentTrack:true});
-      return;
-    }
-    if (action === 'group' || action === 'impact') {
+    if (action === 'group') {
       try {
-        const next = createTrack(rootCurrent.current, path, action, t(action === 'group' ? 'add.groupName' : 'impact.defaultName'));
+        const next = createTrack(rootCurrent.current, path, action, t('add.groupName'));
         editRoot(() => next.root);
         setEditPath(path); setSelected(next.id); setSelection([next.id]);
         manager.current?.show('inspector');
@@ -1209,8 +1199,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       return;
     }
     flushSync(() => { setEditPath(path); setSelected(''); setSelection([]); });
-    if (action === 'library') setDefinitionEditor({ base: rootCurrent.current, path: [...path] });
-    else if (action === 'audio') sampleInput.current?.click();
+    if (action === 'audio') sampleInput.current?.click();
     else compositionInput.current?.click();
   }
   function expandTrack(address: NodeAddress, beat = 0) {
@@ -1294,7 +1283,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       return;
     }
     const { input: layer, assets } = reusableInput(nodeDocument(child));
-    const effect = kind==='synth' || kind==='recording';
+    const effect = kind==='synth' || kind==='recording' || isNativeEffect(layer.player.type);
     const append = (p: Project) => ({
         ...p,
         assets: { ...p.assets, ...assets },
@@ -1320,14 +1309,15 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const changeLayer = (key: LayerField, value: LayerValue, controlKey?: string) => {
     if (!selectedLayer || boundControl(project, selected, key)) return;
     const previous = layerValue(selectedLayer, key);
-    if (Object.is(previous, value) || (key === "impact" && JSON.stringify(previous) === JSON.stringify(value))) return;
+    if (Object.is(previous, value) || ((key === "impact" || key === "foley") && JSON.stringify(previous) === JSON.stringify(value))) return;
     edit(
       (p) => {
         const before = p.inputs.find(l => l.id === selected);
         if (!before || boundControl(p, before.id, key)) return p;
         const after = withLayerValue(before, key, value);
-        const duration = key === "generatorDuration" && before.player.synth?.scProgram?.voice === "authored-v1" && before.player.synth.scProgram.controls?.some(c => c.bind === "duration")
-          ? followSourceLength(p, before, after) : p.duration;
+        const lengthChanged = (key === "foley" && before.duration !== after.duration) || key === "rodSwing.speedMps" || (key === "generatorDuration" &&
+          before.player.synth?.scProgram?.voice === "authored-v1" && before.player.synth.scProgram.controls?.some(c => c.bind === "duration"));
+        const duration = lengthChanged ? followSourceLength(p, before, after) : p.duration;
         return {...p, duration, inputs: p.inputs.map(l => l === before ? after : l)};
       },
       controlKey ? `${selected}:${key}:${controlKey}` : `${selected}:${key}`,
@@ -1799,7 +1789,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     origin: resourceOrigins.current.get(history.project),
     onProjectSaved:(p:Project,origin:ResourceOrigin)=>{resourceOrigins.current.saved(p,origin);setHistory(h=>({...h}));},
     onPreview: (p: Project, key: string) => { void play(() => renderer.current!.render(p), key); },
-    onAudition:(getAudio:()=>Promise<RenderResult>,key:string)=>{void play(getAudio,key);},
+    onPrepareAudition: () => { void player.current?.prepare().catch(() => {}); },
+    onAudition:(getAudio:()=>Promise<RenderResult>,key:string,signal?:AbortSignal)=>{void play(getAudio,key,false,signal);},
     onStop: stop, onRender: (p: Project) => renderer.current!.render(p),
     onImportAudio: async (file: File) => (await decodeLocalAudio(file)).asset,
   };
@@ -1909,7 +1900,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           />
           {t("editor.loop")}
         </label>
-        <AutoAuditionToggle enabled={autoAudition} onChange={toggleAutoAudition} />
+        <AutoAuditionToggle enabled={autoAudition} onChange={setAutoAuditionPreference} />
         <span className="transport-spacer" />
         {tempo !== undefined && <label className="work-tempo">
           <span>{t("music.tempo")} <small>BPM</small></span>
@@ -2519,7 +2510,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 scopeLabel={context.breadcrumbs.map(item => item.name).join(" / ")}
                 project={project}
                 onChange={changeLayer}
-                onPreviewImpact={selectedLayer?.player.type === 'impact' && ready && !ioBusy
+                onAuditionLayer={selectedLayer && ready && !ioBusy
                   ? () => {
                     stop();
                     previewNode({ path: context.path, id: selected });
@@ -2674,19 +2665,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           }}
         />
       )}
-      {effectPicker && <ResourceManager {...resourceProps} selectionOnly effectsOnly targetName={nodeParent(effectPicker.base,effectPicker.path).name} stale={effectPicker.base !== history.project}
-        canInsert={effectPicker.base === history.project && nodeParent(effectPicker.base, effectPicker.path).inputs.length < 16}
-        onClose={()=>{stop(); setEffectPicker(undefined);}}
-        onInsert={(p,kind)=>{
-          if (rootCurrent.current !== effectPicker.base) {flash("error.scopeChanged"); return;}
-          try {insertSound(p, kind, effectPicker.path); setEffectPicker(undefined);}
-          catch (error) {flash(error instanceof Error ? error.message : "error.project");}
-        }}/>}
       {definitionEditor && <ResourceManager
         {...resourceProps} selectionOnly bindingType={definitionEditor.type}
         canInsert={nodeParent(definitionEditor.base,definitionEditor.path).inputs.length < 16}
         targetName={nodeParent(definitionEditor.base,definitionEditor.path).name}
-        newInstrumentTrack={definitionEditor.newInstrumentTrack}
         initialDefinition={definitionEditor.initial} editInitial={definitionEditor.editInitial}
         partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
         stale={history.project !== definitionEditor.base}
@@ -2702,10 +2684,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           if (rootCurrent.current !== definitionEditor.base) throw Error("error.scopeChanged");
           insertSound(p,kind,definitionEditor.path); setDefinitionEditor(undefined);
         }}
-        onBind={definitionEditor.newInstrumentTrack ? d => {
-          if (rootCurrent.current !== definitionEditor.base || d.schema !== "momo.instrument/v1") throw Error("error.scopeChanged");
-          insertSound(definitionProject(d), "instrument", definitionEditor.path);
-        } : definitionEditor.id ? d => {
+        onBind={definitionEditor.id ? d => {
           const next = projectWithBinding(d);
           editRoot(() => next); setDefinitionEditor(undefined);
           const address = {path:definitionEditor.path, id:definitionEditor.id!};

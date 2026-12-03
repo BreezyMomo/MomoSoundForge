@@ -40,7 +40,8 @@ export default function StudioLibrary({audio, onAdd}: {
     <h1>{t("studio.library")}</h1>
     <SoundLibrary standalone project={scope} ready playback={audio.playing} pendingPlayback={audio.audible ? null : audio.playing}
       onPreview={(p,key)=>void audio.audition(key,p)} onStop={audio.stop}
-      onAudition={(getAudio,key)=>void audio.audition(key,getAudio)}
+      onPrepareAudition={() => { void audio.player.prepare().catch(() => {}); }}
+      onAudition={(getAudio,key,signal)=>void audio.audition(key,getAudio,false,false,signal)}
       onRender={p=>audio.renderer.render(p)} onImportAudio={async file=>(await decodeAudioFile(audio.player,file)).asset}
       onInsert={selectDestination}/>
     {destination && <Dialog open onOpenChange={open=>{if (!open&&!adding) setDestination(null);}}>

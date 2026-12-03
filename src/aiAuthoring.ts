@@ -1,5 +1,7 @@
 import { sampleFrames } from './sampleReference';
 import { defaultImpactParameters, impactMaterials, impactMountings, impactStrikers } from './impactPhysical';
+import { defaultRodSwingParameters, rodSwingLimits } from './rodSwing';
+import { FOLEY_SCENES, foleyLimits, isFoleyScene } from './foleyParameters';
 import { CONTENT_KEYS, patchLayer, type LayerPatch } from "./model";
 import { RESOURCE_SCHEMA } from './resourceSchema';
 import {
@@ -140,10 +142,8 @@ export function applyEdits(
               (k) => !["assetId", "mix", "score"].includes(k),
             ),
           );
-        if (
-          action.layer.player?.type &&
-          action.layer.player.type !== "synth" && action.layer.player.type !== "impact"
-        )
+        if (action.layer.player?.type && !isFoleyScene(action.layer.player.type) &&
+            !["synth", "impact", "rodSwing", "waterDrop", "waterBubbles"].includes(action.layer.player.type))
           throw Error("ai.useInsert");
         parent.inputs.push(makeLayer(action.layer));
         break;
@@ -283,6 +283,13 @@ export const AUTHORING_SCHEMA = {
     type: 'impact', defaults: defaultImpactParameters(),
     materials: impactMaterials, strikers: impactStrikers, mountings: impactMountings,
     parameters: 'Omit player.impact to create the default strike. When editing, replace the complete player.impact object.',
+  },
+  waterPlayers: { types: ["waterDrop", "waterBubbles"], defaults: {radiusMm:2.4,density:10}, parameters: "player.water takes radiusMm (1–6) and density (integer 2–18 bubbles per second, for waterBubbles)." },
+  foleyPlayers: { types: FOLEY_SCENES, limits: foleyLimits,
+    parameters: "Omit player.foley for defaults. For rulerPluck provide both overhangMm and deflectionMm. For crumpleFoil, crumpleWrapper or crushCan provide both speed (multiplier) and pressure (percent)." },
+  rodSwingPlayer: {
+    type: "rodSwing", defaults: defaultRodSwingParameters(), limits: rodSwingLimits,
+    parameters: "player.rodSwing sets the rod diameter in millimetres and peak tip speed in metres per second. Omit it for the default swing, or provide both diameterMm and speedMps.",
   },
   playerPatchKeys: [...CONTENT_KEYS, "duration"].filter(
     (k) => !["type", "assetId", "mix"].includes(k),

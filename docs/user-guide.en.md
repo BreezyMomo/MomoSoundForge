@@ -53,7 +53,11 @@ The official and supplemental libraries publish their own provenance, licenses, 
 
 ## Layers and sound content
 
-Choose **Add → Material impact** in the timeline and click **Strike once** in the inspector. To hear the effect of mounting, keep the default steel plate, metal hammer and strike strength, then try **Simply supported edges**, **Clamped edges** and **Bonded backing**. The thickness and strike position stay fixed when you change the mounting. Select **Solid concrete wall** to start with a thick wall.
+Choose **Add → Add from sound library… → Material impact** in the timeline and click **Strike once** in the inspector. To hear the effect of mounting, keep the default steel plate, metal hammer and strike strength, then try **Simply supported edges**, **Clamped edges** and **Bonded backing**. The thickness and strike position stay fixed when you change the mounting. Select **Solid concrete wall** to start with a thick wall.
+
+Choose **Add → Add from sound library… → Rod swing** to generate a swish. Leave the diameter at 27 mm and raise **Peak tip speed** to hear the pass get shorter along the same arc. Then hold speed fixed and reduce **Rod diameter** to hear the swish rise in pitch. **Swing once** plays the layer on its own.
+
+Choose **Add → Add from sound library… → Water drop** or **Add → Bubbling water**. Adjust the bubble radius in Sound properties. Bubbling water also has a rate control in bubbles per second. Use **Audition** to hear the selected layer.
 
 A work contains layers. Each layer has outer settings and replaceable content: synthesized sound, an audio clip, an instrument performance, or an editable combination. Instruments currently use recordings; notes describe the performance.
 

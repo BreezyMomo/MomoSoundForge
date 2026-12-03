@@ -1,8 +1,9 @@
-import { projectDocument, SAMPLE_RATE } from "./model";
+import { followSourceLength, patchLayer, projectDocument, SAMPLE_RATE } from "./model";
+import { isNativeEffect } from "./createTrack";
 import { effectTail, MAX_EFFECT_TAIL } from "./nodeEffects";
 import { audioResult, contentRange } from "./exportAudio";
 import { t } from "./i18n";
-import type { Project, RenderResult } from "./model";
+import type { Player, Project, RenderResult } from "./model";
 import type { RecordingDefinition } from "./recordingDefinition";
 import { resourceProject, type SoundResource } from "./soundResources";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
@@ -10,8 +11,38 @@ import { withScDefaults } from "./supercollider/parameters";
 import { synthParameters, type SynthDefinition, type SynthParameter } from "./synthesizers";
 
 export type TrialValues = Record<string, number>;
-// Only changed numbers live in the current tab. Resource definitions and project history stay independent.
-export const libraryTrials = new Map<string, TrialValues>();
+type NativeEffectSettings = Pick<Player, "impact" | "foley" | "water" | "rodSwing">;
+export type LibraryTrial = { kind: "parameters"; values: TrialValues } | { kind: "native"; settings: NativeEffectSettings };
+// Audition settings live in the current tab until explicitly applied to a new layer.
+export const libraryTrials = new Map<string, LibraryTrial>();
+
+export function nativeEffectContext(resource: SoundResource) {
+  if (resource.kind !== "sound") return;
+  const project = resourceProject(resource);
+  const [layer] = project.inputs;
+  if (project.inputs.length === 1 && isNativeEffect(layer.player.type) && project.master === 1 &&
+      !project.echo && !project.effects && !project.controls?.length && layer.start === 0 &&
+      Math.abs(project.duration - layer.duration) < 1e-6) return { project, layer };
+}
+
+export function nativeEffectSettings({ impact, foley, water, rodSwing }: Player): NativeEffectSettings {
+  if (impact) return { impact };
+  if (foley) return { foley };
+  if (water) return { water };
+  return { rodSwing };
+}
+
+export function applyLibraryTrial(resource: SoundResource, trial: LibraryTrial | undefined): SoundResource {
+  if (!trial) return resource;
+  if (trial.kind === "parameters") return applyTrial(resource, trial.values);
+  const context = nativeEffectContext(resource);
+  if (!context) return resource;
+  const { project, layer } = context;
+  const after = patchLayer(layer, { player: trial.settings });
+  return { ...resource, payload: projectDocument({
+    ...project, duration: followSourceLength(project, layer, after), inputs: [after],
+  }) };
+}
 
 export function trialParameters(resource: SoundResource): SynthParameter[] {
   if (resource.kind === "recording") {

@@ -39,9 +39,10 @@ function NumericField({field, parameters, step, unit, scale = 1, onChange}: {
   </label>;
 }
 
-export function PhysicalImpactEditor({parameters, onChange, onAudition}: {
+export function PhysicalImpactEditor({parameters, onChange, onAudition, inLibrary = false}: {
   parameters: ImpactParameters; onChange: (next: ImpactParameters, field: string) => void;
   onAudition?: () => void;
+  inLibrary?: boolean;
 }) {
   const p = parameters;
   const update = <K extends keyof ImpactParameters>(field: K, value: ImpactParameters[K]) => {
@@ -50,8 +51,8 @@ export function PhysicalImpactEditor({parameters, onChange, onAudition}: {
   const numberField = (field: ImpactNumber, step: number, unit: string, scale = 1) =>
     <NumericField field={field} parameters={p} step={step} unit={unit} scale={scale} onChange={update} />;
   const [minForce, maxForce] = impactParameterLimits.force;
-  return <>
-    <InspectorSection id="source:impact" title={t("inspector.source.impact")} scope={t("inspector.contentScope")}>
+  const sectionId = (id: string) => inLibrary ? `library:${id}` : id;
+  const main = <>
       <div className="impact-presets" role="group" aria-label={t("impact.preset")}>
         <span>{t("impact.preset")}</span>
         {(["plate", "wall"] as const).map(preset => <Button key={preset} size="sm" variant="outline"
@@ -71,10 +72,13 @@ export function PhysicalImpactEditor({parameters, onChange, onAudition}: {
         <WorkbenchSlider label={t("impact.force")} min={minForce} max={maxForce} step={0.05}
           value={p.force} onValueChange={value => update("force", value)} />
       </div>
-      <Button className="impact-audition" size="sm" variant="outline" disabled={!onAudition}
-        onClick={onAudition}><Play size={14} aria-hidden="true" />{t("impact.audition")}</Button>
-    </InspectorSection>
-    <InspectorSection id="impact-geometry" title={t("impact.geometry")} defaultOpen={false}>
+      {onAudition && <Button className="impact-audition" size="sm" variant="outline"
+        onClick={onAudition}><Play size={14} aria-hidden="true" />{t("impact.audition")}</Button>}
+  </>;
+  return <>
+    {inLibrary ? <div className="inspector-section-body">{main}</div>
+      : <InspectorSection id="source:impact" title={t("inspector.source.impact")} scope={t("inspector.contentScope")}>{main}</InspectorSection>}
+    <InspectorSection id={sectionId("impact-geometry")} title={t("impact.geometry")} defaultOpen={false}>
       <div className="impact-field-grid">
         {numberField("lengthMm", 1, "mm")}
         {numberField("widthMm", 1, "mm")}
@@ -99,7 +103,7 @@ export function PhysicalImpactEditor({parameters, onChange, onAudition}: {
         {numberField("hitY", 1, "%", 100)}
       </div>
     </InspectorSection>
-    <InspectorSection id="impact-contact" title={t("impact.contact")} defaultOpen={false}>
+    <InspectorSection id={sectionId("impact-contact")} title={t("impact.contact")} defaultOpen={false}>
       <Choice field="contactMode" value={p.contactMode} choices={["auto", "fixed"] as const}
         onChange={mode => update("contactMode", mode)} />
       {p.contactMode === "auto" ? <>
@@ -115,7 +119,7 @@ export function PhysicalImpactEditor({parameters, onChange, onAudition}: {
         {numberField("room", 1, "%", 100)}
       </div>
     </InspectorSection>
-    <InspectorSection id="impact-material-properties" title={t("impact.materialProperties")} defaultOpen={false}>
+    <InspectorSection id={sectionId("impact-material-properties")} title={t("impact.materialProperties")} defaultOpen={false}>
       <div className="impact-field-grid">
         {numberField("youngGPa", 0.001, "GPa")}
         {numberField("density", 1, "kg/m³")}

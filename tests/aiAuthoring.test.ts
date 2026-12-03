@@ -10,6 +10,20 @@ import {
 import { renderProject, encodeWav } from "../src/engine";
 
 describe("AI authoring transactions", () => {
+  it("round-trips rod diameter and tip speed through authoring operations", () => {
+    const original = applyEdits(makeProject("Swishes"), [
+      { op: "add", layer: { id: "rod", player: { type: "rodSwing" } } },
+    ]);
+    const rodSwing = { diameterMm: 18, speedMps: 23 };
+    const edited = applyEdits(original, [
+      { op: "patch", id: "rod", patch: { player: { rodSwing } } },
+    ]);
+    expect(parseProject(projectForSave(edited)).inputs[0].player.rodSwing).toEqual(rodSwing);
+    expect(original.inputs[0].player.rodSwing).toEqual({ diameterMm: 27, speedMps: 16 });
+    expect(() => applyEdits(edited, [
+      { op: "patch", id: "rod", patch: { player: { rodSwing: { ...rodSwing, diameterMm: 0 } } } },
+    ])).toThrow();
+  });
   it("creates and edits a native impact with the same material parameters as the editor", () => {
     const steel = applyEdits(makeProject("Foley"), [
       { op: "add", layer: { id: "hit", player: { type: "impact" } } },

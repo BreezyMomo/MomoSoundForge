@@ -18,6 +18,15 @@ describe('empty tracks and groups', () => {
     expect(nested.duration).toBe(3);
     expect(group.root.inputs[0].player.mix?.inputs).toHaveLength(0);
   });
+  it('adds a rod swing at the requested group path using its default dimensions and speed', () => {
+    const group = createTrack(makeProject('Foley'), [], 'group', 'Air');
+    const track = createTrack(group.root, [group.id], 'rodSwing', 'Swing');
+    expect(track.root.inputs).toHaveLength(1);
+    expect(track.root.inputs[0].player.mix?.inputs[0]).toMatchObject({
+      id: track.id, name: 'Swing',
+      player: { type: 'rodSwing', rodSwing: { diameterMm: 27, speedMps: 16 } },
+    });
+  });
   it('keeps an empty group and nested unbound note track through saving and rendering', async () => {
     const group = createTrack(makeProject('test'), [], 'group', 'group');
     const track = createTrack(group.root, [group.id], 'notes', 'notes');

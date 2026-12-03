@@ -27,6 +27,8 @@ import { PlayheadTimeline } from "./PlayheadTimeline";
 import { boundedSelection } from "./timeline";
 import { TimelineClip } from "./TimelineClip";
 import { t } from "./i18n";
+import { isFoleyScene } from "./foleyParameters";
+import { isWaterScene } from "./waterParameters";
 import { getPerformanceEditor, performanceEditorText } from "./performanceEditors";
 import "./node-tree.css";
 export function TreeTimeline({
@@ -415,7 +417,8 @@ export function TreeTimeline({
                             ? "score.title"
                             : layer.player.type === "sample"
                               ? "editor.sample"
-                              : layer.player.type === "impact" ? "impact.timelineType" : "editor.synth",
+                              : layer.player.type === "impact" ? "impact.timelineType"
+                                : (isWaterScene(layer.player.type) || isFoleyScene(layer.player.type) || layer.player.type === "rodSwing") ? `content.${layer.player.type}` : "editor.synth",
                       )}
                     </small>
                   </button>

@@ -1,7 +1,10 @@
 import { DEFAULT_EFFECTS, type Effects, type EffectParameter } from "./effectTypes";
 export { DEFAULT_EFFECTS, type Effects, type EffectGroup, type EffectParameter } from "./effectTypes";
 import { withLayerValue } from "./model";
-import type { PlayerInput, Project } from "./model";
+import type { Player, PlayerInput, Project } from "./model";
+import { rodSwingLimits, rodSwingParameterKey } from "./rodSwing";
+import { isFoleyScene } from "./foleyParameters";
+import { isWaterScene } from "./waterParameters";
 export type CurvePoint = { time: number; value: number };
 export type AutomationKey = "gain" | "pan" | "cutoff";
 export type Automation = Partial<Record<AutomationKey, CurvePoint[]>>;
@@ -16,8 +19,20 @@ export const PARAMS = {
   release: [0, 5],
   decay: [0, 10],
   drive: [0, 10],
+  "rodSwing.diameterMm": rodSwingLimits.diameterMm,
+  "rodSwing.speedMps": rodSwingLimits.speedMps,
 } as const;
 export type Parameter = keyof typeof PARAMS;
+function validSourceMapping(type: Player["type"], parameter: Parameter): boolean {
+  if (rodSwingParameterKey(parameter)) return type === "rodSwing";
+  return (type !== "rodSwing" && !isWaterScene(type) && !isFoleyScene(type)) || (parameter !== "frequency" && parameter !== "endFrequency");
+}
+export function supportsMacroParameter(type: Player["type"], parameter: Parameter): boolean {
+  // The picker hides some legacy mappings that remain valid in saved projects.
+  if (type === "composition") return parameter === "start" || parameter === "gain" || parameter === "pan";
+  if (type === "impact" && (parameter === "frequency" || parameter === "endFrequency")) return false;
+  return validSourceMapping(type, parameter);
+}
 export type Mapping = {
   layerId: string;
   parameter: Parameter | "control";
@@ -189,6 +204,7 @@ export function validateAdvanced(project: Project) {
       if (
         !l ||
         !range ||
+        (m.parameter !== "control" && !validSourceMapping(l.player.type, m.parameter)) ||
         (m.parameter !== "control" && m.controlId !== undefined) ||
         targets.has(key) ||
         !number(m.low, range[0], range[1]) ||
@@ -284,7 +300,7 @@ export function reconcileAdvanced(project: Project): Project {
     mappings: c.mappings.flatMap((m) => {
       const layer = inputs.find((l) => l.id === m.layerId);
       if (!layer) return [];
-      if (m.parameter !== "control") return [m];
+      if (m.parameter !== "control") return validSourceMapping(layer.player.type, m.parameter) ? [m] : [];
       const child = layer.player.mix?.controls?.find(
         (c) => c.id === m.controlId,
       );

@@ -1,5 +1,11 @@
 import { effectTail } from "./nodeEffects";
+import { isWaterScene, normalizeWater, defaultWaterParameters, waterSeed, type WaterParameters } from "./waterParameters";
+import { FOLEY_SCENES, defaultFoleyParameters, foleyFrames, foleyRate, foleySeeds, isFoleyScene, normalizeFoleyParameters, type FoleyParameters } from "./foleyParameters";
 import { defaultImpactParameters, impactDurationSeconds, isImpactParameters, type ImpactParameters } from "./impactPhysical";
+import {
+  defaultRodSwingParameters, defaultRodSwingSeed, describeRodSwing, normalizeRodSwingParameters,
+  rodSwingParameterKey, type RodSwingField, type RodSwingParameters,
+} from "./rodSwing";
 import { parseSampleReference, type SampleReference } from './sampleReference';
 import { BASIC_SYNTH, parseSynth, synthValues, type SynthDefinition } from "./synthesizers";
 import { playerDuration } from "./playerPlayback";
@@ -56,10 +62,13 @@ export type PlayerInput = {
   automation?: Automation;
   player: Player;
 };
-export const PLAYER_TYPES = ["synth", "sample", "composition", "instrument", "impact"] as const;
+export const PLAYER_TYPES = ["synth", "sample", "composition", "instrument", "impact", "rodSwing", "waterDrop", "waterBubbles", ...FOLEY_SCENES] as const;
 /** Source-specific playback and shaping; never copied from the old player across replacement. */
 export type Player = {
   impact?: ImpactParameters;
+  rodSwing?: RodSwingParameters;
+  water?: WaterParameters;
+  foley?: FoleyParameters;
   synth?: SynthDefinition;
   synthValues?: Record<string, number>;
   type: typeof PLAYER_TYPES[number];
@@ -82,6 +91,9 @@ export type Player = {
 };
 export const CONTENT_KEYS = [
   "impact",
+  "rodSwing",
+  "water",
+  "foley",
   "synth",
   "synthValues",
   "effects",
@@ -110,6 +122,26 @@ export function patchLayer(layer: PlayerInput, patch: LayerPatch): PlayerInput {
     ...patch,
     player: { ...layer.player, ...patch.player },
   };
+  if (isWaterScene(next.player.type) && patch.player && Object.hasOwn(patch.player, "water"))
+    next.player.water = normalizeWater(patch.player.water);
+  if (isFoleyScene(next.player.type) && patch.player && Object.hasOwn(patch.player, "foley")) {
+    const previous = layer.player.foley;
+    const parameters = normalizeFoleyParameters(next.player.type, patch.player.foley);
+    next.player.foley = parameters;
+    if (previous && patch.player.duration === undefined &&
+        Math.abs(layer.player.duration - foleyFrames(previous) / foleyRate) < 1e-6)
+      next.player.duration = foleyFrames(parameters) / foleyRate;
+  }
+  if (next.player.type === "rodSwing" && patch.player && Object.hasOwn(patch.player, "rodSwing")) {
+    const previous = layer.player.rodSwing;
+    const parameters = normalizeRodSwingParameters(patch.player.rodSwing);
+    next.player.rodSwing = parameters;
+    // Preserve an explicitly shortened/padded generator. A natural-length
+    // source follows tip speed, even when its timeline use has a separate crop.
+    if (previous && patch.player.duration === undefined &&
+        Math.abs(layer.player.duration - describeRodSwing(previous).duration) < 1e-6)
+      next.player.duration = describeRodSwing(parameters).duration;
+  }
   if (patch.player && patch.sourceEnd === undefined && patch.duration === undefined &&
       layer.sourceStart === 0 && Math.abs(layer.sourceEnd - playerDuration(layer.player)) < 1e-6) {
     next.sourceEnd = playerDuration(next.player);
@@ -117,10 +149,12 @@ export function patchLayer(layer: PlayerInput, patch: LayerPatch): PlayerInput {
   }
   return next;
 }
-export type LayerField = keyof Omit<PlayerInput, "player"> | keyof Player | "generatorDuration";
+export type LayerField = keyof Omit<PlayerInput, "player"> | keyof Player | "generatorDuration" | RodSwingField;
 export type LayerValue = PlayerInput[keyof PlayerInput] | Player[keyof Player];
 export function layerValue(layer: PlayerInput, key: LayerField): LayerValue {
   if (key === "generatorDuration") return layer.player.duration;
+  const parameter = rodSwingParameterKey(key);
+  if (parameter) return layer.player.rodSwing?.[parameter];
   return (CONTENT_KEYS as readonly string[]).includes(key)
     ? layer.player[key as keyof Player]
     : layer[key as keyof PlayerInput];
@@ -130,6 +164,15 @@ export function withLayerValue(
   key: LayerField,
   value: LayerValue,
 ): PlayerInput {
+  if (key === "rodSwing") return patchLayer(layer, { player: { rodSwing: normalizeRodSwingParameters(value) } });
+  if (key === "foley" && isFoleyScene(layer.player.type))
+    return patchLayer(layer, { player: { foley: value as FoleyParameters } });
+  const parameter = rodSwingParameterKey(key);
+  if (parameter) {
+    if (layer.player.type !== "rodSwing" || !layer.player.rodSwing || typeof value !== "number")
+      throw Error("Invalid rod swing parameter mapping");
+    return patchLayer(layer, { player: { rodSwing: { ...layer.player.rodSwing, [parameter]: value } } });
+  }
   const program = layer.player.synth?.scProgram;
   if (key === "synthValues" && program?.voice === "authored-v1" && program.controls?.some(p => p.bind)) {
     const values = value as Record<string,number>;
@@ -209,20 +252,32 @@ export const uid = () =>
 export const clamp = (x: number, a: number, b: number) =>
   Math.min(b, Math.max(a, x));
 export function makeLayer(patch: LayerInit = {}): PlayerInput {
-  const impact = (patch.player?.type ?? patch.type) === "impact";
+  const type = patch.player?.type ?? patch.type;
+  const water = isWaterScene(type);
+  const requestedFoley = patch.player && Object.hasOwn(patch.player, "foley") ? patch.player.foley : patch.foley;
+  const foley = isFoleyScene(type)
+    ? normalizeFoleyParameters(type, requestedFoley === undefined ? defaultFoleyParameters(type) : requestedFoley)
+    : undefined;
+  const physical = type === "impact" || type === "rodSwing" || water || !!foley;
+  const requestedSwing = patch.player && Object.hasOwn(patch.player, "rodSwing") ? patch.player.rodSwing : patch.rodSwing;
+  const swing = type === "rodSwing"
+    ? normalizeRodSwingParameters(requestedSwing === undefined ? defaultRodSwingParameters() : requestedSwing)
+    : undefined;
+  const naturalDuration = foley ? foleyFrames(foley) / foleyRate : swing ? describeRodSwing(swing).duration
+    : type === "impact" ? impactDurationSeconds : type === "waterDrop" ? 0.42 : type === "waterBubbles" ? 2.32 : 0.5;
   const player: Player = {
-    duration: patch.player?.duration ?? patch.duration ?? (impact ? impactDurationSeconds : 0.5),
+    duration: patch.player?.duration ?? patch.duration ?? naturalDuration,
     effects: patch.effects,
     level: 1,
     type: "synth",
     wave: "sine",
-    noiseSeed: 2048,
+    noiseSeed: isFoleyScene(type) ? foleySeeds[type] : swing ? defaultRodSwingSeed : water ? waterSeed : 2048,
     frequency: 220,
     endFrequency: 110,
-    attack: impact ? 0 : 0.005,
-    release: impact ? 0 : 0.12,
-    decay: impact ? 0 : 2,
-    cutoff: impact ? 22000 : 18000,
+    attack: physical ? 0 : 0.005,
+    release: physical ? 0 : 0.12,
+    decay: physical ? 0 : 2,
+    cutoff: physical ? 22000 : 18000,
     drive: 0,
     ...Object.fromEntries(
       CONTENT_KEYS.filter((k) => Object.hasOwn(patch, k)).map((k) => [
@@ -238,11 +293,17 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
       player.synthValues = synthValues(player.synth,player.synthValues);
   }
   else { delete player.synth; delete player.synthValues; }
-  if (impact) {
+  if (type === "impact") {
     const parameters = player.impact === undefined ? defaultImpactParameters() : player.impact;
     if (!isImpactParameters(parameters)) throw Error("Invalid impact parameters");
     player.impact = { ...parameters };
   } else delete player.impact;
+  if (water) player.water = normalizeWater(player.water === undefined ? defaultWaterParameters() : player.water);
+  else delete player.water;
+  if (swing) player.rodSwing = swing;
+  else delete player.rodSwing;
+  if (foley) player.foley = foley;
+  else delete player.foley;
   const outer = Object.fromEntries(
     Object.entries(patch).filter(
       ([key]) =>
@@ -259,7 +320,7 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
     speed: 1,
     loop: false,
     reverse: false,
-    gain: impact ? 1 : 0.6,
+    gain: physical ? 1 : 0.6,
     pan: 0,
     muted: false,
     solo: false,
@@ -275,6 +336,9 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
 }
 export function makeImpactLayer(name: string): PlayerInput {
   return makeLayer({ name, type: "impact" });
+}
+export function makeRodSwingLayer(name: string): PlayerInput {
+  return makeLayer({ name, type: "rodSwing" });
 }
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -508,7 +572,7 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
       if (budget.notes > MAX_TOTAL_NOTES) return fail();
     }
     const player = Object.fromEntries(
-      CONTENT_KEYS.filter((k) => k !== "mix" && k !== "impact" && Object.hasOwn(l.player, k)).map((k) => [
+      CONTENT_KEYS.filter((k) => k !== "mix" && k !== "impact" && k !== "rodSwing" && k !== "water" && k !== "foley" && Object.hasOwn(l.player, k)).map((k) => [
         k,
         structuredClone(l.player[k]),
       ]),
@@ -518,6 +582,18 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
       if (!isImpactParameters(l.player.impact)) return fail();
       player.impact = { ...l.player.impact };
     }
+    if (isWaterScene(player.type)) {
+      player.water = normalizeWater(l.player.water);
+      player.noiseSeed ??= waterSeed;
+    } else if (l.player.water !== undefined) return fail();
+    if (isFoleyScene(player.type)) {
+      player.foley = normalizeFoleyParameters(player.type, l.player.foley);
+      player.noiseSeed ??= foleySeeds[player.type];
+    } else if (l.player.foley !== undefined) return fail();
+    if (player.type === "rodSwing") {
+      player.rodSwing = normalizeRodSwingParameters(l.player.rodSwing);
+      player.noiseSeed ??= defaultRodSwingSeed;
+    } else if (l.player.rodSwing !== undefined) return fail();
     if (player.type === "synth") {
       player.synth = parseSynth(l.player.synth ?? BASIC_SYNTH);
       if (player.synth.algorithm === 'expression-v1' || player.synth.scProgram?.voice === 'authored-v1')

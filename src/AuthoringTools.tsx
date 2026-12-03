@@ -6,6 +6,7 @@ import { uid, type PlayerInput, type Project } from "./model";
 import {
   PARAMS,
   boundControl,
+  supportsMacroParameter,
   type Parameter,
   type Macro,
   type Mapping,
@@ -379,9 +380,7 @@ export function MacroEditor({
                     .filter(
                       (k) =>
                         !l.automation?.[k as AutomationKey]?.length &&
-                        !(l.player.type === "impact" && (k === "frequency" || k === "endFrequency")) &&
-                        (l.player.type !== "composition" ||
-                          ["start", "gain", "pan"].includes(k)),
+                        supportsMacroParameter(l.player.type, k),
                     )
                     .map((k) => (
                       <option
