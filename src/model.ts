@@ -1,4 +1,5 @@
 import { effectTail } from "./nodeEffects";
+import { defaultImpactParameters, impactDurationSeconds, isImpactParameters, type ImpactParameters } from "./impactPhysical";
 import { parseSampleReference, type SampleReference } from './sampleReference';
 import { BASIC_SYNTH, parseSynth, synthValues, type SynthDefinition } from "./synthesizers";
 import { playerDuration } from "./playerPlayback";
@@ -55,11 +56,13 @@ export type PlayerInput = {
   automation?: Automation;
   player: Player;
 };
+export const PLAYER_TYPES = ["synth", "sample", "composition", "instrument", "impact"] as const;
 /** Source-specific playback and shaping; never copied from the old player across replacement. */
 export type Player = {
+  impact?: ImpactParameters;
   synth?: SynthDefinition;
   synthValues?: Record<string, number>;
-  type: "synth" | "sample" | "composition" | "instrument";
+  type: typeof PLAYER_TYPES[number];
   wave: Wave;
   noiseSeed: number;
   level: number;
@@ -78,6 +81,7 @@ export type Player = {
   drive: number;
 };
 export const CONTENT_KEYS = [
+  "impact",
   "synth",
   "synthValues",
   "effects",
@@ -205,8 +209,9 @@ export const uid = () =>
 export const clamp = (x: number, a: number, b: number) =>
   Math.min(b, Math.max(a, x));
 export function makeLayer(patch: LayerInit = {}): PlayerInput {
+  const impact = (patch.player?.type ?? patch.type) === "impact";
   const player: Player = {
-    duration: patch.player?.duration ?? patch.duration ?? 0.5,
+    duration: patch.player?.duration ?? patch.duration ?? (impact ? impactDurationSeconds : 0.5),
     effects: patch.effects,
     level: 1,
     type: "synth",
@@ -214,10 +219,10 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
     noiseSeed: 2048,
     frequency: 220,
     endFrequency: 110,
-    attack: 0.005,
-    release: 0.12,
-    decay: 2,
-    cutoff: 18000,
+    attack: impact ? 0 : 0.005,
+    release: impact ? 0 : 0.12,
+    decay: impact ? 0 : 2,
+    cutoff: impact ? 22000 : 18000,
     drive: 0,
     ...Object.fromEntries(
       CONTENT_KEYS.filter((k) => Object.hasOwn(patch, k)).map((k) => [
@@ -233,6 +238,11 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
       player.synthValues = synthValues(player.synth,player.synthValues);
   }
   else { delete player.synth; delete player.synthValues; }
+  if (impact) {
+    const parameters = player.impact === undefined ? defaultImpactParameters() : player.impact;
+    if (!isImpactParameters(parameters)) throw Error("Invalid impact parameters");
+    player.impact = { ...parameters };
+  } else delete player.impact;
   const outer = Object.fromEntries(
     Object.entries(patch).filter(
       ([key]) =>
@@ -249,7 +259,7 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
     speed: 1,
     loop: false,
     reverse: false,
-    gain: 0.6,
+    gain: impact ? 1 : 0.6,
     pan: 0,
     muted: false,
     solo: false,
@@ -262,6 +272,9 @@ export function makeLayer(patch: LayerInit = {}): PlayerInput {
     input.duration = (input.sourceEnd - input.sourceStart) / input.speed;
   }
   return input;
+}
+export function makeImpactLayer(name: string): PlayerInput {
+  return makeLayer({ name, type: "impact" });
 }
 export function rng(seed: number) {
   let a = seed >>> 0;
@@ -447,9 +460,7 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
       !str(l.id) ||
       ids.has(l.id) ||
       !str(l.name) ||
-      !["synth", "sample", "composition", "instrument"].includes(
-        l.player.type,
-      ) ||
+      !PLAYER_TYPES.includes(l.player.type) ||
       !["sine", "triangle", "saw", "square", "noise"].includes(l.player.wave)
     )
       return fail();
@@ -497,12 +508,16 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
       if (budget.notes > MAX_TOTAL_NOTES) return fail();
     }
     const player = Object.fromEntries(
-      CONTENT_KEYS.filter((k) => k !== "mix" && Object.hasOwn(l.player, k)).map((k) => [
+      CONTENT_KEYS.filter((k) => k !== "mix" && k !== "impact" && Object.hasOwn(l.player, k)).map((k) => [
         k,
         structuredClone(l.player[k]),
       ]),
     ) as unknown as Player;
     player.duration = l.player.duration;
+    if (player.type === "impact") {
+      if (!isImpactParameters(l.player.impact)) return fail();
+      player.impact = { ...l.player.impact };
+    }
     if (player.type === "synth") {
       player.synth = parseSynth(l.player.synth ?? BASIC_SYNTH);
       if (player.synth.algorithm === 'expression-v1' || player.synth.scProgram?.voice === 'authored-v1')

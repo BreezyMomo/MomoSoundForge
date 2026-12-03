@@ -1,5 +1,6 @@
 import { playerDuration, sourceTime, mixTail } from "./playerPlayback";
 import { effectTail, MAX_RENDER_SAMPLES } from "./nodeEffects";
+import { renderImpact } from "./impactPhysical";
 import { mixScNotes } from "./supercollider/performance";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { renderScore } from "./instruments";
@@ -71,6 +72,10 @@ function renderNested(
     throw Error("Invalid nested audio");
   context.stack.add(project);
   const resolved = resolveControls(project);
+  const reserveSynthOperations = (operations: number) => {
+    context.synthOperations += operations;
+    if (context.synthOperations > 60_000_000) throw Error("error.renderBudget");
+  };
   const estimate = (p: Project, level = 0): number => {
     if (level > MAX_COMPOSITION_DEPTH) throw Error("error.renderBudget");
     const seconds =
@@ -167,8 +172,8 @@ function renderNested(
       sourceRight = new Float32Array(n);
     const noise = rng(layer.player.noiseSeed);
     if(layer.player.synth?.program) {
-      const p=layer.player.synth.program;context.synthOperations+=n*compileExpression(p.expression,p.parameters.map(x=>x.variable)).cost;
-      if(context.synthOperations>60_000_000)throw Error('error.renderBudget');
+      const p=layer.player.synth.program;
+      reserveSynthOperations(n * compileExpression(p.expression,p.parameters.map(x=>x.variable)).cost);
     }
     const expression = expressionVoice(layer.player.synth, layer.player.synthValues, noise, n);
     let phase = 0;
@@ -210,10 +215,14 @@ function renderNested(
             context,
           )
         : null;
+    let impact: Float32Array | undefined;
+    if (layer.player.type === "impact") {
+      if (!layer.player.impact) throw Error("Invalid impact parameters");
+      impact = renderImpact(layer.player.impact, sampleRate, layer.duration, reserveSynthOperations);
+    }
     const sc = layer.player.type === "synth" && layer.player.synth?.scProgram;
     if (sc) {
-      context.synthOperations += n*(sc.voice==="authored-v1"?Math.max(12,compileAuthoredSynth(sc.source).graph.units.length):12);
-      if (context.synthOperations>60_000_000) throw Error("error.renderBudget");
+      reserveSynthOperations(n * (sc.voice==="authored-v1"?Math.max(12,compileAuthoredSynth(sc.source).graph.units.length):12));
       const release = Math.min(layer.duration/2, Math.max(0.005,layer.player.release));
       mixScNotes([{program:sc,part:layer.id,frequency:layer.player.frequency,strength:0.8,
         gain:1,seed:layer.player.noiseSeed & 65535,start:0,held:Math.max(0.005,layer.duration-release),
@@ -244,6 +253,8 @@ function renderNested(
             ? 1
             : Math.cos((-layer.pan * Math.PI) / 2)
           : Math.sin(pan);
+    const hasNaturalResponse = layer.player.type === "composition" || layer.player.type === "instrument" || layer.player.type === "impact";
+    const monoSource = layer.player.type === "impact" || (layer.player.type === "synth" && !sc);
     for (let i = 0; i < n; i++) {
       const t = i / sampleRate,
         u = t / layer.duration,
@@ -253,7 +264,8 @@ function renderNested(
       phase = (phase + Math.min(frequency, sampleRate * 0.45) / sampleRate) % 1;
       let value = 0,
         stereo = 0;
-      if(sc) { value=sourceLeft[i]; stereo=sourceRight[i]; }
+      if (impact) { value = impact[i] ?? 0; stereo = value; }
+      else if(sc) { value=sourceLeft[i]; stereo=sourceRight[i]; }
       else if (layer.player.type !== "synth" && channels) {
         // frequency is the playback-rate control for samples; 440 Hz means original pitch.
         const pos = t * sourceRate;
@@ -275,10 +287,7 @@ function renderNested(
       const tail =
         release > 0
           ? clamp((layer.duration - t) / release, 0, 1)
-          : layer.player.type === "composition" ||
-              layer.player.type === "instrument"
-            ? 1
-            : clamp(((layer.duration - t) * sampleRate) / 32, 0, 1);
+          : hasNaturalResponse ? 1 : clamp(((layer.duration - t) * sampleRate) / 32, 0, 1);
       const envelope =
         attack *
         tail *
@@ -297,9 +306,7 @@ function renderNested(
             )
           : alpha;
         filters[c] += coefficient * (input - filters[c]);
-        const dc =
-          layer.player.type === "composition" ||
-          layer.player.type === "instrument"
+        const dc = hasNaturalResponse
             ? cutoff >= 22000
               ? input
               : filters[c]
@@ -316,7 +323,7 @@ function renderNested(
         );
       };
       const vl = process(value, 0),
-        vr = layer.player.type === "synth" && !sc ? vl : process(stereo, 1);
+        vr = monoSource ? vl : process(stereo, 1);
       sourceLeft[i] = vl;
       sourceRight[i] = vr;
     }

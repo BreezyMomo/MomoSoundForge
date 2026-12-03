@@ -14,7 +14,9 @@ import {
 } from "./model";
 import { patchLayer, type LayerPatch } from "./model";
 import { PHRASE_BEATS, writePhrase } from './phraseEditing';
-import { shouldLoopPlayback } from './playback';
+import { parameterPreviewId, shouldLoopPlayback } from './playback';
+import { AutoAuditionToggle } from './AutoAuditionToggle';
+import { useParameterAudition } from './useParameterAudition';
 import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
@@ -136,6 +138,15 @@ import {
 import { language, t, useLanguage } from "./i18n";
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
+const autoAuditionPreference = "soundforge.autoAudition.v1";
+function mappedMacroSettings(project: Project) {
+  return JSON.stringify((project.controls ?? [])
+    .filter(control => control.mappings.length)
+    .map(({id, min, max, defaultValue, mappings}) => ({
+      id, min, max, mappings, value: project.controlValues?.[id] ?? defaultValue,
+    }))
+    .sort((a, b) => a.id.localeCompare(b.id)));
+}
 function draftFailureStatus(error: unknown, fallback = "status.draftUnsaved") {
   if (error instanceof DOMException) {
     switch (error.name) {
@@ -226,6 +237,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     [monitor, setMonitor] = useState(0.7),
     [progress, setProgress] = useState(0);
   const [cue, setCue] = useState(0);
+  const [autoAudition, setAutoAudition] = useState(() => {
+    try { return localStorage.getItem(autoAuditionPreference) !== "off"; }
+    catch { return true; }
+  });
+  const { queue: queueAudition, cancel: cancelAudition } = useParameterAudition();
+  const [workAudition, setWorkAudition] = useState<{project: Project; signal: AbortSignal} | null>(null);
   const [originalAudition, setOriginalAudition] = useState(false);
   useEffect(() => setOriginalAudition(false), [project, selected]);
   const [encodingStatus, setEncodingStatus] = useState("");
@@ -343,6 +360,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     pendingPlaybackRef = useRef<string | null>(null),
     playbackDuration = useRef(1),
     loopRef = useRef(loop),
+    monitorRef = useRef(monitor),
     cueRef = useRef(0),
     activePlaybackRef = useRef<string | null>(null),
     resumeSeekRef = useRef(false),
@@ -350,6 +368,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     editGroup = useRef({ key: "", time: 0 }),
     alive = useRef(true);
   loopRef.current = loop;
+  monitorRef.current = monitor;
   const flash = useCallback(
     (key: string, ...values: unknown[]) => setNotice({ key, values }),
     [],
@@ -367,6 +386,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     setCue(value);
   }, []);
   const stop = useCallback(() => {
+    cancelAudition();
     if (activePlaybackRef.current === "main" && player.current)
       updateCue(player.current.position());
     playToken.current++;
@@ -377,7 +397,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     setPendingPlayback(null);
     setPlaying(null);
     setProgress(0);
-  }, [updateCue]);
+  }, [cancelAudition, updateCue]);
   const editRoot = useCallback(
     (change: (p: Project) => Project, key = "", origin?:ResourceOrigin|null) => {
       stop();
@@ -518,6 +538,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }, [flash]);
   async function returnHome() {
     if (!onHome || returningHome.current) return;
+    stop();
     returningHome.current = true;
     try {
       if (ready) {
@@ -605,6 +626,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     return () => {
       cancelled = true;
       alive.current = false;
+      playToken.current++;
+      cancelAudition();
       window.removeEventListener("pagehide", onPageHide);
       document.removeEventListener("visibilitychange", onVisibility);
       flush();
@@ -613,7 +636,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       renderer.current?.dispose();
       player.current?.dispose();
     };
-  }, [flash, initialProject, initialOrigin, initialPanel, draftKey, persistDraft]);
+  }, [flash, initialProject, initialOrigin, initialPanel, draftKey, persistDraft, cancelAudition]);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -704,7 +727,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       input: RenderResult | (() => Promise<RenderResult>),
       id: string,
       replace = false,
+      signal?: AbortSignal,
     ) => {
+      if (signal?.aborted) return;
+      if (id !== parameterPreviewId) cancelAudition();
       if (
         !replace &&
         (activePlaybackRef.current === id || pendingPlaybackRef.current === id)
@@ -725,7 +751,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       let phase: "audio" | "render" = "audio";
       try {
         await player.current!.prepare();
-        if (token !== playToken.current) return;
+        if (token !== playToken.current || signal?.aborted) return;
         phase = "render";
         const renderedAudio =
           typeof input === "function" ? await input() : input;
@@ -735,7 +761,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
               Math.round(playbackDuration.current * renderedAudio.sampleRate),
             )
           : renderedAudio;
-        if (token !== playToken.current) return;
+        if (token !== playToken.current || signal?.aborted) return;
         phase = "audio";
         const duration = result.left.length / result.sampleRate;
         const offset = replace
@@ -749,18 +775,18 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         const started = await player.current!.play(
           result,
           shouldLoopPlayback(id, loopRef.current),
-          monitor,
+          monitorRef.current,
           () => {
             if (id === "main") updateCue(duration);
             activePlaybackRef.current = null;
             setPlaying(null);
             setProgress(0);
           },
-          () => token === playToken.current,
+          () => token === playToken.current && !signal?.aborted,
           offset,
           id === "main" ? rootCurrent.current.loopRegion : undefined,
         );
-        if (!started || token !== playToken.current) return;
+        if (!started || token !== playToken.current || signal?.aborted) return;
         playbackDuration.current = result.left.length / result.sampleRate;
         activePlaybackRef.current = id;
         setPlaying(id);
@@ -768,7 +794,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         setProgress(startedAt / duration);
         if (id === "main") updateCue(startedAt);
       } catch (error) {
-        if (token === playToken.current)
+        if (token === playToken.current && !signal?.aborted)
           flash(
             error instanceof Error &&
               ["library.builtinLoadError","error.scRuntime","error.soundFontRuntime","error.scVersion","error.scSignal","error.renderBudget","definition.missingDrumPiece"].includes(error.message)
@@ -784,9 +810,43 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         }
       }
     },
-    [playing, stop, loop, monitor, flash, updateCue],
+    [stop, cancelAudition, flash, updateCue],
   );
   const result = rendered?.project === history.project ? rendered.result : null;
+  useEffect(() => {
+    if (!workAudition) return;
+    const {project: edited, signal} = workAudition;
+    if (!signal.aborted && edited === history.project && !renderFailed) {
+      if (!result) return;
+      void play(result, parameterPreviewId, false, signal);
+    }
+    setWorkAudition(null);
+  }, [workAudition, history.project, result, renderFailed, play]);
+  function auditionAfterEdit(address?: NodeAddress, note?: NoteEvent) {
+    if (!autoAudition || !ready || ioBusy || !player.current) return;
+    // Unlock audio during the actual input gesture; playback waits for the committed edit.
+    if (player.current.context?.state !== "running") void player.current.prepare().catch(() => {});
+    const previous = history.project;
+    queueAudition(signal => {
+      const edited = rootCurrent.current;
+      if (previous === edited || !edited.inputs.length || !alive.current) return;
+      if (address && note) {
+        previewNote(address, note, signal);
+      } else if (address) {
+        void play(() => renderer.current!.render(isolatedNode(edited, address), signal), parameterPreviewId, false, signal);
+      } else {
+        // The waveform renderer is already producing the edited mix.
+        setWorkAudition({project: edited, signal});
+      }
+    });
+  }
+  function toggleAutoAudition(enabled: boolean) {
+    if (activePlaybackRef.current === parameterPreviewId || pendingPlaybackRef.current === parameterPreviewId) stop();
+    else cancelAudition();
+    setAutoAudition(enabled);
+    try { localStorage.setItem(autoAuditionPreference, enabled ? "on" : "off"); }
+    catch { /* The setting still applies to this session. */ }
+  }
   const comparisonReady =
     !!result &&
     rendered?.target === nodeKey({ path: context.path, id: selected });
@@ -1033,7 +1093,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       `node-${nodeKey(address)}`,
     );
   };
-  const previewNote = (address: NodeAddress, note: NoteEvent) => {
+  const previewNote = (address: NodeAddress, note: NoteEvent, signal?: AbortSignal) => {
     const isolated = isolatedNode(rootCurrent.current, address);
     const layer = isolated.inputs[0],
       score = layer.player.score;
@@ -1059,7 +1119,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     );
     if(!score.notes.some(n=>n.id===note.id)) region=selectRegion(instrument,note,layer.player.noiseSeed,new Map());
     if (!region || !instrument) {
-      flash("roll.unmapped");
+      if (!signal) flash("roll.unmapped");
       return;
     }
     const single = { ...note, start: 0 };
@@ -1086,8 +1146,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       },
     ];
     void play(
-      () => renderer.current!.render(isolated),
-      `note-${nodeKey(address)}-${note.id}`,
+      () => renderer.current!.render(isolated, signal),
+      signal ? parameterPreviewId : `note-${nodeKey(address)}-${note.id}`,
+      false, signal,
     );
   };
   const saveCurrentSound = async () => {
@@ -1138,9 +1199,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setDefinitionEditor({base:rootCurrent.current, path:[...path], type:"instrument", newInstrumentTrack:true});
       return;
     }
-    if (action === 'group') {
+    if (action === 'group' || action === 'impact') {
       try {
-        const next = createTrack(rootCurrent.current, path, action, t('add.groupName'));
+        const next = createTrack(rootCurrent.current, path, action, t(action === 'group' ? 'add.groupName' : 'impact.defaultName'));
         editRoot(() => next.root);
         setEditPath(path); setSelected(next.id); setSelection([next.id]);
         manager.current?.show('inspector');
@@ -1256,7 +1317,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     try { insertSound(sound.project, sound.kind, []); }
     catch (e) { flash(e instanceof Error ? e.message : "resources.error"); }
   }, [ready]);
-  const changeLayer = (key: LayerField, value: LayerValue) =>
+  const changeLayer = (key: LayerField, value: LayerValue, controlKey?: string) => {
+    if (!selectedLayer || boundControl(project, selected, key)) return;
+    const previous = layerValue(selectedLayer, key);
+    if (Object.is(previous, value) || (key === "impact" && JSON.stringify(previous) === JSON.stringify(value))) return;
     edit(
       (p) => {
         const before = p.inputs.find(l => l.id === selected);
@@ -1266,12 +1330,19 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           ? followSourceLength(p, before, after) : p.duration;
         return {...p, duration, inputs: p.inputs.map(l => l === before ? after : l)};
       },
-      `${selected}:${key}`,
+      controlKey ? `${selected}:${key}:${controlKey}` : `${selected}:${key}`,
     );
+    if (key !== "name" && key !== "locked")
+      auditionAfterEdit(key === "start" ? undefined : {path: context.path, id: selected});
+  };
   const changeProject = (
     key: "duration" | "master" | "echo" | "seed",
     value: number,
-  ) => edit((p) => ({ ...p, [key]: value }), key);
+  ) => {
+    if (project[key] === value) return;
+    edit((p) => ({ ...p, [key]: value }), key);
+    auditionAfterEdit();
+  };
   const setPreset = (id: string) => {
     const next = nodeDocument(
       fromPreset(id, t(`preset.${id}`), (key) => t(`layer.${key}`)),
@@ -1733,6 +1804,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     onImportAudio: async (file: File) => (await decodeLocalAudio(file)).asset,
   };
   const library = <SoundLibrary {...resourceProps} saveHost={librarySaveHost}/>;
+  const autoPreviewing = playing === parameterPreviewId || pendingPlayback === parameterPreviewId;
   const editor = (
     <div className={expandedTrack ? "editor-content note-focus" : "editor-content"}>
       {timelineScope.path.length > 0 && (
@@ -1809,16 +1881,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         <button
           className="primary play-button momo-button"
           data-variant="primary"
-          disabled={!auditionResult && playing !== "main" && pendingPlayback !== "main"}
+          disabled={!auditionResult && !autoPreviewing && playing !== "main" && pendingPlayback !== "main"}
           onClick={() => {
-            if (playing === "main" || pendingPlayback === "main") stop();
+            if (autoPreviewing || playing === "main" || pendingPlayback === "main") stop();
             else if (auditionResult) void play(auditionResult, "main");
           }}
         >
           {playing === "main" ? <Pause size={16} fill="currentColor" />
-            : pendingPlayback === "main" ? <Square size={16} fill="currentColor" />
+            : autoPreviewing || pendingPlayback === "main" ? <Square size={16} fill="currentColor" />
             : <Play size={16} fill="currentColor" />}
-          {t(playing === "main" ? "action.pause" : pendingPlayback === "main" ? "action.stop" : "music.playWork")}
+          {t(playing === "main" ? "action.pause" : autoPreviewing || pendingPlayback === "main" ? "action.stop" : "music.playWork")}
         </button>
         <button
           className="icon-button"
@@ -1837,11 +1909,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           />
           {t("editor.loop")}
         </label>
+        <AutoAuditionToggle enabled={autoAudition} onChange={toggleAutoAudition} />
         <span className="transport-spacer" />
         {tempo !== undefined && <label className="work-tempo">
           <span>{t("music.tempo")} <small>BPM</small></span>
           <WorkbenchNumberInput className="work-tempo-value" label={t("music.tempo")} value={tempo} min={20} max={300} step={1}
-            onValueCommit={value => editRoot(p => setProjectTempo(p, value), "work-tempo")} />
+            onValueCommit={value => {
+              if (value === tempo) return;
+              editRoot(p => setProjectTempo(p, value), "work-tempo");
+              auditionAfterEdit();
+            }} />
           <small>{t("music.bars", barCount(history.project.duration, tempo))}</small>
         </label>}
         <label className="monitor" title={t("editor.gain")}>
@@ -1922,7 +1999,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           truncated={truncated}
           extendedDuration={extendedDuration}
           tailLimited={!!result?.tailLimited}
-          onChange={(next) => editRoot(() => next)}
+          onChange={next => {
+            editRoot(() => next);
+            if (next.duration !== history.project.duration) auditionAfterEdit();
+          }}
           onLoop={() => auditionLoop()}
           onSeam={() => auditionLoop(true)}
         />
@@ -2097,15 +2177,17 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         playing={playing}
         onSelect={treeSelect}
         onClearSelection={() => {
+          cancelAudition();
           setSelection([]);
           setSelected("");
           selectionAnchor.current = null;
         }}
         onDeleteSelection={() => removeLayers(selectedIds)}
         onDeleteNode={removeNode}
-        onPatch={(address, patch) =>
-          editRoot((root) => editNode(root, address, patch))
-        }
+        onPatch={(address, patch) => {
+          editRoot((root) => editNode(root, address, patch));
+          if (patch.muted !== undefined || patch.solo !== undefined) auditionAfterEdit();
+        }}
         onTiming={(address, patch, editDuration) =>
           editRoot((root) => {
             const parent = nodeParent(root, address.path),
@@ -2144,13 +2226,17 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 onChoose={(voiceId,editInitial,phrase)=>chooseNoteVoice({path:context.path,id:selectedLayer.id},voiceId,editInitial,phrase)}
                 onWrite={(notes,endBeat)=>{if(selectedLayer)edit(p=>writePhrase(p,selectedLayer.id,notes,endBeat));}}
                 onAudition={note=>previewNote({path:context.path,id:selected},note)}
+                onNoteParameterEdit={note=>auditionAfterEdit({path:context.path,id:selected},note)}
           />
         )}
         onBegin={stop}
       />
       <MacroEditor
         project={project}
-        onChange={(next) => edit(() => next, "controls")}
+        onChange={(next) => {
+          edit(() => next, "controls");
+          if (autoAudition && mappedMacroSettings(project) !== mappedMacroSettings(next)) auditionAfterEdit();
+        }}
       />
     </div>
   );
@@ -2433,6 +2519,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 scopeLabel={context.breadcrumbs.map(item => item.name).join(" / ")}
                 project={project}
                 onChange={changeLayer}
+                onPreviewImpact={selectedLayer?.player.type === 'impact' && ready && !ioBusy
+                  ? () => {
+                    stop();
+                    previewNode({ path: context.path, id: selected });
+                  } : undefined}
                 onFitRange={() => edit(p => ({ ...p, inputs: p.inputs.map(l => l.id === selected ? fitPlayerRange(l) : l) }))}
                 onExpose={(key) =>
                   selectedLayer &&

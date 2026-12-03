@@ -10,6 +10,18 @@ import {
 import { renderProject, encodeWav } from "../src/engine";
 
 describe("AI authoring transactions", () => {
+  it("creates and edits a native impact with the same material parameters as the editor", () => {
+    const steel = applyEdits(makeProject("Foley"), [
+      { op: "add", layer: { id: "hit", player: { type: "impact" } } },
+    ]);
+    const parameters = steel.inputs[0].player.impact!;
+    expect(parameters).toMatchObject({ material: "steel", mounting: "supported", force: 1 });
+    const clamped = applyEdits(steel, [
+      { op: "patch", id: "hit", patch: { player: { impact: { ...parameters, mounting: "clamped" } } } },
+    ]);
+    expect(clamped.inputs[0].player.impact).toEqual({ ...parameters, mounting: "clamped" });
+    expect(steel.inputs[0].player.impact?.mounting).toBe("supported");
+  });
   it("keeps the input intact when a later operation fails", () => {
     const p = makeProject("Original");
     expect(() =>

@@ -415,7 +415,7 @@ export function TreeTimeline({
                             ? "score.title"
                             : layer.player.type === "sample"
                               ? "editor.sample"
-                              : "editor.synth",
+                              : layer.player.type === "impact" ? "impact.timelineType" : "editor.synth",
                       )}
                     </small>
                   </button>

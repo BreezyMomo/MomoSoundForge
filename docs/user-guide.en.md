@@ -53,6 +53,8 @@ The official and supplemental libraries publish their own provenance, licenses, 
 
 ## Layers and sound content
 
+Choose **Add → Material impact** in the timeline and click **Strike once** in the inspector. To hear the effect of mounting, keep the default steel plate, metal hammer and strike strength, then try **Simply supported edges**, **Clamped edges** and **Bonded backing**. The thickness and strike position stay fixed when you change the mounting. Select **Solid concrete wall** to start with a thick wall.
+
 A work contains layers. Each layer has outer settings and replaceable content: synthesized sound, an audio clip, an instrument performance, or an editable combination. Instruments currently use recordings; notes describe the performance.
 
 Open the **Sound** tab in layer properties to choose a synthesizer or instrument, fine-tune the note selected in the track grid, or **Replace content**. A combination's **Edit content** opens its internal timeline. Replacement accepts built-in recordings, combination examples, current group assets and local audio. A whole combination can become an audio clip, and an audio clip can become an editable combination. Synth and instrument layers can also receive those contents.
@@ -71,6 +73,8 @@ Replacement retains name, placement, read range, speed, loop, playback length, v
 Audition in the full work before confirming. Cancel makes no document change; confirmation is one undoable edit. Group multiple layers before replacing them as a whole. Native documents use v4 with a root player; unpublished older formats are not supported. Remote catalog refreshes do not rewrite resources already added to a project.
 
 ## Workflow
+
+**Auto-preview** is on by default in the playback bar. Select a hammerhead to hear one strike, or drag the strength slider and release it to hear the final setting. Turn it off for manual playback. The browser remembers your choice.
 
 1. Search for “pick up money” in Sound resources. Click **Coin Pickup** to audition, choose **Adjust**, then **Add to work**. The library shows the destination above the search box.
 2. Select a layer and adjust its source, pitch, timing, envelope and processing. The play button between its name and waveform auditions that layer from its own start for its own duration, skipping the timeline lead-in. Click again to stop; loop mode repeats only that layer. Auditioning leaves project timing, mute and solo settings unchanged.

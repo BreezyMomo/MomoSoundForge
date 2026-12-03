@@ -7,6 +7,17 @@ import { renderProject } from '../src/engine';
 import { packProject, unpackProject } from '../src/resourcePackage';
 
 describe('empty tracks and groups', () => {
+  it('adds a physical strike inside the selected group and extends its timeline', () => {
+    const group = createTrack(makeProject('Foley'), [], 'group', 'Foley');
+    const result = createTrack(group.root, [group.id], 'impact', 'Plate');
+    const nested = result.root.inputs[0];
+    expect(nested.player.mix?.inputs[0]).toMatchObject({
+      id: result.id, name: 'Plate', duration: 3,
+      player: {type: 'impact', impact: {material: 'steel', striker: 'metal'}},
+    });
+    expect(nested.duration).toBe(3);
+    expect(group.root.inputs[0].player.mix?.inputs).toHaveLength(0);
+  });
   it('keeps an empty group and nested unbound note track through saving and rendering', async () => {
     const group = createTrack(makeProject('test'), [], 'group', 'group');
     const track = createTrack(group.root, [group.id], 'notes', 'notes');

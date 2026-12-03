@@ -61,6 +61,7 @@ export type GridActions = {
 };
 export type TrackPitchView = {voiceId:string; octave:number | "used" | null};
 type GridProps = GridActions & {
+  onNoteParameterEdit?: (note: NoteEvent) => void;
   pitchView?: TrackPitchView;
   rememberPitchView:(view:TrackPitchView)=>void;
   inspectorHost: HTMLDivElement | null;
@@ -149,7 +150,11 @@ function TrackNoteInspector({view, note, region, onUpdate, onRemove}: NoteInspec
     {view.inspectorHost && createPortal(<>
       <button className="text-button" onClick={view.onReturnToTrack}>{t("grid.backToTrack", view.layer.name)}</button>
       <SelectedNoteProperties key={note.id} score={view.layer.player.score!} note={note} region={region}
-        onAudition={view.onAudition} onUpdate={(_, patch) => onUpdate({...note, ...patch})} onRemove={onRemove}/>
+        onAudition={view.onAudition} onUpdate={(_, patch) => {
+          const next = {...note, ...patch};
+          onUpdate(next);
+          view.onNoteParameterEdit?.(next);
+        }} onRemove={onRemove}/>
     </>,view.inspectorHost)}
   </>;
 }

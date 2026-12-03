@@ -1,9 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { adjustLoopBoundary, playbackPosition, shouldLoopPlayback, timeAtPointer } from "../src/playback";
+import { adjustLoopBoundary, parameterPreviewId, playbackPosition, shouldLoopPlayback, timeAtPointer } from "../src/playback";
 describe("playback position and seeking", () => {
   it("plays notes and instrument comparisons once with either work loop setting", () => {
     for (const enabled of [false, true]) {
       expect(shouldLoopPlayback("main", enabled)).toBe(enabled);
+      expect(shouldLoopPlayback(parameterPreviewId, enabled)).toBe(false);
       expect(shouldLoopPlayback("note-1", enabled)).toBe(false);
       expect(shouldLoopPlayback("phrase-preview-flute", enabled)).toBe(false);
       expect(shouldLoopPlayback("resource-preview-custom", enabled)).toBe(false);

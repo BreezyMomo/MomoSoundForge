@@ -15,7 +15,9 @@ import { AI_MESSAGES } from "./aiMessages";
 import { REPLACEMENT_MESSAGES } from "./replacementMessages";
 import { STUDIO_MESSAGES } from "./studio/messages";
 import { PHRASE_MESSAGES } from './phraseMessages';
+import { IMPACT_MESSAGES } from './impactMessages';
 const words: Record<string, [string, string]> = {
+  ...IMPACT_MESSAGES,
   ...PHRASE_MESSAGES,
   ...STUDIO_MESSAGES,
   ...REMOTE_MESSAGES,
@@ -936,6 +938,8 @@ const words: Record<string, [string, string]> = {
   "editor.master": ["主音量", "Master gain"],
   "editor.echo": ["回声", "Echo"],
   "editor.loop": ["循环试听", "Loop playback"],
+  "editor.autoAudition": ["自动试听", "Auto-preview"],
+  "editor.autoAuditionHint": ["调整声音参数后自动播放一次。", "Play once after you adjust a sound parameter."],
   "editor.gain": ["监听音量", "Monitor level"],
   "editor.ready": ["可以试听", "Ready to play"],
   "editor.rendering": ["正在生成声音…", "Rendering sound…"],

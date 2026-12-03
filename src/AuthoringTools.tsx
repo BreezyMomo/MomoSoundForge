@@ -379,6 +379,7 @@ export function MacroEditor({
                     .filter(
                       (k) =>
                         !l.automation?.[k as AutomationKey]?.length &&
+                        !(l.player.type === "impact" && (k === "frequency" || k === "endFrequency")) &&
                         (l.player.type !== "composition" ||
                           ["start", "gain", "pan"].includes(k)),
                     )

@@ -34,6 +34,8 @@ import {
   type AutomationKey,
 } from "./advanced";
 import { InspectorSection, useInspectorTab, type InspectorTab } from "./InspectorSection";
+import { PhysicalImpactEditor } from "./PhysicalImpactEditor";
+import { defaultImpactParameters } from "./impactPhysical";
 import "./inspector.css";
 export function CommitText({
   value,
@@ -163,17 +165,18 @@ export function Range({
 }
 export function Inspector({
   layer, project, scopeLabel = project.name, onChange, onDuplicate, onDelete, onEnter, onExpose,
-  postProcessing, sourceEditor, onReplaceContent, onFitRange, definitionControl,
+  postProcessing, sourceEditor, onReplaceContent, onFitRange, definitionControl, onPreviewImpact,
 }: {
   postProcessing?: ReactNode;
   sourceEditor?: ReactNode;
   definitionControl?: ReactNode;
   onReplaceContent?: () => void;
   onFitRange?: () => void;
+  onPreviewImpact?: () => void;
   layer?: PlayerInput;
   project: Project;
   scopeLabel?: string;
-  onChange: (key: LayerField, value: LayerValue) => void;
+  onChange: (key: LayerField, value: LayerValue, controlKey?: string) => void;
   onDuplicate: () => void;
   onDelete: () => void;
   onEnter: () => void;
@@ -181,7 +184,7 @@ export function Inspector({
 }) {
   const [moreOpen, setMoreOpen] = useState(false);
   const voice = layer?.player.synth?.scProgram?.voice;
-  const [tab, setTab] = useInspectorTab(voice==="authored-v1" ? layer?.id : undefined);
+  const [tab, setTab] = useInspectorTab(voice==="authored-v1" || layer?.player.type === "impact" ? layer?.id : undefined);
   if (!layer) return (
     <div className="empty-state"><SlidersHorizontal size={26} /><p>{t("prop.empty")}</p></div>
   );
@@ -242,7 +245,9 @@ export function Inspector({
       </div>
         <TabsContent value="sound" keepMounted className="inspector-tab-content">
           <p className="inspector-tab-hint">{t("inspector.soundHint")}</p>
-          <InspectorSection key={`source:${sourceKind}`} id={`source:${sourceKind}`}
+          {type === "impact" ? <PhysicalImpactEditor parameters={layer.player.impact ?? defaultImpactParameters()}
+            onChange={(next, field) => onChange("impact", next, field)} onAudition={onPreviewImpact} />
+            : <InspectorSection key={`source:${sourceKind}`} id={`source:${sourceKind}`}
             title={t(`inspector.source.${type}`)} scope={t("inspector.contentScope")}>
             {definitionControl}
             {type === "instrument" && range("gain", "prop.volume", 0, 1.5, 0.01)}
@@ -264,7 +269,7 @@ export function Inspector({
             <div className="inspector-source-actions">
               {type === "composition" && <button className="secondary" onClick={onEnter}>{t("content.edit")}</button>}
             </div>
-          </InspectorSection>
+          </InspectorSection>}
           {type === "synth" && <InspectorSection key={`synthesis:${sourceKind}`} id={`synthesis:${sourceKind}`}
             title={t("inspector.synthesis")}>
             {(layer.player.synth?.algorithm ?? "oscillator-v1") === "oscillator-v1" && <label className="text-field">

@@ -1,4 +1,5 @@
 import { sampleFrames } from './sampleReference';
+import { defaultImpactParameters, impactMaterials, impactMountings, impactStrikers } from './impactPhysical';
 import { CONTENT_KEYS, patchLayer, type LayerPatch } from "./model";
 import { RESOURCE_SCHEMA } from './resourceSchema';
 import {
@@ -141,7 +142,7 @@ export function applyEdits(
           );
         if (
           action.layer.player?.type &&
-          action.layer.player?.type !== "synth"
+          action.layer.player.type !== "synth" && action.layer.player.type !== "impact"
         )
           throw Error("ai.useInsert");
         parent.inputs.push(makeLayer(action.layer));
@@ -278,6 +279,11 @@ export const AUTHORING_SCHEMA = {
   resources: RESOURCE_SCHEMA,
   projectDefaults: makeProject("Untitled"),
   layerDefaults: { ...makeLayer(), id: "<unique id>" },
+  impactPlayer: {
+    type: 'impact', defaults: defaultImpactParameters(),
+    materials: impactMaterials, strikers: impactStrikers, mountings: impactMountings,
+    parameters: 'Omit player.impact to create the default strike. When editing, replace the complete player.impact object.',
+  },
   playerPatchKeys: [...CONTENT_KEYS, "duration"].filter(
     (k) => !["type", "assetId", "mix"].includes(k),
   ),

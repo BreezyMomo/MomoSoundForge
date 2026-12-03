@@ -23,7 +23,7 @@ export function generationMethod(resource:SoundResource):GenerationMethod|undefi
   }
   function inspectProject(project:Project) {
     for(const {player} of project.inputs) {
-      if(player.type==='synth')methods.add('synth');
+      if(player.type==='synth'||player.type==='impact')methods.add('synth');
       if(player.type==='sample')methods.add('recording');
       player.score?.instruments.forEach(inspectInstrument);
       if(player.mix)inspectProject(player.mix);

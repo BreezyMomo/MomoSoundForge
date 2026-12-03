@@ -1,0 +1,55 @@
+.impact-presets, .impact-strength > div {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.impact-presets { flex-wrap: wrap; }
+.impact-presets > span { flex-basis: 100%; }
+.impact-presets > span, .impact-strength, .impact-number {
+  color: var(--ui-muted);
+  font-size: 12px;
+}
+.impact-field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px 8px;
+}
+.impact-field-grid > *, .impact-field-grid select { min-width: 0; }
+.impact-number { display: grid; gap: 8px; }
+.impact-number small { font-size: inherit; }
+.impact-number input { width: 100%; min-width: 0; }
+.impact-strength { display: grid; gap: 4px; }
+.impact-strength > div { justify-content: space-between; }
+.impact-strength output { color: var(--ui-text); font-variant-numeric: tabular-nums; }
+.impact-audition { align-self: flex-start; }
+.impact-position { display: grid; gap: 7px; }
+.impact-position .field-help { margin: 0; }
+.impact-position-pad {
+  position: relative;
+  height: 80px;
+  border: 1px solid var(--ui-line);
+  border-radius: 4px;
+  background: var(--ui-input, var(--ui-panel));
+  cursor: crosshair;
+}
+.impact-position-pad::before, .impact-position-pad::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+}
+.impact-position-pad::before { inset: 0 50% 0 auto; border-right: 1px dashed var(--ui-line); }
+.impact-position-pad::after { inset: auto 0 50%; border-top: 1px dashed var(--ui-line); }
+.impact-position-pad i {
+  position: absolute;
+  z-index: 1;
+  width: 9px;
+  height: 9px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: var(--ui-accent, var(--ui-text));
+  pointer-events: none;
+}
+@container (max-width: 230px) {
+  .impact-field-grid { grid-template-columns: 1fr; }
+}

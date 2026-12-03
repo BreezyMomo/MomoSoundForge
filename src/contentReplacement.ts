@@ -3,6 +3,7 @@ import {
   makeComposition,
   makeLayer,
   makeProject,
+  PLAYER_TYPES,
   parseProject,
   projectForSave,
   reusableInput,
@@ -132,7 +133,7 @@ export function replaceContent(
 ): Project {
   const parent = nodeParent(root, address.path);
   const old = parent.inputs.find((l) => l.id === address.id);
-  if (!old || !Number.isFinite(candidate.duration) || candidate.duration <= 0 || !["synth", "sample", "composition", "instrument"].includes(candidate.player.type))
+  if (!old || !Number.isFinite(candidate.duration) || candidate.duration <= 0 || !PLAYER_TYPES.includes(candidate.player.type))
     throw Error("error.replaceSource");
   if (
     Object.keys(candidate.assets).some((id) => Object.hasOwn(parent.assets, id))

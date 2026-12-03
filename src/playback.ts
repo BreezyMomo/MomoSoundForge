@@ -1,6 +1,7 @@
 import { clamp } from "./model";
+export const parameterPreviewId = "parameter-preview";
 export function shouldLoopPlayback(id: string | null, loopEnabled: boolean) {
-  if (!id || id.startsWith("note-") || id.startsWith("phrase-preview-") || id.startsWith("resource-preview-")) return false;
+  if (!id || id === parameterPreviewId || id.startsWith("note-") || id.startsWith("phrase-preview-") || id.startsWith("resource-preview-")) return false;
   return id === "loop-region" || id === "loop-seam" || loopEnabled;
 }
 export function adjustLoopBoundary(region: { start: number; end: number }, edge: "start" | "end", time: number, duration: number) {
