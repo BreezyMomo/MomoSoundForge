@@ -3,6 +3,7 @@ import { createRemoteLoader, parseRemoteIndex, type RemoteLoadOptions } from "./
 import { parseResource, type SoundResource } from "./soundResources";
 import type { SynthDefinition } from "./synthesizers";
 import type { InstrumentDefinition } from "./soundDefinitions";
+import { isSoundCategory } from "./libraryPreferences";
 
 type Label = {
   role: "source" | "effect" | "instrument";
@@ -51,6 +52,8 @@ export const bundledEntries = index.entries.map((entry) => {
     enginePreset: label.enginePreset,
     libraryKey: label.libraryKey,
     category: entry.category,
+    preview: entry.preview,
+    variantGroup: entry.variantGroup,
     family: label.family,
     names: entry.names!,
     description: entry.description,
@@ -72,7 +75,7 @@ export const bundledEntries = index.entries.map((entry) => {
       const resource = await read(entry, complete, options);
       if (english) {
         resource.name = entry.names?.en ?? entry.name;
-        resource.category = label.family;
+        if (!isSoundCategory(resource.category)) resource.category = label.family;
         resource.description = label.englishControls.join(" · ");
         if (resource.kind === "instrument") {
           for (const r of (resource.payload as InstrumentDefinition).instrument

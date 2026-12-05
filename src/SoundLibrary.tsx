@@ -1,11 +1,11 @@
-import type { RemoteLoadOptions, RemoteLoadProgress } from './remoteLibrary';
+import type { RemoteLoadOptions, RemoteLoadProgress, SoundVariantGroup } from './remoteLibrary';
 import { packResource } from './resourcePackage';
 import { importLibraryFile, RESOURCE_FILE_ACCEPT } from './resourceFileImport';
-import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@momo/workbench/react';
 import { ChevronDown, Ellipsis, Grid2X2, List, Play, Plus, Settings2, Square } from 'lucide-react';
-import { bundledCredits, bundledEntries } from './bundledLibrary';
+import { bundledEntries } from './bundledLibrary';
 import { nativeEffectPresets } from './nativeEffectPresets';
 import { resourceSearch, suggestedSearches } from './resourceSearch';
 import { applyLibraryTrial, libraryAudioCache, libraryTrials, type LibraryTrial } from './libraryAudition';
@@ -26,7 +26,7 @@ import { parseDefinition, remapDrumNotes, synthFromPlayer, type SoundDefinition,
 import { performanceEditorOptions, performanceEditorText, type PerformanceEditor } from './performanceEditors';
 import { download, safeFilename } from './storage';
 import { Waveform } from './Waveform';
-import { SOUND_CATEGORIES, rememberSound } from './libraryPreferences';
+import { isSoundCategory, rememberSound } from './libraryPreferences';
 import { useResourcePreferences } from './useResourcePreferences';
 import { pitchName } from './noteEditing';
 import { noteCoverageIssue } from './noteCoverage';
@@ -54,12 +54,14 @@ type Props = {
   sourceSelection?: { note:string; onSelect:(resource:SoundResource)=>Promise<void>|void };
 };
 type LibraryKind='effect'|'instrument'|'sound';
-type Card = {credits?:string;role?:'effect'|'instrument';search?:string;names?:string[];generation?:GenerationMethod;key:string;relatedKeys?:string[];name:string;kind:ResourceKind;source:'versions'|'local'|'remote'|'engine'|'project';sourceLabel?:string;contentId?:string;category:string;description:string;preview:number[];load:(complete?:boolean,options?:RemoteLoadOptions)=>Promise<SoundResource>;entry?:ResourceEntry;versionEntry?:ResourceEntry;recording?:RecordingSummary;variants?:Card[]};
+type Card = {role?:'effect'|'instrument';search?:string;names?:string[];generation?:GenerationMethod;key:string;relatedKeys?:string[];name:string;kind:ResourceKind;source:'versions'|'local'|'remote'|'engine'|'project';sourceLabel?:string;contentId?:string;category:string;description:string;preview:number[];load:(complete?:boolean,options?:RemoteLoadOptions)=>Promise<SoundResource>;entry?:ResourceEntry;versionEntry?:ResourceEntry;recording?:RecordingSummary;variants?:Card[];variantGroup?:SoundVariantGroup};
 function libraryKind(card:Card):LibraryKind {
   if(card.role)return card.role;
-  if(card.kind==='synth'||card.kind==='recording')return 'effect';
+  if(card.kind==='synth'||card.kind==='recording'||card.variantGroup)return 'effect';
   return card.kind;
 }
+const categoryValue = (card: Card) => `${libraryKind(card)}:${card.category}`;
+const categoryLabel = (id: string) => isSoundCategory(id) ? t('library.' + id) : id;
 const adjustableCard = (card:Card) => card.kind !== "instrument" || card.source === "engine";
 const trialKey = (card:Card) => JSON.stringify([card.key,card.contentId,card.entry?.version,card.versionEntry?.version,
   card.entry ? folderLibrary.destination : undefined]);
@@ -98,6 +100,29 @@ const groupInstrumentCards=(cards:Card[]) => {
     return {...card, description:t('resources.instrumentVariants',variantCount)};
   });
 };
+type EffectVariantCard = {key:string; name:string; members:Card[]};
+function groupEffectCards(cards:Card[], english:boolean): (Card|EffectVariantCard)[] {
+  const groups = new Map<string,EffectVariantCard>();
+  const list: (Card|EffectVariantCard)[] = [];
+  for (const card of cards) {
+    const group = card.variantGroup;
+    if (!group || libraryKind(card) !== 'effect') { list.push(card); continue; }
+    const key = 'effect-group-' + JSON.stringify([group.id, card.category, group.names.zh, group.names.en]);
+    const existing = groups.get(key);
+    if (existing) existing.members.push(card);
+    else {
+      const item = {key, name:group.names[english?'en':'zh'], members:[card]};
+      groups.set(key, item);
+      list.push(item);
+    }
+  }
+  return list.map(item => {
+    if (!('members' in item)) return item;
+    if (item.members.length === 1) return item.members[0];
+    item.members.sort((a,b) => a.variantGroup!.order - b.variantGroup!.order);
+    return item;
+  });
+}
 function VersionControls({entry}:{entry:ResourceEntry}) {
   const [summary,setSummary] = useState(entry.toneSummary);
   useEffect(() => {
@@ -140,6 +165,22 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const [showSettings,setShowSettings]=useState(false);
   const settingsId=useId();
   const [displayLimit,setDisplayLimit]=useState(48);
+  const [expandedEffects,setExpandedEffects]=useState<string|null>(null);
+  const [cardsPerRow,setCardsPerRow]=useState(1);
+  const effectTableId=useId();
+  const cardsGrid=useRef<HTMLDivElement>(null);
+  useEffect(()=>{
+    const grid=cardsGrid.current;
+    if(!grid)return;
+    const measure=()=>{
+      const tracks=getComputedStyle(grid).gridTemplateColumns;
+      setCardsPerRow(tracks==='none'?1:tracks.split(' ').length);
+    };
+    measure();
+    const observer=new ResizeObserver(measure);
+    observer.observe(grid);
+    return ()=>observer.disconnect();
+  },[preferences.view]);
   const file=useRef<HTMLInputElement>(null),latest=useRef(project),alive=useRef(true);
   latest.current=project;
   const refresh=async()=>{try{await libraryReady;const report=await folderLibrary.inspect();if(alive.current){setEntries(report.entries);setLibraryIssues(report.issues);setLibraryError('');}}catch(e){if(alive.current){setEntries([]);setLibraryIssues([]);setLibraryError(resourceError(e));}}};
@@ -191,9 +232,9 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     const loader=remoteLibraries.loader(subscription);
     for(const entry of subscription.index.entries){
       const existing=remoteCards.get(entry.contentId);
-      if(existing){existing.sourceLabel+=' · '+subscription.name;continue;}
+      if(existing){existing.sourceLabel+=' · '+subscription.name;existing.variantGroup??=entry.variantGroup;continue;}
       const name=entry.names?.[language.interfaceLanguage().startsWith('zh')?'zh':'en']??entry.name;
-      remoteCards.set(entry.contentId,{key:'remote-'+entry.contentId,generation:entry.generation,contentId:entry.contentId,name,names:Object.values(entry.names??{}),kind:entry.kind,source:'remote',sourceLabel:subscription.name,category:entry.category,description:entry.description,preview:entry.preview,
+      remoteCards.set(entry.contentId,{key:'remote-'+entry.contentId,generation:entry.generation,contentId:entry.contentId,name,names:Object.values(entry.names??{}),kind:entry.kind,source:'remote',sourceLabel:subscription.name,category:entry.category,description:entry.description,preview:entry.preview,variantGroup:entry.variantGroup,
         load:async(complete=true,options)=>({...await loader(entry,complete,options),name,id:entry.contentId})});
     }
   }
@@ -257,19 +298,19 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     const name=t(`add.${preset.type}`);
     return {key:preset.id, name, kind:'sound', role:'effect', source:'engine',
       generation:'synth', category:preset.category, description:t('sfx.engineSource'),
-      search:t(`${preset.type}.defaultName`), preview:[],
+      search:t(`${preset.type}.defaultName`), preview:preset.preview,
       load:async()=>preset.load(name)};
   });
   const presets=bundledEntries.map<Card>(entry=>{
     const preset=entry.enginePreset;
     const starter=preset==='drum'||preset==='flute'?preset:undefined;
-    const category=english?entry.family:entry.category;
+    const category=english&&!isSoundCategory(entry.category)?entry.family:entry.category;
     // Keep existing favorite and recent keys while browsing one offline catalog.
     const key=entry.libraryKey??(starter?'starter-'+starter:entry.id);
     return {key,contentId:entry.contentId,kind:entry.kind,role:entry.role,name:entry.names[english?'en':'zh'],category,
       names:Object.values(entry.names),source:'engine',sourceLabel:entry.kind==='synth'?'SuperCollider':t('library.builtin'),
-      description:entry.generation==='mixed'?t('phrase.mixedInstrument'):entry.describe(english),search:entry.search,generation:entry.generation,preview:[],
-      credits:entry.kind==='instrument' && bundledCredits ? bundledCredits+'#'+entry.id : undefined,
+      description:entry.generation==='mixed'?t('phrase.mixedInstrument'):entry.describe(english),search:entry.search,generation:entry.generation,
+      preview:entry.role==='effect'?entry.preview:[],variantGroup:entry.variantGroup,
       load:async(complete,options)=>starter&&props.partNotes?.length&&entry.generation==="synth"
         ? {...resourceFromDefinition(createStarterVoice(starter,props.partNotes)),category}
         : entry.load(english,complete,options)
@@ -290,8 +331,8 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const rank = resourceSearch(query);
   const rankCard = (card:Card, search = rank) => search([card.name,...card.names??[]],
     [card.search,card.description,card.category,card.sourceLabel,libraryKind(card)==='effect'?t('add.effects'):'',
-      SOUND_CATEGORIES.includes(card.category as never)?t('library.'+card.category):''].join(' '));
-  const matchesFilters=(c:Card)=>(!method||(c.kind==='synth'||c.kind==='recording'?c.kind:c.generation??'unknown')===method)&&(!source||c.source===source||source.startsWith('remote:')&&c.source==='remote')&&(!category||c.category===category)&&
+      categoryLabel(card.category)].join(' '));
+  const matchesFilters=(c:Card)=>(!method||(c.kind==='synth'||c.kind==='recording'?c.kind:c.generation??'unknown')===method)&&(!source||c.source===source||source.startsWith('remote:')&&c.source==='remote')&&(!category||categoryValue(c)===category)&&
     (preferences.filter==='all'||filterKeys(c).some(key=>(preferences.filter==='favorites'?preferences.favorites:preferences.recent).includes(key)));
   const hasQuery=!!query.trim();
   const scores = new Map<Card,number>();
@@ -311,11 +352,23 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     const search=resourceSearch(term);
     return candidates.some(c=>matchesFilters(c)&&rankCard(c,search)>0);
   }).slice(0,3) : [];
-  const categories=new Set(candidates.map(c=>c.category));
-  const categoryLabel=(id:string)=>SOUND_CATEGORIES.includes(id as never)?t('library.'+id):id;
-  const visible=groupInstrumentCards(visibleRaw)
+  const categoryGroups = [
+    {kind:'effect', label:t('add.effects')},
+    {kind:'instrument', label:t('resources.instrument')},
+    {kind:'sound', label:t('phrase.clip')},
+  ].map(group => {
+    const values = new Set(candidates.filter(c => libraryKind(c) === group.kind).map(c => c.category));
+    return {...group, options:[...values].sort((a,b) => categoryLabel(a).localeCompare(categoryLabel(b),language.interfaceLanguage()))
+      .map(id => <option key={id} value={`${group.kind}:${id}`}>{categoryLabel(id)}</option>)};
+  }).filter(group => group.options.length);
+  const visibleCards=groupInstrumentCards(visibleRaw)
     .sort((a,b)=>preferences.filter==='recent'?Math.min(...filterKeys(a).map(k=>preferences.recent.indexOf(k)).filter(i=>i>=0))-Math.min(...filterKeys(b).map(k=>preferences.recent.indexOf(k)).filter(i=>i>=0)):0);
-  const recordingCount=visible.filter(c=>c.kind==='recording').length;
+  const visible=groupEffectCards(visibleCards,english);
+  const shown=visible.slice(0,displayLimit);
+  const expandedIndex=shown.findIndex(item=>'members' in item&&item.key===expandedEffects);
+  const expandedGroup=shown[expandedIndex];
+  const expandedRowEnd=expandedIndex<0?-1:Math.min(shown.length,Math.ceil((expandedIndex+1)/cardsPerRow)*cardsPerRow)-1;
+  const recordingCount=visibleCards.filter(c=>c.kind==='recording').length;
   const fileImport=async(f:File)=>{
     const base=latest.current;
     const resource=await importLibraryFile(f,onImportAudio);
@@ -326,6 +379,110 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     openEditor(resource,false,base);
   };
   const current=()=>void run(async()=>{const snapshot=latest.current,audio=await onRender(snapshot);const preview=Array.from({length:160},(_,i)=>{let peak=0;for(let n=Math.floor(i*audio.left.length/160);n<Math.floor((i+1)*audio.left.length/160);n++)if(Math.abs(audio.left[n])>Math.abs(peak))peak=audio.left[n];return Math.max(-1,Math.min(1,peak));});const origin=props.origin?.destination===folderLibrary.destination&&folderLibrary.connected?props.origin:undefined;const resource=resourceFromProject(snapshot,preview);openEditor(origin?{...resource,id:origin.id,version:origin.version,category:origin.category,description:origin.description}:resource,!!origin,snapshot,true);});
+  const useCard=(c:Card)=>void run(async()=>{
+    const base=latest.current,r=await loadCard(c);
+    remember(c.key);
+    await useResource(applyLibraryTrial(r,libraryTrials.get(trialKey(c))),base);
+  });
+  const useDisabled=busy||!ready||!!stale||(!sourceSelection&&!bindingType&&props.canInsert===false);
+  const adjustCard=(c:Card)=>void run(async()=>{
+    const base=latest.current,resource=await loadCard(c);
+    if(base!==latest.current)throw Error('error.scopeChanged');
+    onStop();remember(c.key);
+    if(resource.kind!=='instrument'&&!bindingType&&!sourceSelection)setTuning({resource,key:trialKey(c),base});
+    else openEditor(resource,false,base);
+  });
+  const exportCard=(c:Card)=>void run(async()=>{
+    const id=trialKey(c);
+    await downloadClip(id,await loadCard(c),libraryTrials.get(id));
+  });
+  const favoriteLabel=(c:Card)=>t(preferences.favorites.includes(c.key)?'library.unfavorite':'library.favorite',c.name);
+  const toggleFavorite=(c:Card)=>setPreferences(p=>({...p,favorites:p.favorites.includes(c.key)?p.favorites.filter(k=>k!==c.key):[...p.favorites,c.key]}));
+  function cardMenu(c:Card, variantRow=false) {
+    if(!variantRow&&(sourceSelection||props.selectionOnly||(c.source==='engine'&&!props.expanded)))return null;
+    return <DropdownMenu>
+      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm"/>} aria-label={t('tree.moreActions',c.name)} title={t('resources.actions')}><Ellipsis size={15}/></DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {variantRow&&adjustableCard(c)&&<DropdownMenuItem disabled={busy||!ready||!!stale} onClick={()=>adjustCard(c)}>{t('sfx.adjust')}</DropdownMenuItem>}
+        {variantRow&&!bindingType&&!sourceSelection&&!props.selectionOnly&&<DropdownMenuItem disabled={busy||!ready} onClick={()=>exportCard(c)}>{t('export.downloadFormat','WAV')}</DropdownMenuItem>}
+        {variantRow&&<DropdownMenuItem onClick={()=>toggleFavorite(c)}>{favoriteLabel(c)}</DropdownMenuItem>}
+        {!sourceSelection&&!props.selectionOnly&&(c.source!=='engine'||props.expanded)&&<>
+          <DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{const destination=folderLibrary.destination,r=await loadCard(c);if(c.entry&&destination!==folderLibrary.destination)throw Error('resources.conflict');openEditor(r,!!c.entry);})}>{t('resources.edit')}</DropdownMenuItem>
+          {c.kind==='sound'&&!bindingType&&onOpen&&<DropdownMenuItem disabled={busy||!ready} onClick={()=>void run(async()=>{const base=latest.current,destination=folderLibrary.destination,r=await loadCard(c);if(base!==latest.current||destination!==folderLibrary.destination)throw Error('error.scopeChanged');onOpen(resourceProject(r),c.entry?resourceOrigin(r,destination):undefined);})}>{t('resources.open')}</DropdownMenuItem>}
+          <DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{const r=await loadCard(c);download(new Uint8Array(await packResource(r)).buffer,safeFilename(r.name)+'.sfresource','application/zip');})}>{t('resources.export')}</DropdownMenuItem>
+          {c.source==='remote'&&<DropdownMenuItem disabled={busy||entries.some(e=>e.contentId===c.contentId)} onClick={()=>void run(async()=>{if(!folderLibrary.connected)await folderLibrary.choose();const destination=folderLibrary.destination,r=await loadCard(c);if((await folderLibrary.list()).some(e=>e.contentId===c.contentId)){setStatus(t('remote.downloaded'));return;}await folderLibrary.save(r,undefined,destination);setStatus(t('remote.downloaded'));})}>{t(entries.some(e=>e.contentId===c.contentId)?'remote.downloaded':'remote.download')}</DropdownMenuItem>}
+          {c.versionEntry&&<DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{
+            const library=await myVersionLibrary();
+            setDeleting({...c.versionEntry!,destination:library.destination,personalVersion:true});
+          })}>{t('resources.delete')}</DropdownMenuItem>}
+          {c.entry&&<DropdownMenuItem disabled={busy} onClick={()=>setDeleting({...c.entry!,destination:folderLibrary.destination})}>{t('resources.delete')}</DropdownMenuItem>}
+        </>}
+      </DropdownMenuContent>
+    </DropdownMenu>;
+  }
+  function renderCard(c:Card) {
+    return <article key={c.key} className={'resource-card'+(adjustableCard(c)?' resource-engine-card':'')} aria-label={c.name} data-recording-id={c.recording?.id??(c.kind==='recording'?c.key:undefined)}
+      data-previewable={!previewDisabled || undefined} data-playing={playback === previewKey(c) || undefined}
+      onClick={event => {
+        const target = event.target;
+        if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return;
+        const action = target.closest('button, a, input, select, textarea, details, [role="button"]');
+        if (event.currentTarget.contains(action)) return;
+        const selection = window.getSelection();
+        if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
+        togglePreview(c);
+      }}>
+      <header>{adjustableCard(c) && cardPreview(c)}<strong>{c.name}</strong>
+        <button type="button" className="resource-favorite" aria-label={favoriteLabel(c)} aria-pressed={preferences.favorites.includes(c.key)} onClick={()=>toggleFavorite(c)}>{preferences.favorites.includes(c.key)?'★':'☆'}</button>
+        {cardMenu(c)}
+      </header>
+      <div className="resource-badges"><span>{t(libraryKind(c)==='effect'?'add.effects':c.kind==='instrument'?'resources.instrument':'phrase.clip')}</span>
+        <span>{c.source==='engine'?c.description:c.sourceLabel??t('resources.'+c.source)}</span>{c.entry&&<span>{t('resources.version',c.entry.version)}</span>}
+        {libraryTrials.has(trialKey(c))&&<span>{t('resources.trialAdjusted')}</span>}
+        {props.pendingPlayback === previewKey(c) && <span role="status">{t('resources.preparingPreview')}</span>}</div>
+      {c.versionEntry && <VersionControls entry={c.versionEntry}/>}
+      {c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}
+      {c.description && c.source!=='engine' && libraryKind(c)!=='effect' && <p className="field-help">{c.description}</p>}
+      {c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{actionLabel}</Button></div></div>)}</div></details>}<div className="button-group">
+        {adjustableCard(c) ? <Button variant="secondary" size="sm" disabled={busy||!ready||!!stale} onClick={()=>adjustCard(c)}>{t(c.kind==='instrument'?'grid.editInstrument':'sfx.adjust')}</Button> : cardPreview(c)}
+        {!bindingType&&!sourceSelection&&!props.selectionOnly&&c.kind!=='instrument'&&
+          <Button size="sm" variant={props.standalone?'default':'outline'} disabled={busy||!ready} onClick={()=>exportCard(c)}>{t('export.downloadFormat','WAV')}</Button>}
+        <Button variant={props.standalone?'outline':'default'} size={adjustableCard(c)?'sm':'default'} disabled={useDisabled} onClick={()=>useCard(c)}>{actionLabel}</Button>
+      </div>
+    </article>;
+  }
+  function renderEffectGroup(group:EffectVariantCard) {
+    const representative=group.members[0];
+    const open=expandedEffects===group.key;
+    return <article className="resource-card resource-effect-group" aria-label={group.name}
+      data-playing={playback===previewKey(representative)||undefined}>
+      <header>{cardPreview(representative)}<strong>{group.name}</strong>
+        <Button variant="ghost" size="sm" className="resource-effect-group-toggle" aria-expanded={open}
+          aria-controls={open?effectTableId:undefined} onClick={()=>{
+            if(expandedGroup&&'members' in expandedGroup&&expandedGroup.members.some(c=>[playback,props.pendingPlayback].includes(previewKey(c))))onStop();
+            setExpandedEffects(open?null:group.key);
+          }}>{t('resources.soundVariants',group.members.length)}<ChevronDown size={14} aria-hidden="true"/></Button>
+      </header>
+      {representative.preview.length>0&&<div className="resource-effect-group-wave"><Waveform data={Float32Array.from(representative.preview)} label={representative.name}/></div>}
+    </article>;
+  }
+  function renderEffectTable(group:EffectVariantCard) {
+    return <section id={effectTableId} className="resource-effect-variants" aria-labelledby={effectTableId+'-name'}>
+      <header className="resource-effect-variants-header"><strong id={effectTableId+'-name'}>{group.name}</strong><span>{t('resources.soundVariants',group.members.length)}</span></header>
+      <ul className="resource-effect-variant-list" role="list">
+        {group.members.map(c=><li key={c.key} className="resource-effect-variant-row" aria-label={c.name}
+          data-playing={playback===previewKey(c)||undefined}>
+          {cardPreview(c)}
+          <span className="resource-effect-variant-name" title={c.name}>{c.name}{props.pendingPlayback===previewKey(c)&&<small role="status">{t('resources.preparingPreview')}</small>}</span>
+          <div className="resource-effect-variant-wave">{c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}</div>
+          <div className="resource-effect-variant-actions">
+            <Button variant="outline" size="sm" disabled={useDisabled} onClick={()=>useCard(c)}>{actionLabel}</Button>
+            {cardMenu(c,true)}
+          </div>
+        </li>)}
+      </ul>
+    </section>;
+  }
   return <div className={'resource-browser '+(props.expanded?'resource-browser-expanded':'')}>
     {props.saveHost&&createPortal(<Button variant="outline" disabled={!ready||busy} onClick={current}>{t('resources.current')}</Button>,props.saveHost)}
     {!props.standalone && !sourceSelection && !bindingType && <p className="resource-target" title={props.targetName??project.name}>{t("resources.target",props.targetName??project.name)}</p>}
@@ -369,7 +526,11 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     </section>}
     <div className="resource-filters">
       {!bindingType&&!sourceSelection&&<select aria-label={t('resources.all')} value={kind} onChange={e=>{setKind(e.target.value as LibraryKind|'');setCategory('');}}><option value="">{t('phrase.all')}</option><option value="effect">{t('add.effects')}</option><option value="instrument">{t('resources.instrument')}</option><option value="sound">{t('phrase.clip')}</option></select>}
-      <select aria-label={t('resources.category')} value={category} onChange={e=>setCategory(e.target.value)}><option value="">{t('resources.allCategories')}</option>{[...categories.keys()].sort().map(c=><option key={c} value={c}>{categoryLabel(c)}</option>)}</select>
+      <select aria-label={t('resources.category')} value={category} onChange={e=>setCategory(e.target.value)}>
+        <option value="">{t('resources.allCategories')}</option>
+        {categoryGroups.length===1 ? categoryGroups[0].options : categoryGroups.map(group =>
+          <optgroup key={group.kind} label={group.label}>{group.options}</optgroup>)}
+      </select>
       {!bindingType&&<select aria-label={t('phrase.technique')} value={method} onChange={e=>setMethod(e.target.value)}>
         <option value="">{t('phrase.technique')}</option>{['synth','recording','mixed','unknown'].map(m=><option key={m} value={m}>{t('phrase.method.'+m)}</option>)}
       </select>}
@@ -377,7 +538,7 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     </div>
     <div className="resource-results-toolbar">
       <div className="button-group resource-quick-filters">{(['all','favorites','recent']as const).map(filter=><Button variant="ghost" size="sm" key={filter} aria-pressed={preferences.filter===filter} onClick={()=>setPreferences(p=>({...p,filter}))}>{t('library.'+filter)}</Button>)}</div>
-      <div className="resource-view-tools"><span className="resource-count" role="status">{t('resources.visibleCount',visible.length)}{recordingCount>0&&' · '+t('resources.recordingCount',recordingCount)}</span>
+      <div className="resource-view-tools"><span className="resource-count" role="status">{t('resources.visibleCount',visibleCards.length)}{recordingCount>0&&' · '+t('resources.recordingCount',recordingCount)}</span>
         <Button variant="ghost" size="icon-sm" aria-label={t(preferences.view==='grid'?'resources.switchList':'resources.switchGrid')} title={t(preferences.view==='grid'?'resources.switchList':'resources.switchGrid')} onClick={()=>setPreferences(p=>({...p,view:p.view==='grid'?'list':'grid'}))}>
           {preferences.view==='grid'?<List size={15}/>:<Grid2X2 size={15}/>}
         </Button>
@@ -419,53 +580,11 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <Button variant="outline" onClick={()=>{loadController.current?.abort();setLoadProgress(null);setStatus(t('remote.cancelled'));}}>{t('resources.cancel')}</Button>
     </section>}
     {!loadProgress&&(error||status||busy)&&<p role={error?'alert':'status'} className="resource-status">{error||(busy?t('resources.working'):status)}</p>}
-    <div className={'resource-cards resource-view-'+preferences.view}>{visible.slice(0,displayLimit).map(c=><article key={c.key} className={'resource-card'+(adjustableCard(c)?' resource-engine-card':'')} aria-label={c.name} data-recording-id={c.recording?.id??(c.kind==='recording'?c.key:undefined)}
-      data-previewable={!previewDisabled || undefined} data-playing={playback === previewKey(c) || undefined}
-      onClick={event => {
-        const target = event.target;
-        if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target) ||
-            target.closest('button, a, input, select, textarea, details, [role="button"]')) return;
-        const selection = window.getSelection();
-        if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
-        togglePreview(c);
-      }}>
-      <header>{adjustableCard(c) && cardPreview(c)}<strong>{c.name}</strong>
-        <button type="button" className="resource-favorite" aria-label={t(preferences.favorites.includes(c.key)?'library.unfavorite':'library.favorite',c.name)} aria-pressed={preferences.favorites.includes(c.key)} onClick={()=>setPreferences(p=>({...p,favorites:p.favorites.includes(c.key)?p.favorites.filter(k=>k!==c.key):[...p.favorites,c.key]}))}>{preferences.favorites.includes(c.key)?'★':'☆'}</button>
-        {!sourceSelection&&!props.selectionOnly&&(c.source!=='engine'||props.expanded)&&<DropdownMenu>
-          <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm"/>} aria-label={t('tree.moreActions',c.name)} title={t('resources.actions')}><Ellipsis size={15}/></DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{const destination=folderLibrary.destination,r=await loadCard(c);if(c.entry&&destination!==folderLibrary.destination)throw Error('resources.conflict');openEditor(r,!!c.entry);})}>{t('resources.edit')}</DropdownMenuItem>
-            {c.kind==='sound'&&!bindingType&&onOpen&&<DropdownMenuItem disabled={busy||!ready} onClick={()=>void run(async()=>{const base=latest.current,destination=folderLibrary.destination,r=await loadCard(c);if(base!==latest.current||destination!==folderLibrary.destination)throw Error('error.scopeChanged');onOpen(resourceProject(r),c.entry?resourceOrigin(r,destination):undefined);})}>{t('resources.open')}</DropdownMenuItem>}
-            <DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{const r=await loadCard(c);download(new Uint8Array(await packResource(r)).buffer,safeFilename(r.name)+'.sfresource','application/zip');})}>{t('resources.export')}</DropdownMenuItem>
-            {c.source==='remote'&&<DropdownMenuItem disabled={busy||entries.some(e=>e.contentId===c.contentId)} onClick={()=>void run(async()=>{if(!folderLibrary.connected)await folderLibrary.choose();const destination=folderLibrary.destination,r=await loadCard(c);if((await folderLibrary.list()).some(e=>e.contentId===c.contentId)){setStatus(t('remote.downloaded'));return;}await folderLibrary.save(r,undefined,destination);setStatus(t('remote.downloaded'));})}>{t(entries.some(e=>e.contentId===c.contentId)?'remote.downloaded':'remote.download')}</DropdownMenuItem>}
-            {c.versionEntry&&<DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{
-              const library=await myVersionLibrary();
-              setDeleting({...c.versionEntry!,destination:library.destination,personalVersion:true});
-            })}>{t('resources.delete')}</DropdownMenuItem>}
-            {c.entry&&<DropdownMenuItem disabled={busy} onClick={()=>setDeleting({...c.entry!,destination:folderLibrary.destination})}>{t('resources.delete')}</DropdownMenuItem>}
-          </DropdownMenuContent>
-        </DropdownMenu>}
-      </header>
-      <div className="resource-badges"><span>{t(libraryKind(c)==='effect'?'add.effects':c.kind==='instrument'?'resources.instrument':'phrase.clip')}</span>
-        <span>{c.source==='engine'?c.description:c.sourceLabel??t('resources.'+c.source)}</span>{c.entry&&<span>{t('resources.version',c.entry.version)}</span>}
-        {libraryTrials.has(trialKey(c))&&<span>{t('resources.trialAdjusted')}</span>}
-        {props.pendingPlayback === previewKey(c) && <span role="status">{t('resources.preparingPreview')}</span>}</div>
-      {c.credits && <a className="field-help" href={c.credits} target="_blank" rel="noopener noreferrer">{t('help.sampleSources')}</a>}
-      {c.versionEntry && <VersionControls entry={c.versionEntry}/>}
-      {c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}
-      {c.description && c.source!=='engine' && <p className="field-help">{c.description}</p>}{c.variants&&c.variants.length>1&&<details className="resource-variants"><summary>{t('resources.chooseInstrumentVariant',c.variants.length)}</summary><div className="resource-variant-list">{c.variants.map(variant=><div className="resource-variant" key={variant.key}><span>{variant.name}</span><div className="button-group">{cardPreview(variant)}<Button disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(variant);remember(variant.key);await useResource(r,base);})}>{actionLabel}</Button></div></div>)}</div></details>}<div className="button-group">
-        {adjustableCard(c) ? <Button variant="secondary" size="sm" disabled={busy||!ready||!!stale} onClick={()=>void run(async()=>{
-          const base=latest.current,resource=await loadCard(c);if(base!==latest.current)throw Error('error.scopeChanged');
-          onStop();remember(c.key);
-          if(resource.kind!=='instrument'&&!bindingType&&!sourceSelection)setTuning({resource,key:trialKey(c),base});else openEditor(resource,false,base);
-        })}>{t(c.kind==='instrument'?'grid.editInstrument':'sfx.adjust')}</Button> : cardPreview(c)}
-        {!bindingType&&!sourceSelection&&!props.selectionOnly&&c.kind!=='instrument'&&
-          <Button size="sm" variant={props.standalone?'default':'outline'} disabled={busy||!ready} onClick={()=>void run(async()=>{
-            const id=trialKey(c);await downloadClip(id,await loadCard(c),libraryTrials.get(id));
-          })}>{t('export.downloadFormat','WAV')}</Button>}
-        <Button variant={props.standalone?'outline':'default'} size={adjustableCard(c)?'sm':'default'} disabled={busy||!ready||!!stale||(!sourceSelection&&!bindingType&&props.canInsert===false)} onClick={()=>void run(async()=>{const base=latest.current,r=await loadCard(c);remember(c.key);await useResource(applyLibraryTrial(r,libraryTrials.get(trialKey(c))),base);})}>{actionLabel}</Button>
-      </div>
-    </article>)}</div>
+    <div className={'resource-cards resource-view-'+preferences.view} ref={cardsGrid}>{shown.map((item,index)=>
+      <Fragment key={item.key}>
+        {'members' in item?renderEffectGroup(item):renderCard(item)}
+        {index===expandedRowEnd&&expandedGroup&&'members' in expandedGroup&&renderEffectTable(expandedGroup)}
+      </Fragment>)}</div>
     {visible.length>displayLimit&&<Button variant="outline" className="resource-load-more" onClick={()=>setDisplayLimit(n=>n+48)}>{t('resources.showMore',Math.min(48,visible.length-displayLimit),visible.length-displayLimit)}</Button>}
     {!visible.length&&(!libraryIsEmpty||!libraryStatusVisible)&&<p>{t(libraryIsEmpty?'phrase.savedLibraryEmpty':'resources.empty')}</p>}
     {suggestions.length>0&&<div className="button-group"><span>{t("resources.trySearch")}</span>{suggestions.map(term=><Button key={term} variant="outline" size="sm" onClick={()=>setQuery(term)}>{term}</Button>)}</div>}

@@ -5,8 +5,9 @@ import { sealResource } from '../src/resourceGraph';
 import { resourceFromDefinition, resourceFromProject, resourceProject } from '../src/soundResources';
 import { BASIC_SYNTH } from '../src/synthesizers';
 import { digest, readAudio, registerAudioProvider } from '../src/sharedAudio';
-import { createRemoteLoader, fetchRemoteBytes, fetchRemoteIndex, parseRemoteIndex, REMOTE_SCHEMA, remoteIndexUrl, type RemoteIndex } from '../src/remoteLibrary';
+import { createRemoteLoader, fetchRemoteBytes, fetchRemoteIndex, parseRemoteIndex, REMOTE_LIMITS, REMOTE_SCHEMA, remoteIndexUrl, type RemoteIndex } from '../src/remoteLibrary';
 import { remoteLibraries, RemoteLibraries } from '../src/remoteSubscriptions';
+import { officialRecordingLibrary } from '../src/officialSoundLibraries';
 import { makeProject, makeLayer, encodeSamples } from '../src/model';
 import { packResource, unpackResource } from '../src/resourcePackage';
 import { createSamplePreparer } from '../src/prepareSamples';
@@ -30,11 +31,68 @@ it('loads a generic library from any HTTPS origin and checks immutable graph ide
   const bad=structuredClone(index.entries[0]);bad.contentId='node-'+'a'.repeat(64);
   await expect(createRemoteLoader(index,url,f.fetcher)(bad)).rejects.toThrow('remote.verify');
 });
-it('starts with an empty library and makes no catalog request',()=>{
-  expect(remoteLibraries.snapshot()).toEqual([]);
+it('ships the reviewed recording default and leaves generic empty registries idle',()=>{
+  expect(remoteLibraries.snapshot()).toEqual([officialRecordingLibrary]);
+  expect(new URL(officialRecordingLibrary.url).protocol).toBe('https:');
+  expect(officialRecordingLibrary.libraryId).toBe('momo-soundforge-effects-recordings');
   const fetcher=vi.fn();
   new RemoteLibraries([],undefined,fetcher).start();
   expect(fetcher).not.toHaveBeenCalled();
+});
+const subscriptionsKey='momo-sound-forge:remote-libraries:v2';
+const memoryPreferences=(entries?: unknown[])=>{
+  const data=new Map<string,string>();
+  if(entries)data.set(subscriptionsKey,JSON.stringify(entries));
+  return {getItem:(key:string)=>data.get(key)??null,setItem:(key:string,value:string)=>{data.set(key,value);}};
+};
+const installRecordingDefault=(storage:ReturnType<typeof memoryPreferences>)=>{
+  const registry=new RemoteLibraries([],storage);
+  registry.installDefaultOnce(officialRecordingLibrary);
+  return registry;
+};
+it('installs the new recording catalog for fresh and existing users and remembers disable or removal',()=>{
+  const fresh=memoryPreferences();
+  expect(installRecordingDefault(fresh).snapshot()).toEqual([officialRecordingLibrary]);
+  expect(installRecordingDefault(fresh).snapshot()).toEqual([officialRecordingLibrary]);
+
+  const personal={id:'mine',name:'Mine',url:'https://personal.example/index.json',enabled:false};
+  const existing=memoryPreferences([personal]);
+  existing.setItem('unrelated-preference','keep');
+  const registry=installRecordingDefault(existing);
+  expect(registry.snapshot()).toMatchObject([personal,officialRecordingLibrary]);
+  registry.enable(officialRecordingLibrary.id,false);
+  expect(installRecordingDefault(existing).snapshot()).toMatchObject([personal,{...officialRecordingLibrary,enabled:false}]);
+  registry.remove(officialRecordingLibrary.id);
+  expect(installRecordingDefault(existing).snapshot()).toMatchObject([personal]);
+  expect(existing.getItem('unrelated-preference')).toBe('keep');
+});
+it('preserves manual subscriptions already matching the official recording identity or URL',()=>{
+  const manual={id:'manual',name:'My recordings',url:'https://mirror.example/index.json',enabled:false,libraryId:officialRecordingLibrary.libraryId};
+  for(const existing of [manual,{...manual,libraryId:undefined,url:officialRecordingLibrary.url}]){
+    const store=memoryPreferences([existing]);
+    const registry=installRecordingDefault(store);
+    expect(registry.snapshot()).toMatchObject([existing]);
+    registry.remove(existing.id);
+    expect(installRecordingDefault(store).snapshot()).toEqual([]);
+  }
+});
+it('does not evict user subscriptions when the catalog limit is reached',()=>{
+  const entries=Array.from({length:REMOTE_LIMITS.sources},(_,i)=>({id:'source-'+i,name:'Source '+i,url:`https://source-${i}.example/index.json`,enabled:false}));
+  const store=memoryPreferences(entries);
+  const registry=installRecordingDefault(store);
+  expect(registry.snapshot()).toMatchObject(entries);
+  registry.remove(entries[0].id);
+  expect(installRecordingDefault(store).snapshot()).toMatchObject([...entries.slice(1),officialRecordingLibrary]);
+});
+it('preserves optional effect variant metadata and validates its order', async () => {
+  const {index} = await fixture();
+  const url = 'https://cdn.example/index.json';
+  expect(parseRemoteIndex(index, url).entries[0].variantGroup).toBeUndefined();
+  const variantGroup = {id:'footstep-wood', names:{zh:'木地板脚步', en:'Wood floor footsteps'}, order:2};
+  index.entries[0].variantGroup = variantGroup;
+  expect(parseRemoteIndex(index, url).entries[0]).toMatchObject({variantGroup, contentId:index.entries[0].contentId});
+  variantGroup.order = 0;
+  expect(() => parseRemoteIndex(index, url)).toThrow('remote.invalid');
 });
 it('retires factory subscriptions before fetching and preserves manually added libraries on reopen',()=>{
   const oldRoot='https://breezymomo.github.io/MomoSoundForge-assets';

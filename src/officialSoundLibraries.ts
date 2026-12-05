@@ -1,6 +1,16 @@
 const mirror = 'https://audio.breezymomo.com/';
 const legacy = 'https://breezymomo.github.io/';
 
+export const officialRecordingLibrary = {
+  id: 'official-effect-recordings',
+  name: 'SoundForge 实录音效',
+  url: 'https://breezymomo.github.io/MomoSoundForge-assets-effects/2026.12.05-1/recordings.json',
+  libraryId: 'momo-soundforge-effects-recordings',
+  enabled: true,
+  official: true,
+  autoName: true,
+};
+
 const supplemental = [
   ['vcsl-harp-sax', 'momo-vcsl-harp-sax'],
   ['vcsl-winds', 'vcsl-winds'],

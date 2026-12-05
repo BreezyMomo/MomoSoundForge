@@ -101,6 +101,21 @@ export function applyTrial(resource: SoundResource, values: TrialValues): SoundR
   return {...resource, payload};
 }
 
+export function waveformThumbnail({left, right}: Pick<RenderResult, 'left' | 'right'>) {
+  const columns = Math.min(108, left.length);
+  return Array.from({length: columns}, (_, column) => {
+    const start = Math.floor(column * left.length / columns);
+    const end = Math.floor((column + 1) * left.length / columns);
+    let peak = 0;
+    for (let sample = start; sample < end; sample++) {
+      const leftSample = left[sample], rightSample = right[sample];
+      if (Math.abs(leftSample) > Math.abs(peak)) peak = leftSample;
+      if (Math.abs(rightSample) > Math.abs(peak)) peak = rightSample;
+    }
+    return Math.round(peak * 10000) / 10000 || 0;
+  });
+}
+
 export async function renderLibrarySound(project: Project, render: (project: Project) => Promise<RenderResult>) {
   const body = Math.max(0.01, contentRange(project, {}).contentEnd);
   // The master renderer fades its last frame. Give it a silent frame beyond the source.

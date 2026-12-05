@@ -10,7 +10,7 @@ export const GAME_SFX_MESSAGES: Record<string, [string, string]> = {
   "builtin.gameControl.brightness": ["明亮度", "Brightness"],
   "builtin.gameControl.detail": ["细节量", "Detail amount"],
   "library.footsteps": ["脚步与落地", "Footsteps & landings"],
-  "library.mechanisms": ["门与机关", "Doors & mechanisms"],
+  "library.mechanisms": ["机械与机关", "Machines & mechanisms"],
   "library.recording": ["录音", "Recording"],
   "builtin.recordingChoice": ["录音 {0}", "Recording {0}"],
   "builtin.recordingName": ["{0} · 录音 {1}", "{0} · Recording {1}"],

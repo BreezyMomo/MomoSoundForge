@@ -35,11 +35,13 @@ it('finds offline sounds by action and description, and renders a resource from 
   const [coin] = await sounds('捡钱');
   expect(coin.name).toBe('金币拾取');
   expect((await sounds('pick up money'))[0].id).toBe(coin.id);
-  const doors = await sounds('门');
-  const axle = doors.find(e => e.names.en === 'Squeaky Axle');
-  expect(axle.description).toContain('门轴');
-  expect(doors.findIndex(e => e.name === '木门开合')).toBeLessThan(doors.indexOf(axle));
-  expect((await sounds('Wobble')).map(e => e.id)).toContain(axle.id);
+  const wind = await sounds('风声');
+  const flyby = wind.find(e => e.names.en === 'Arrow Flyby');
+  expect(flyby.controls.zh).toContain('风声');
+  expect(wind[0].name).toContain('风声');
+  expect(wind.indexOf(flyby)).toBeGreaterThan(0);
+  expect((await sounds('金属护甲')).find(e => e.names.en === 'Blade Hit')?.description).toContain('金属护甲');
+  expect(await sounds('Squeaky Axle')).toEqual([]);
   await run('fetch-resource', '--id', coin.id, '--out', 'coin.sfresource');
   await run('fetch-sound', '--id', coin.id, '--out', 'coin.soundforge');
   await copyFile('node_modules/supersonic-scsynth-core/wasm/clockwork-scsynth.wasm', join(root, 'scripts/clockwork-scsynth.wasm'));

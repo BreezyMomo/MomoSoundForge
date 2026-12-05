@@ -1,5 +1,8 @@
-export const SOUND_CATEGORIES = ["footsteps", "mechanisms", "weather", "nature", "keys", "strings", "woodwinds", "brass", "percussion", "music", "interface", "pickups", "magic", "motion", "impacts", "foley", "liquid", "uncategorized"] as const;
+export const SOUND_CATEGORIES = ["footsteps", "mechanisms", "weather", "nature", "keys", "strings", "woodwinds", "brass", "percussion", "music", "interface", "pickups", "magic", "motion", "impacts", "foley", "liquid", "ambience", "animals", "breakage", "combat", "friction", "voice", "uncategorized"] as const;
 export type SoundCategory = (typeof SOUND_CATEGORIES)[number];
+export function isSoundCategory(category: string): category is SoundCategory {
+  return SOUND_CATEGORIES.some(key => key === category);
+}
 export type LibraryPreferences = {
   layoutVersion: 2;
   favorites: string[];

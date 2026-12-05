@@ -86,13 +86,13 @@ describe("library-authored one-shot effects", () => {
     expect(Buffer.from(encodeWav(renderProject(reopened, exportRate)))).toEqual(Buffer.from(reference));
   });
   it("follows the sole effect length without moving custom work bounds or producing invalid trimmed clips", async () => {
-    const entry = classic.find(e => e.names.en === "Portal Opening")!;
+    const entry = classic.find(e => e.names.en === "Energy Absorb")!;
     const project = resourceProject(await entry.load(false));
     const layer = project.inputs[0];
-    const after = withLayerValue(layer, "generatorDuration", 2.5);
-    expect(followSourceLength(project, layer, after)).toBe(2.5);
+    const after = withLayerValue(layer, "generatorDuration", 1.2);
+    expect(followSourceLength(project, layer, after)).toBe(1.2);
     expect(followSourceLength({...project, duration: 4}, layer, after)).toBe(4);
-    const trimmed = withLayerValue({...layer, sourceStart: 0.9}, "generatorDuration", 0.35);
+    const trimmed = withLayerValue({...layer, sourceStart: 0.5}, "generatorDuration", 0.35);
     expect(trimmed.sourceEnd).toBeGreaterThan(trimmed.sourceStart);
     expect(trimmed.duration).toBeGreaterThanOrEqual(0.01);
   });
@@ -212,8 +212,8 @@ describe("offline scsynth instrument contract", () => {
     expect(sounding).toBeGreaterThan(0.01);
     expect(renderProject(await unpackProject(await packProject(score)),rate).rms).toBe(0);
   });
-  it("loads all eleven original cues as independently editable source with their performance bindings", async () => {
-    expect(classic).toHaveLength(11);
+  it("loads the eight retained cues as independently editable source with their performance bindings", async () => {
+    expect(classic).toHaveLength(8);
     for (const entry of classic) {
       const resource = await entry.load(false);
       const project = resourceProject(resource);

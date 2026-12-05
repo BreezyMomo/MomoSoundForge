@@ -1,5 +1,5 @@
 import { createRemoteLoader, fetchRemoteIndex, remoteIndexUrl, REMOTE_LIMITS, type RemoteIndex } from './remoteLibrary';
-import { isFormerDefault, relocatedSoundLibrary } from './officialSoundLibraries';
+import { isFormerDefault, officialRecordingLibrary, relocatedSoundLibrary } from './officialSoundLibraries';
 
 export type Subscription = { id:string; name:string; url:string; enabled:boolean; libraryId?:string; official?:boolean; autoName?:boolean };
 export type RemoteState = Subscription & { index?:RemoteIndex; loading?:boolean; error?:string };
@@ -24,7 +24,7 @@ export class RemoteLibraries {
         const url=remoteIndexUrl(s.url);
         const relocation=relocatedSoundLibrary(url,s.libraryId);
         moved ||= Boolean(relocation);
-        return {id:s.id,name:s.name,url,enabled:s.enabled,libraryId:s.libraryId,official:s.id==='official',autoName:s.autoName===true,...relocation};
+        return {id:s.id,name:s.name,url,enabled:s.enabled,libraryId:s.libraryId,official:s.id==='official'||s.id===officialRecordingLibrary.id,autoName:s.autoName===true,...relocation};
       });
       this.states=this.states.filter(s=>!isFormerDefault(s.id,s.url,s.libraryId));
       if(moved||this.states.length!==saved.length){
@@ -38,6 +38,18 @@ export class RemoteLibraries {
   private persist(next:RemoteState[]){this.storage?.setItem(KEY,JSON.stringify(next.map(({id,name,url,enabled,libraryId,official,autoName})=>({id,name,url,enabled,libraryId,official,...(autoName?{autoName:true}:{})}))));this.update(next);}
   private stamp(id:string){const n=(this.revisions.get(id)??0)+1;this.revisions.set(id,n);return n;}
   private current(id:string,n:number){return this.revisions.get(id)===n&&this.states.some(s=>s.id===id);}
+  installDefaultOnce(source:Subscription){
+    // The receipt survives a deliberate removal from the subscription list.
+    const receipt=KEY+':installed:'+source.id;
+    try{if(this.storage?.getItem(receipt)==='1')return;}catch{/* Use the default for this session. */}
+    const exists=this.states.some(s=>s.id===source.id||s.url===source.url||!!source.libraryId&&s.libraryId===source.libraryId);
+    if(!exists){
+      if(this.states.length>=REMOTE_LIMITS.sources)return;
+      const next=[...this.states,source];
+      try{this.persist(next);}catch{this.update(next);return;}
+    }
+    try{this.storage?.setItem(receipt,'1');}catch{/* Keep the configured list in memory. */}
+  }
   async add(name:string,url:string){
     name=name.trim();url=remoteIndexUrl(url);
     if(!name||name.length>120||this.states.length>=REMOTE_LIMITS.sources)throw Error('remote.invalid');
@@ -76,3 +88,4 @@ export class RemoteLibraries {
 }
 let browserStorage:Storage|undefined;try{browserStorage=globalThis.localStorage;}catch{/* browsing without persistent preferences */}
 export const remoteLibraries=new RemoteLibraries([],browserStorage);
+remoteLibraries.installDefaultOnce(officialRecordingLibrary);
