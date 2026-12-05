@@ -1,7 +1,7 @@
 import type { RemoteLoadOptions, RemoteLoadProgress, SoundVariantGroup } from './remoteLibrary';
 import { packResource } from './resourcePackage';
 import { importLibraryFile, RESOURCE_FILE_ACCEPT } from './resourceFileImport';
-import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Dialog, DialogContent, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger, DropdownMenuTrigger } from '@momo/workbench/react';
 import { ChevronDown, Ellipsis, Grid2X2, List, Play, Plus, Settings2, Square } from 'lucide-react';
@@ -166,21 +166,6 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   const settingsId=useId();
   const [displayLimit,setDisplayLimit]=useState(48);
   const [expandedEffects,setExpandedEffects]=useState<string|null>(null);
-  const [cardsPerRow,setCardsPerRow]=useState(1);
-  const effectTableId=useId();
-  const cardsGrid=useRef<HTMLDivElement>(null);
-  useEffect(()=>{
-    const grid=cardsGrid.current;
-    if(!grid)return;
-    const measure=()=>{
-      const tracks=getComputedStyle(grid).gridTemplateColumns;
-      setCardsPerRow(tracks==='none'?1:tracks.split(' ').length);
-    };
-    measure();
-    const observer=new ResizeObserver(measure);
-    observer.observe(grid);
-    return ()=>observer.disconnect();
-  },[preferences.view]);
   const file=useRef<HTMLInputElement>(null),latest=useRef(project),alive=useRef(true);
   latest.current=project;
   const refresh=async()=>{try{await libraryReady;const report=await folderLibrary.inspect();if(alive.current){setEntries(report.entries);setLibraryIssues(report.issues);setLibraryError('');}}catch(e){if(alive.current){setEntries([]);setLibraryIssues([]);setLibraryError(resourceError(e));}}};
@@ -365,9 +350,11 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     .sort((a,b)=>preferences.filter==='recent'?Math.min(...filterKeys(a).map(k=>preferences.recent.indexOf(k)).filter(i=>i>=0))-Math.min(...filterKeys(b).map(k=>preferences.recent.indexOf(k)).filter(i=>i>=0)):0);
   const visible=groupEffectCards(visibleCards,english);
   const shown=visible.slice(0,displayLimit);
-  const expandedIndex=shown.findIndex(item=>'members' in item&&item.key===expandedEffects);
-  const expandedGroup=shown[expandedIndex];
-  const expandedRowEnd=expandedIndex<0?-1:Math.min(shown.length,Math.ceil((expandedIndex+1)/cardsPerRow)*cardsPerRow)-1;
+  const expandedGroup=shown.find((item):item is EffectVariantCard=>'members' in item&&item.key===expandedEffects);
+  const displayedGroupKey=expandedGroup?.key;
+  useEffect(()=>{
+    if(expandedEffects&&!displayedGroupKey)setExpandedEffects(null);
+  },[expandedEffects,displayedGroupKey]);
   const recordingCount=visibleCards.filter(c=>c.kind==='recording').length;
   const fileImport=async(f:File)=>{
     const base=latest.current;
@@ -398,15 +385,11 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
   });
   const favoriteLabel=(c:Card)=>t(preferences.favorites.includes(c.key)?'library.unfavorite':'library.favorite',c.name);
   const toggleFavorite=(c:Card)=>setPreferences(p=>({...p,favorites:p.favorites.includes(c.key)?p.favorites.filter(k=>k!==c.key):[...p.favorites,c.key]}));
-  function cardMenu(c:Card, variantRow=false) {
-    if(!variantRow&&(sourceSelection||props.selectionOnly||(c.source==='engine'&&!props.expanded)))return null;
+  function cardMenu(c:Card) {
+    if(sourceSelection||props.selectionOnly||(c.source==='engine'&&!props.expanded))return null;
     return <DropdownMenu>
       <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm"/>} aria-label={t('tree.moreActions',c.name)} title={t('resources.actions')}><Ellipsis size={15}/></DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {variantRow&&adjustableCard(c)&&<DropdownMenuItem disabled={busy||!ready||!!stale} onClick={()=>adjustCard(c)}>{t('sfx.adjust')}</DropdownMenuItem>}
-        {variantRow&&!bindingType&&!sourceSelection&&!props.selectionOnly&&<DropdownMenuItem disabled={busy||!ready} onClick={()=>exportCard(c)}>{t('export.downloadFormat','WAV')}</DropdownMenuItem>}
-        {variantRow&&<DropdownMenuItem onClick={()=>toggleFavorite(c)}>{favoriteLabel(c)}</DropdownMenuItem>}
-        {!sourceSelection&&!props.selectionOnly&&(c.source!=='engine'||props.expanded)&&<>
           <DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{const destination=folderLibrary.destination,r=await loadCard(c);if(c.entry&&destination!==folderLibrary.destination)throw Error('resources.conflict');openEditor(r,!!c.entry);})}>{t('resources.edit')}</DropdownMenuItem>
           {c.kind==='sound'&&!bindingType&&onOpen&&<DropdownMenuItem disabled={busy||!ready} onClick={()=>void run(async()=>{const base=latest.current,destination=folderLibrary.destination,r=await loadCard(c);if(base!==latest.current||destination!==folderLibrary.destination)throw Error('error.scopeChanged');onOpen(resourceProject(r),c.entry?resourceOrigin(r,destination):undefined);})}>{t('resources.open')}</DropdownMenuItem>}
           <DropdownMenuItem disabled={busy} onClick={()=>void run(async()=>{const r=await loadCard(c);download(new Uint8Array(await packResource(r)).buffer,safeFilename(r.name)+'.sfresource','application/zip');})}>{t('resources.export')}</DropdownMenuItem>
@@ -416,13 +399,16 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
             setDeleting({...c.versionEntry!,destination:library.destination,personalVersion:true});
           })}>{t('resources.delete')}</DropdownMenuItem>}
           {c.entry&&<DropdownMenuItem disabled={busy} onClick={()=>setDeleting({...c.entry!,destination:folderLibrary.destination})}>{t('resources.delete')}</DropdownMenuItem>}
-        </>}
       </DropdownMenuContent>
     </DropdownMenu>;
   }
-  function renderCard(c:Card) {
-    return <article key={c.key} className={'resource-card'+(adjustableCard(c)?' resource-engine-card':'')} aria-label={c.name} data-recording-id={c.recording?.id??(c.kind==='recording'?c.key:undefined)}
-      data-previewable={!previewDisabled || undefined} data-playing={playback === previewKey(c) || undefined}
+  function renderCard(c:Card,group?:EffectVariantCard) {
+    const title=group?.name??c.name;
+    const groupOpen=group?.key===expandedEffects;
+    const groupAction=group&&t(groupOpen?'resources.collapseNamedSoundVariants':'resources.expandNamedSoundVariants',title,group.members.length);
+    return <article key={group?.key??c.key} className={'resource-card'+(adjustableCard(c)?' resource-engine-card':'')} aria-label={title} data-recording-id={c.recording?.id??(c.kind==='recording'?c.key:undefined)}
+      data-previewable={!previewDisabled||undefined} data-playing={playback===previewKey(c)||undefined}
+      data-group-open={groupOpen||undefined}
       onClick={event => {
         const target = event.target;
         if (event.defaultPrevented || !(target instanceof Element) || !event.currentTarget.contains(target)) return;
@@ -432,7 +418,12 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
         if (selection && !selection.isCollapsed && event.currentTarget.contains(selection.anchorNode)) return;
         togglePreview(c);
       }}>
-      <header>{adjustableCard(c) && cardPreview(c)}<strong>{c.name}</strong>
+      <header>{adjustableCard(c) && cardPreview(c)}
+        <strong>{title}</strong>
+        {group&&<Button type="button" variant="outline" size="xs" className="resource-effect-group-toggle"
+          aria-expanded={groupOpen} aria-label={groupAction} title={groupAction} onClick={()=>toggleEffectGroup(group)}>
+          <span aria-hidden="true">{group.members.length}</span><ChevronDown size={14} aria-hidden="true"/>
+        </Button>}
         <button type="button" className="resource-favorite" aria-label={favoriteLabel(c)} aria-pressed={preferences.favorites.includes(c.key)} onClick={()=>toggleFavorite(c)}>{preferences.favorites.includes(c.key)?'★':'☆'}</button>
         {cardMenu(c)}
       </header>
@@ -451,37 +442,9 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       </div>
     </article>;
   }
-  function renderEffectGroup(group:EffectVariantCard) {
-    const representative=group.members[0];
-    const open=expandedEffects===group.key;
-    return <article className="resource-card resource-effect-group" aria-label={group.name}
-      data-playing={playback===previewKey(representative)||undefined}>
-      <header>{cardPreview(representative)}<strong>{group.name}</strong>
-        <Button variant="ghost" size="sm" className="resource-effect-group-toggle" aria-expanded={open}
-          aria-controls={open?effectTableId:undefined} onClick={()=>{
-            if(expandedGroup&&'members' in expandedGroup&&expandedGroup.members.some(c=>[playback,props.pendingPlayback].includes(previewKey(c))))onStop();
-            setExpandedEffects(open?null:group.key);
-          }}>{t('resources.soundVariants',group.members.length)}<ChevronDown size={14} aria-hidden="true"/></Button>
-      </header>
-      {representative.preview.length>0&&<div className="resource-effect-group-wave"><Waveform data={Float32Array.from(representative.preview)} label={representative.name}/></div>}
-    </article>;
-  }
-  function renderEffectTable(group:EffectVariantCard) {
-    return <section id={effectTableId} className="resource-effect-variants" aria-labelledby={effectTableId+'-name'}>
-      <header className="resource-effect-variants-header"><strong id={effectTableId+'-name'}>{group.name}</strong><span>{t('resources.soundVariants',group.members.length)}</span></header>
-      <ul className="resource-effect-variant-list" role="list">
-        {group.members.map(c=><li key={c.key} className="resource-effect-variant-row" aria-label={c.name}
-          data-playing={playback===previewKey(c)||undefined}>
-          {cardPreview(c)}
-          <span className="resource-effect-variant-name" title={c.name}>{c.name}{props.pendingPlayback===previewKey(c)&&<small role="status">{t('resources.preparingPreview')}</small>}</span>
-          <div className="resource-effect-variant-wave">{c.preview.length>0&&<Waveform data={Float32Array.from(c.preview)} label={c.name}/>}</div>
-          <div className="resource-effect-variant-actions">
-            <Button variant="outline" size="sm" disabled={useDisabled} onClick={()=>useCard(c)}>{actionLabel}</Button>
-            {cardMenu(c,true)}
-          </div>
-        </li>)}
-      </ul>
-    </section>;
+  function toggleEffectGroup(group:EffectVariantCard) {
+    if(expandedGroup?.members.slice(1).some(c=>[playback,props.pendingPlayback].includes(previewKey(c))))onStop();
+    setExpandedEffects(expandedEffects===group.key?null:group.key);
   }
   return <div className={'resource-browser '+(props.expanded?'resource-browser-expanded':'')}>
     {props.saveHost&&createPortal(<Button variant="outline" disabled={!ready||busy} onClick={current}>{t('resources.current')}</Button>,props.saveHost)}
@@ -580,15 +543,16 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
       <Button variant="outline" onClick={()=>{loadController.current?.abort();setLoadProgress(null);setStatus(t('remote.cancelled'));}}>{t('resources.cancel')}</Button>
     </section>}
     {!loadProgress&&(error||status||busy)&&<p role={error?'alert':'status'} className="resource-status">{error||(busy?t('resources.working'):status)}</p>}
-    <div className={'resource-cards resource-view-'+preferences.view} ref={cardsGrid}>{shown.map((item,index)=>
-      <Fragment key={item.key}>
-        {'members' in item?renderEffectGroup(item):renderCard(item)}
-        {index===expandedRowEnd&&expandedGroup&&'members' in expandedGroup&&renderEffectTable(expandedGroup)}
-      </Fragment>)}</div>
+    <div className={'resource-cards resource-view-'+preferences.view}>{shown.flatMap(item=>{
+      if(!('members' in item))return [renderCard(item)];
+      const cover=renderCard(item.members[0],item);
+      if(item.key!==expandedEffects)return [cover];
+      return [cover,...item.members.slice(1).map(card=>renderCard(card))];
+    })}</div>
     {visible.length>displayLimit&&<Button variant="outline" className="resource-load-more" onClick={()=>setDisplayLimit(n=>n+48)}>{t('resources.showMore',Math.min(48,visible.length-displayLimit),visible.length-displayLimit)}</Button>}
     {!visible.length&&(!libraryIsEmpty||!libraryStatusVisible)&&<p>{t(libraryIsEmpty?'phrase.savedLibraryEmpty':'resources.empty')}</p>}
     {suggestions.length>0&&<div className="button-group"><span>{t("resources.trySearch")}</span>{suggestions.map(term=><Button key={term} variant="outline" size="sm" onClick={()=>setQuery(term)}>{term}</Button>)}</div>}
-    {!visible.length && hasQuery && <Button variant="outline" size="sm" onClick={()=>setQuery("")}>{t("resources.clearSearch")}</Button>}
+    {!visible.length&&hasQuery&&<Button variant="outline" size="sm" onClick={()=>setQuery("")}>{t("resources.clearSearch")}</Button>}
     {tuning && <SynthAudition key={tuning.key} trialKey={tuning.key} resource={tuning.resource} busy={busy} versionNames={versions.map(v=>v.name)} onSaveVersion={async(resource,name)=>{
       const library=await myVersionLibrary();
       return (await library.save({...resource,id:uid(),version:1,name,preview:[]})).name;
