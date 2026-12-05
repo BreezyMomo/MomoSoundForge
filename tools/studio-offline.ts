@@ -30,28 +30,71 @@ export function studioOffline(): Plugin {
         const worker = `
 const base = self.registration.scope;
 const prefix = 'momo-studio:' + new URL(base).pathname + ':';
-const cacheName = prefix + ${JSON.stringify(version)};
+const onlinePrefix = prefix + 'online-navigation:';
+const cacheName = onlinePrefix + ${JSON.stringify(version)};
+const index = new URL('index.html', base).href;
+const hashedAssets = new URL('assets/', base).href;
 const files = ${JSON.stringify(files)}.map(file => new URL(file, base).href);
 const assets = new Set(files);
+
+async function previousCaches() {
+  return (await caches.keys()).filter(key => key.startsWith(prefix) && key !== cacheName);
+}
+
+async function isLegacyUpgrade(previous) {
+  if (!previous.some(key => !key.startsWith(onlinePrefix))) return false;
+  const shells = await Promise.all(previous.filter(key => key.startsWith(onlinePrefix))
+    .map(cacheName => caches.match(index, {cacheName})));
+  return !shells.some(Boolean);
+}
+
 self.addEventListener('install', event => {
   // The previous release may still have a fresh HTTP cache entry for index.html.
   // Keep immutable hashed assets reusable, but fetch the shell and license notices again.
-  const hashedAssets = new URL('assets/', base).href;
   const requests = files.map(file => file.startsWith(hashedAssets) ? file : new Request(file, {cache: 'reload'}));
-  event.waitUntil(caches.open(cacheName).then(cache => cache.addAll(requests)));
+  event.waitUntil((async () => {
+    const cache = await caches.open(cacheName);
+    await cache.addAll(requests);
+    // Only the old cache-first worker needs immediate replacement. Future workers
+    // can wait for open editors to close while new navigations still get fresh HTML.
+    if (await isLegacyUpgrade(await previousCaches())) await self.skipWaiting();
+  })());
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const key of await caches.keys()) if(key.startsWith(prefix) && key !== cacheName) await caches.delete(key);
+    const previous = await previousCaches();
+    // Open legacy pages may still request their own hashed chunks after takeover.
+    if (!(await isLegacyUpgrade(previous))) {
+      for (const key of previous) await caches.delete(key);
+    }
     await self.clients.claim();
   })());
 });
+
+async function navigate(request) {
+  const response = await fetch(request, {cache: 'no-cache'}).catch(() => undefined);
+  if (response && response.status < 500) return response;
+  // Keep the fallback shell paired with the assets precached during install.
+  return (await caches.match(index, {cacheName})) || response || Response.error();
+}
+
+async function serveHashedAsset(request) {
+  const previous = await previousCaches();
+  const responses = await Promise.all(previous.map(cacheName => caches.match(request, {cacheName})));
+  return responses.find(Boolean) || fetch(request);
+}
+
 self.addEventListener('fetch', event => {
   if(event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
-  const page = event.request.mode === 'navigate' && (url.origin + url.pathname === base || url.origin + url.pathname === new URL('index.html', base).href);
-  const key = page ? new URL('index.html', base).href : url.href;
-  if(assets.has(key)) event.respondWith(caches.open(cacheName).then(async cache => (await cache.match(key)) || fetch(event.request)));
+  const pageURL = url.origin + url.pathname;
+  if (event.request.mode === 'navigate' && (pageURL === base || pageURL === index)) {
+    event.respondWith(navigate(event.request));
+  } else if (assets.has(url.href)) {
+    event.respondWith(caches.match(url.href, {cacheName}).then(response => response || fetch(event.request)));
+  } else if (url.href.startsWith(hashedAssets)) {
+    event.respondWith(serveHashedAsset(event.request));
+  }
 });`;
         this.emitFile({
           type: "asset",
