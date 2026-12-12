@@ -15,10 +15,13 @@ import {
 import { patchLayer, type LayerPatch } from "./model";
 import { writePhrase } from './phraseEditing';
 import { phraseAtCue, phraseTimes, type PhrasePosition } from "./phraseAudition";
+import { auditionExcerpt, editAuditionWindow, listenToTrack, trackInMix, type AuditionWindow } from "./editAudition";
+import type { TimeRange } from "./playerPlayback";
 import { parameterPreviewId, shouldLoopPlayback } from './playback';
 import { setAutoAuditionPreference, useAutoAuditionPreference } from './autoAuditionPreference';
 import { AutoAuditionToggle } from './AutoAuditionToggle';
 import { useParameterAudition } from './useParameterAudition';
+import { usePhraseArrangement } from "./PhraseArrangement";
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
@@ -259,7 +262,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [cue, setCue] = useState(0);
   const autoAudition = useAutoAuditionPreference();
   const { queue: queueAudition, cancel: cancelAudition } = useParameterAudition();
-  const [workAudition, setWorkAudition] = useState<{project: Project; signal: AbortSignal} | null>(null);
+  const [workAudition, setWorkAudition] = useState<{
+    project: Project; signal: AbortSignal; window: AuditionWindow;
+  } | null>(null);
+  const editPreviewRange = useRef<TimeRange | undefined>(undefined);
   const [originalAudition, setOriginalAudition] = useState(false);
   const compareTarget = nodeKey({ path: context.path, id: selected });
   const [comparison, setComparison] = useState<{ project: Project; target: string; audio: RenderResult }>();
@@ -729,6 +735,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       id: string,
       replace = false,
       signal?: AbortSignal,
+      previewRange?: TimeRange,
     ) => {
       if (signal?.aborted) return;
       if (id !== parameterPreviewId) cancelAudition();
@@ -790,6 +797,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         if (!started || token !== playToken.current || signal?.aborted) return;
         playbackDuration.current = result.left.length / result.sampleRate;
         activePlaybackRef.current = id;
+        editPreviewRange.current = previewRange;
         setPlaying(id);
         const startedAt = player.current!.position();
         setProgress(startedAt / duration);
@@ -816,14 +824,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const result = rendered?.project === history.project ? rendered.result : null;
   useEffect(() => {
     if (!workAudition) return;
-    const {project: edited, signal} = workAudition;
+    const {project: edited, signal, window: excerpt} = workAudition;
     if (!signal.aborted && edited === history.project && !renderError) {
       if (!result) return;
-      void play(result, parameterPreviewId, false, signal);
+      void play(async () => auditionExcerpt(result, excerpt.audio), parameterPreviewId, false, signal, excerpt.timeline);
     }
     setWorkAudition(null);
   }, [workAudition, history.project, result, renderError, play]);
-  function auditionAfterEdit(address?: NodeAddress, note?: NoteEvent) {
+  function auditionAfterEdit({ address, note, isolated, range }: {
+    address?: NodeAddress; note?: NoteEvent; isolated?: boolean; range?: TimeRange;
+  } = {}) {
     if (!autoAudition || !ready || ioBusy || !player.current) return;
     // Unlock audio during the actual input gesture; playback waits for the committed edit.
     if (player.current.context?.state !== "running") void player.current.prepare().catch(() => {});
@@ -833,11 +843,18 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       if (previous === edited || !edited.inputs.length || !alive.current) return;
       if (address && note) {
         previewNote(address, note, signal);
-      } else if (address) {
-        void play(() => renderer.current!.render(isolatedNode(edited, address), signal), parameterPreviewId, false, signal);
+        return;
+      }
+      const preview = range ? { audio: range, timeline: range }
+        : editAuditionWindow(edited, cueRef.current, address, isolated);
+      if (address && isolated) {
+        void play(async () => {
+          const audio = await renderer.current!.render(isolatedNode(edited, address), signal);
+          return auditionExcerpt(audio, preview.audio);
+        }, parameterPreviewId, false, signal, preview.timeline);
       } else {
         // The waveform renderer is already producing the edited mix.
-        setWorkAudition({project: edited, signal});
+        setWorkAudition({ project: edited, signal, window: preview });
       }
     });
   }
@@ -868,8 +885,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     return sharesNode(history.project.inputs) ? rendered.result : null;
   }, [auditionResult, rendered, history.project]);
   const phrasePlaybackStart = useRef(0);
-  const transportCue = playing?.startsWith("phrase-preview-")
-    ? phrasePlaybackStart.current + progress * playbackDuration.current : cue;
+  const editPreview = playing === parameterPreviewId ? editPreviewRange.current : undefined;
+  const transportCue = editPreview
+    ? editPreview.start + progress * (editPreview.end - editPreview.start)
+    : playing?.startsWith("phrase-preview-")
+      ? phrasePlaybackStart.current + progress * playbackDuration.current : cue;
   const timelineDuration = history.project.duration;
   const layerTimelineDuration = timelineScope.project.duration;
   const layerTimelineCue = timeAtPath(history.project, timelineScope.path, transportCue) ?? -1;
@@ -1262,7 +1282,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     let phraseRange;
     if (layer?.player.score && instrument && !editInitial) {
       const position = phrase ?? phraseAtCue(layer, timeAtPath(base, address.path, cue), instrument.id);
-      if (position) {
+      if (!phrase && phrases.selectedBlock && nodeKey(address) === compareTarget && voices?.length === 1) {
+        const range = workRange(base, phrases.selectedBlock);
+        if (range.end - range.start >= 2 / SAMPLE_RATE) phraseRange = range;
+      } else if (position) {
         const local = phraseTimes(layer, position);
         const a = timeFromPath(base, address.path, local.start, cue);
         const b = timeFromPath(base, address.path, local.end, cue);
@@ -1347,7 +1370,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       controlKey ? `${selected}:${key}:${controlKey}` : `${selected}:${key}`,
     );
     if (key !== "name" && key !== "locked")
-      auditionAfterEdit(key === "start" ? undefined : {path: context.path, id: selected});
+      auditionAfterEdit({
+        address: { path: context.path, id: selected },
+        isolated: !["start", "gain", "pan", "muted", "solo"].includes(key),
+      });
   };
   const changeProject = (
     key: "duration" | "master" | "echo" | "seed",
@@ -1822,7 +1848,45 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     onImportAudio: async (file: File) => (await decodeLocalAudio(file)).asset,
   };
   const library = <SoundLibrary {...resourceProps} saveHost={librarySaveHost}/>;
-  const autoPreviewing = playing === parameterPreviewId || pendingPlayback === parameterPreviewId;
+  const blockPreviewId = "phrase-preview-block";
+  const previewingBlock = playing === blockPreviewId || pendingPlayback === blockPreviewId;
+  const autoPreviewing = playing === parameterPreviewId || pendingPlayback === parameterPreviewId || previewingBlock;
+  const timelineTempo = projectTempo(timelineScope.project);
+  const workTime = (root: Project, seconds: number) =>
+    clamp(timeFromPath(root, timelineScope.path, seconds, cue), 0, root.duration);
+  function workRange(root: Project, range: TimeRange) {
+    const a = workTime(root, range.start), b = workTime(root, range.end);
+    return { start: Math.min(a, b), end: Math.max(a, b) };
+  }
+  const phrases = usePhraseArrangement({
+    root: history.project, scope: timelineScope.project, viewPath: timelineScope.path, bpm: timelineTempo,
+    selectedKey: selectedIds.length === 1 ? compareTarget : undefined,
+    expanded: !!expandedTrack, playing: previewingBlock, ready: !!auditionResult,
+    onMode: () => {
+      stop();
+      setSelectedNote("");
+      setGridLocation(previous => ({ ...previous, key: "" }));
+    },
+    onStop: stop, onOpenNotes: openNoteGrid, onIssue: flash,
+    onSeek: seconds => updateCue(workTime(history.project, seconds)),
+    onPlay: block => {
+      if (!auditionResult) return;
+      if (previewingBlock) return stop();
+      const range = workRange(history.project, block);
+      if (range.end - range.start < 2 / SAMPLE_RATE) return flash("phrases.unavailable");
+      phrasePlaybackStart.current = range.start;
+      void play(auditionExcerpt(auditionResult, range), blockPreviewId);
+    },
+    onCommit: (next, target) => {
+      assertProjectLimits(next);
+      assertRenderBudget(next);
+      const range = workRange(next, target);
+      editRoot(root => root === history.project ? next : root);
+      if (range.end - range.start >= 2 / SAMPLE_RATE) auditionAfterEdit({ range });
+      if (next.loopRegion && (range.start >= next.loopRegion.end - next.loopRegion.crossfade || range.end <= next.loopRegion.start))
+        flash("phrases.later");
+    },
+  });
   const inlineArrangement = arrangement && !timelineScope.path.length;
   const waveformHelp = !auditionResult ? waveStatus : listeningBefore ? t("tree.waveBefore", compareName) : t("tree.waveAfter");
   const trackTitle = (
@@ -1986,7 +2050,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       <div className="mix-area">
         <div className="section-line">
           <span>
-            {t("editor.mix")}
+            {editPreview
+              ? t("editor.previewRange", Math.min(editPreview.start, editPreview.end).toFixed(2), Math.max(editPreview.start, editPreview.end).toFixed(2))
+              : t("editor.mix")}
             {listeningBefore && ` · ${t("polish.original")}`}
           </span>
           <span>
@@ -1997,6 +2063,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         </div>
         <PlayheadTimeline
           duration={timelineDuration}
+          bpm={tempo}
+          barSnap={snap && tempo !== undefined}
           loopRegion={history.project.loopRegion}
           position={transportCue}
           left={displayResult?.left}
@@ -2035,6 +2103,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </span>
         </div>
         <WaveformTools
+          barSnap={snap && tempo !== undefined}
           project={history.project}
           cue={cue}
           ready={!!result}
@@ -2056,12 +2125,17 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       {!inlineArrangement && <div className="layers-heading">{trackTitle}{addMenu}</div>}
       <TreeTimeline
         trackHeight={trackHeight}
-        bpm={projectTempo(timelineScope.project)}
+        bpm={timelineTempo}
+        phraseMode={phrases.phraseMode}
+        renderPhraseLane={phrases.renderPhraseLane}
         renderAdd={(path, name) => <AddSoundMenu groupName={name} disabled={ioBusy || !ready || nodeParent(history.project, path).inputs.length >= 16} onAdd={action => addSound(action, path)} />}
         onChooseNoteVoice={chooseNoteVoice}
         renderToolbar={(tools) => (
+          <>
           <LayerToolbar
             {...tools}
+            phraseMode={phrases.phraseMode}
+            onPhraseMode={phrases.onPhraseMode}
             trackHeight={trackHeight}
             onTrackHeight={setTrackHeight}
             arrangementTools={inlineArrangement ? addMenu : undefined}
@@ -2178,6 +2252,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
               {t("action.apply")}
             </button>
           </LayerToolbar>
+          {phrases.toolbar}
+          </>
         )}
         root={history.project}
         viewPath={timelineScope.path}
@@ -2206,7 +2282,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onDeleteNode={removeNode}
         onPatch={(address, patch) => {
           editRoot(root => editNode(root, address, patch), patch.gain === undefined ? "" : `track-gain:${nodeKey(address)}`);
-          if (patch.gain !== undefined || patch.muted !== undefined || patch.solo !== undefined) auditionAfterEdit();
+          if (patch.gain !== undefined || patch.muted !== undefined || patch.solo !== undefined) auditionAfterEdit({ address });
         }}
         onTiming={(address, patch, editDuration) =>
           editRoot((root) => {
@@ -2246,7 +2322,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 onChoose={(voiceId,editInitial,phrase)=>chooseNoteVoice({path:context.path,id:selectedLayer.id},voiceId,editInitial,phrase)}
                 onWrite={(notes,endBeat)=>{if(selectedLayer)edit(p=>writePhrase(p,selectedLayer.id,notes,endBeat));}}
                 onAudition={note=>previewNote({path:context.path,id:selected},note)}
-                onNoteParameterEdit={note=>auditionAfterEdit({path:context.path,id:selected},note)}
+                onNoteParameterEdit={note => auditionAfterEdit({ address: { path: context.path, id: selected }, note })}
           />
         )}
         onBegin={stop}
@@ -2703,12 +2779,15 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
         stale={history.project !== definitionEditor.base}
         phraseRange={definitionEditor.phraseRange}
-        onRenderPhrase={definitionEditor.phraseRange && (async candidate => {
+        trackAudible={!definitionEditor.id || trackInMix(definitionEditor.base, { path: definitionEditor.path, id: definitionEditor.id })}
+        onRenderPhrase={definitionEditor.phraseRange && (async (candidate, solo) => {
           const next = projectWithBinding(candidate);
-          const audition = listeningBefore ? beforeSoundPolish(next, { path: definitionEditor.path, id: definitionEditor.id! }) : next;
+          const address = { path: definitionEditor.path, id: definitionEditor.id! };
+          const audition = listeningBefore ? beforeSoundPolish(next, address) : next;
           const range = definitionEditor.phraseRange!;
           phrasePlaybackStart.current = range.start;
-          return makeLoop(await renderer.current!.render(audition), { ...range, crossfade: 0 });
+          const audio = await renderer.current!.render(solo ? listenToTrack(audition, address) : audition);
+          return auditionExcerpt(audio, range);
         })}
         onClose={() => { stop(); setDefinitionEditor(undefined); }}
         onInsert={(p,kind) => {

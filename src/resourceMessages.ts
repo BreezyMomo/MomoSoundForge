@@ -1,4 +1,9 @@
 export const RESOURCE_MESSAGES: Record<string,[string,string]> = {
+ 'resources.listeningMode':['乐句试听方式','Phrase preview mode'],
+ 'resources.soloPhrase':['单听此轨','Track only'],
+ 'resources.mixPhrase':['放入全曲','In the mix'],
+ 'resources.phraseBudget':['当前乐器演奏这条轨道会超出渲染容量。可以换一种乐器或减少音符后再试听。','Playing this track with that instrument exceeds the render budget. Try another instrument or fewer notes.'],
+ 'resources.previewMuted':['当前混音中此轨已静音或被其他独奏排除，试听时临时单听此轨。','This track is muted or excluded by a solo. Only this track will play in the preview.'],
  'resources.addTrack':['添加乐器轨','Add track'],
  'resources.addClip':['插入片段','Insert clip'],
  'resources.addEffect':['添加音效','Add effect'],

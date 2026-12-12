@@ -2,10 +2,10 @@ import { useTimelineNavigation } from './useTimelineNavigation';
 import { inlineGroupPlacement, needsSourceTimeline, type TimeRange } from "./playerPlayback";
 import type { LayerPatch } from "./model";
 import { boundControl, PARAMS } from "./advanced";
-import { beatsToSeconds } from "./instruments";
+import { barSeconds } from "./barSnap";
 import { trackHues, trackTitle, type TrackHeight } from "./trackLayout";
 import { createPortal } from "react-dom";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import {
   DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent,
   DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger, WorkbenchSlider,
@@ -40,6 +40,25 @@ import { isWaterScene } from "./waterParameters";
 import { getPerformanceEditor, performanceEditorText } from "./performanceEditors";
 import "./node-tree.css";
 import "./track-layout.css";
+
+type SelectionModifiers = { ctrlKey: boolean; metaKey: boolean; shiftKey: boolean };
+
+/** Row positions use seconds on the visible ruler. Offset only includes parent groups. */
+export type PhraseLaneProps = {
+  layer: PlayerInput;
+  address: NodeAddress;
+  parent: Project;
+  offset: number;
+  audible?: TimeRange;
+  duration: number;
+  cue: number;
+  bpm: number;
+  snap: boolean;
+  chosen: boolean;
+  viewport: RefObject<HTMLDivElement | null>;
+  onSelect: (event?: SelectionModifiers) => void;
+  onOpenNotes: (beat?: number) => void;
+};
 
 function TrackGain({ layer, parent, onChange }: {
   layer: PlayerInput;
@@ -82,6 +101,8 @@ export function TreeTimeline({
   duration,
   trackHeight = "normal",
   bpm,
+  phraseMode = false,
+  renderPhraseLane,
   zoom,
   onZoom,
   playing,
@@ -115,17 +136,12 @@ export function TreeTimeline({
   duration: number;
   trackHeight?: TrackHeight;
   bpm?: number;
+  phraseMode?: boolean;
+  renderPhraseLane?: (props: PhraseLaneProps) => ReactNode;
   zoom: number;
   onZoom: (value: number) => void;
   playing: string | null;
-  onSelect: (
-    address: NodeAddress,
-    event?: {
-      ctrlKey: boolean;
-      metaKey: boolean;
-      shiftKey: boolean;
-    },
-  ) => void;
+  onSelect: (address: NodeAddress, event?: SelectionModifiers) => void;
   onPatch: (address: NodeAddress, patch: LayerPatch) => void;
   onClearSelection: () => void;
   onDeleteSelection: () => void;
@@ -157,6 +173,7 @@ export function TreeTimeline({
   const [guideTime, setGuideTime] = useState<number | null>(null);
   const selectedKey = nodeKey(selected);
   const musicTempo = bpm && Number.isFinite(bpm) && bpm > 0 ? bpm : undefined;
+  const showPhrases = phraseMode && !expandedTrack && !!musicTempo;
   useEffect(() => {
     if (!expandedTrack) return;
     const frame = requestAnimationFrame(() => {
@@ -255,6 +272,7 @@ export function TreeTimeline({
       onKeyDown={(event) => {
         if (
           event.key === "Delete" &&
+          !showPhrases &&
           !event.defaultPrevented &&
           !event.repeat &&
           !event.nativeEvent.isComposing &&
@@ -300,6 +318,7 @@ export function TreeTimeline({
         )}
       {renderToolbar({
         groups,
+        bpm: musicTempo,
         handMode: navigation.hand,
         onHandMode: navigation.setHand,
         onZoomView: navigation.zoomAt,
@@ -310,7 +329,7 @@ export function TreeTimeline({
           data-bar-grid={musicTempo ? true : undefined}
           style={{
             width: `${zoom * 100}%`,
-            "--track-bar-width": musicTempo ? `${beatsToSeconds(4, musicTempo) / duration * 100}%` : undefined,
+            "--track-bar-width": musicTempo ? `${barSeconds(musicTempo) / duration * 100}%` : undefined,
           } as CSSProperties}
           role="tree"
           aria-label={t("tree.title")}
@@ -374,6 +393,14 @@ export function TreeTimeline({
             const tail = result?.tails?.[key] ?? 0;
             const editDuration = Math.max(parent.duration, duration - offset);
             const percent = (time: number) => Math.max(0, Math.min(100, time / duration * 100)) + "%";
+            const phraseLane = showPhrases && layer.player.type === "instrument" && voices?.length
+              ? renderPhraseLane?.({
+                  layer, address, parent, offset, audible, duration, cue, bpm: musicTempo, snap, chosen,
+                  viewport: navigation.viewport,
+                  onSelect: event => onSelect(address, event),
+                  onOpenNotes: beat => onOpenNotes(address, beat),
+                })
+              : null;
             return (
               <div
                 key={key}
@@ -539,11 +566,24 @@ export function TreeTimeline({
                 </DropdownMenu>
                 </div>
                 </div>
-                {layer.player.type === "instrument" && !layer.player.score?.instruments.length ? <button className="empty-note-voice" onClick={() => onChooseNoteVoice(address)}>{t("add.chooseVoice")}</button> : <TimelineClip
+                {layer.player.type === "instrument" && !voices?.length
+                  ? <button className="empty-note-voice" onClick={() => onChooseNoteVoice(address)}>{t("add.chooseVoice")}</button>
+                  : phraseLane != null ? (
+                    <div className="layer-lane instrument-lane phrase-lane" onClick={event => {
+                      if (event.target !== event.currentTarget) return;
+                      if (event.ctrlKey || event.metaKey || event.shiftKey) onSelect(address, event);
+                      else onClearSelection();
+                    }}>
+                      {phraseLane}
+                      <div className="layer-playhead" aria-hidden="true"
+                        style={{ left: `clamp(0px, ${percent(cue)}, calc(100% - 1px))` }} />
+                    </div>
+                  ) : <TimelineClip
                   layer={layer}
                   offset={offset}
                   editDuration={editDuration}
                   projectDuration={duration}
+                  snapBpm={snap ? musicTempo : undefined}
                   position={cue}
                   data={result?.processedLayers?.[key] ?? result?.inputs[key]}
                   tail={tail}

@@ -12,11 +12,11 @@ import {
   adjustCrop,
   editClip,
   cropReference,
-  snapTime,
   type CropEdit,
   timingChanged,
   type ClipEdit,
 } from "./timeline";
+import { clipBarNudge, clipSnapShift } from "./clipSnap";
 import { Waveform } from "./Waveform";
 import { t } from "./i18n";
 import { NotePreview } from "./NoteRoll";
@@ -44,6 +44,7 @@ export function TimelineClip({
   editDuration = projectDuration,
   position,
   snapTargets = [],
+  snapBpm,
   displayLayer,
   disabledParameters = [],
   onPreview,
@@ -64,6 +65,7 @@ export function TimelineClip({
   editDuration?: number;
   position: number;
   snapTargets?: number[];
+  snapBpm?: number;
   displayLayer?: PlayerInput;
   disabledParameters?: string[];
   onPreview?: (next: PlayerInput | null) => void;
@@ -202,43 +204,21 @@ export function TimelineClip({
     const dx = event.clientX - active.originX;
     if (!active.moved && Math.abs(dx) < 3) return;
     active.moved = true;
+    const snap = !event.shiftKey && !(snapBpm && event.altKey);
     active.timing = adjust(
       active.layer,
       active.mode,
       (dx / active.width) * active.projectDuration,
-      event.shiftKey ? 0.001 : 0.01,
+      snap && snapBpm ? 0.000001 : event.shiftKey ? 0.001 : 0.01,
     );
     if (
-      snapTargets.length &&
-      !event.shiftKey &&
+      (snapTargets.length || snapBpm) && snap &&
       (active.mode === "move" ||
         active.mode === "start" ||
         active.mode === "end")
     ) {
-      const edge =
-        active.mode === "end"
-          ? active.timing.start + active.timing.duration
-          : active.timing.start;
-      const snapped = snapTime(
-        edge,
-        snapTargets,
-        (8 / active.width) * active.projectDuration,
-      );
-      let shift = snapped - edge;
-      if (active.mode === "move") {
-        const end = active.timing.start + active.timing.duration;
-        const endShift =
-          snapTime(
-            end,
-            snapTargets,
-            (8 / active.width) * active.projectDuration,
-          ) - end;
-        if (
-          endShift !== 0 &&
-          (shift === 0 || Math.abs(endShift) < Math.abs(shift))
-        )
-          shift = endShift;
-      }
+      const shift = clipSnapShift(active.timing, active.mode, snapTargets,
+        (8 / active.width) * active.projectDuration, snapBpm);
       const delta =
         active.mode === "end"
           ? active.timing.duration - active.layer.duration
@@ -274,13 +254,12 @@ export function TimelineClip({
     event.stopPropagation();
     onSelect();
     onBegin();
-    const step = event.shiftKey ? 0.001 : 0.01,
-      next = adjust(
-        layer,
-        mode,
-        event.key === "ArrowLeft" ? -step : step,
-        step,
-      );
+    const direction = event.key === "ArrowLeft" ? -1 : 1;
+    const step = event.shiftKey ? 0.001 : 0.01;
+    const next = snapBpm && !event.altKey && !event.shiftKey &&
+      (mode === "move" || mode === "start" || mode === "end")
+      ? adjust(layer, mode, clipBarNudge(layer, mode, direction, snapBpm), 0.000001)
+      : adjust(layer, mode, direction * step, step);
     if (changed(layer, next)) onCommit(next);
   };
   const events = (mode: ClipEdit | CropEdit | "attack" | "release") => ({

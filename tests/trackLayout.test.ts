@@ -1,23 +1,30 @@
-import { createElement } from "react";
+import { createElement, type ComponentProps } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { WorkbenchProvider } from "@momo/workbench/react";
+import { createAppearance } from "@momo/workbench/appearance";
 import { describe, expect, it, vi } from "vitest";
 import { emptyScore } from "../src/instruments";
-import { makeLayer, makeProject, type Project } from "../src/model";
+import { noteTrackDefinition } from "../src/soundDefinitions";
+import { BASIC_SYNTH } from "../src/synthesizers";
+import { makeComposition, makeLayer, makeProject, type Project } from "../src/model";
 import { barRulerTicks, trackHues, trackTitle, type TrackHeight } from "../src/trackLayout";
 import { TreeTimeline } from "../src/TreeTimeline";
-import { t } from "../src/i18n";
+import { LayerToolbar } from "../src/LayerToolbar";
+import { language, t } from "../src/i18n";
 
-function renderTree(root: Project, trackHeight: TrackHeight = "compact") {
+function renderTree(root: Project, trackHeight: TrackHeight = "compact",
+  overrides: Partial<ComponentProps<typeof TreeTimeline>> = {}) {
   const id = root.inputs[0].id;
-  return renderToStaticMarkup(createElement(TreeTimeline, {
+  const children = createElement(TreeTimeline, {
     root, trackHeight, bpm: root.bpm, viewPath: [], selected: { path: [], id }, ids: [id],
     result: null, ready: false, cue: 0, duration: root.duration, zoom: 1, playing: null,
     snap: false, expandedTrack: "", onZoom: vi.fn(), onSelect: vi.fn(), onPatch: vi.fn(),
     onClearSelection: vi.fn(), onDeleteSelection: vi.fn(), onDeleteNode: vi.fn(), onMove: vi.fn(),
     onTiming: vi.fn(), onSeekStart: vi.fn(), onSeek: vi.fn(), onSeekEnd: vi.fn(), onPreview: vi.fn(),
     onOpenNotes: vi.fn(), onCollapseNotes: vi.fn(), renderNotes: vi.fn(), onBegin: vi.fn(),
-    renderAdd: vi.fn(), onChooseNoteVoice: vi.fn(), renderToolbar: vi.fn(),
-  }));
+    renderAdd: vi.fn(), onChooseNoteVoice: vi.fn(), renderToolbar: vi.fn(), ...overrides,
+  });
+  return renderToStaticMarkup(createElement(WorkbenchProvider, { appearance: createAppearance(), language, children }));
 }
 
 describe("track headers", () => {
@@ -66,6 +73,57 @@ describe("track headers", () => {
 });
 
 describe("music timeline", () => {
+  it("keeps whole-track actions out of the phrase toolbar and leaves sound effects in track view", () => {
+    const toolbar = (bpm: number | undefined, phraseMode: boolean) => renderToStaticMarkup(
+      createElement(LayerToolbar, {
+        bpm, phraseMode, onPhraseMode: vi.fn(), path: [], groups: [], ids: ["voice"],
+        handMode: false, onHandMode: vi.fn(), onZoomView: vi.fn(), trackHeight: "compact",
+        onTrackHeight: vi.fn(), canResetCrop: false, onResetCrop: vi.fn(), snap: true, onSnap: vi.fn(),
+        zoom: 1, onZoom: vi.fn(), duration: 10, canDuplicate: true, onDuplicate: vi.fn(), onDelete: vi.fn(),
+        canGroup: false, onGroup: vi.fn(), onMove: vi.fn(), waveformHelp: "", tailLimited: false, children: null,
+      }),
+    );
+    const phrases = toolbar(120, true);
+    expect(phrases).toContain(t("track.mode"));
+    expect(phrases).toContain(t("track.snap"));
+    expect(phrases).toContain(t("track.selectedTracks", 1));
+    expect(phrases).not.toContain(t("track.deleteTracks"));
+    expect(phrases).not.toContain(t("track.duplicateTracks"));
+    expect(toolbar(120, false)).toContain(t("tree.deleteSelection"));
+    const effects = toolbar(undefined, false);
+    expect(effects).not.toContain(t("track.mode"));
+    expect(effects).toContain(t("pro.snap"));
+  });
+
+  it("places phrase content on the same ruler as nested tracks and restores clips for the piano roll", () => {
+    const score = emptyScore();
+    score.instruments.push(noteTrackDefinition(BASIC_SYNTH).instrument);
+    const layer = makeLayer({ type: "instrument", score, start: 0.75 });
+    const group = makeComposition({ ...makeProject("group"), inputs: [layer] });
+    group.start = 3;
+    group.sourceStart = 1;
+    group.duration = 7;
+    const unbound = makeLayer({ type: "instrument", score: emptyScore() });
+    const root = { ...makeProject("music"), bpm: 120, inputs: [group, unbound] };
+    const renderPhraseLane = vi.fn(() => "phrase content");
+    const props = { phraseMode: true, renderPhraseLane, snap: true, cue: 4 };
+    const phrases = renderTree(root, "compact", props);
+    expect(phrases).toContain("phrase-lane");
+    expect(phrases).toContain("phrase content");
+    expect(phrases).toContain(t("add.chooseVoice"));
+    expect(renderPhraseLane).toHaveBeenCalledTimes(1);
+    expect(renderPhraseLane).toHaveBeenCalledWith(expect.objectContaining({
+      offset: 2, bpm: 120, duration: root.duration, snap: true, cue: 4,
+      address: { path: [group.id], id: layer.id }, audible: { start: 3, end: 10 },
+    }));
+    const expandedTrack = JSON.stringify([group.id, layer.id]);
+    const grid = renderTree(root, "compact", { ...props, expandedTrack });
+    expect(grid).not.toContain("phrase-lane");
+    expect(grid).toContain("clip-move");
+    expect(renderPhraseLane).toHaveBeenCalledTimes(1);
+    expect(renderTree(root, "compact", { ...props, renderPhraseLane: () => null })).not.toContain("phrase-lane");
+  });
+
   it("labels bars in 4/4 and shows the exact end time without a phantom next bar", () => {
     expect(barRulerTicks(8, 650, 120)).toEqual([
       { bar: 1, time: 0 }, { bar: 2, time: 2 }, { bar: 3, time: 4 }, { bar: 4, time: 6 }, { time: 8 },

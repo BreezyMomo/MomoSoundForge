@@ -1,8 +1,68 @@
+import { useState } from "react";
 import { Range, TimeInput } from "./Inspector";
-import { Button } from "@momo/workbench/react";
+import { Button, Input } from "@momo/workbench/react";
 import { loopDurationSeconds } from "./exportAudio";
+import { barSeconds } from "./barSnap";
+import { planLoopBars } from "./loopBars";
+import { projectTempo } from "./projectTempo";
 import { t } from "./i18n";
 import type { Project } from "./model";
+import type { LoopRegion } from "./advanced";
+
+function LoopBarForm({ bpm, duration, region, onApply }: {
+  bpm: number;
+  duration: number;
+  region?: LoopRegion;
+  onApply: (region: LoopRegion) => void;
+}) {
+  const step = barSeconds(bpm);
+  const [first, setFirst] = useState(String(Math.round((region?.start ?? 0) / step) + 1));
+  const [count, setCount] = useState(String(Math.max(1, region
+    ? Math.round(loopDurationSeconds(region) / step)
+    : Math.floor((duration + 1e-9) / step))));
+  const plan = planLoopBars(Number(first), Number(count), bpm, duration, region?.crossfade ?? 0);
+  const same = region && plan.kind === "fit" &&
+    Math.abs(plan.region.start - region.start) < 1e-9 && Math.abs(plan.region.end - region.end) < 1e-9;
+  const seconds = (s: number) => Number(s.toFixed(3));
+  return <form className="loop-bar-form" noValidate onSubmit={event => {
+    event.preventDefault();
+    if (plan.kind === "fit" && !same) onApply(plan.region);
+  }}>
+    <div className="pro-grid">
+      <label>
+        {t("range.firstBar")}
+        <Input type="number" min={1} step={1} value={first} onChange={e => setFirst(e.currentTarget.value)} />
+      </label>
+      <label>
+        {t("range.cycleBars")}
+        <Input type="number" min={1} step={1} value={count} onChange={e => setCount(e.currentTarget.value)} />
+      </label>
+    </div>
+    <div className="button-group">
+      {[1, 2, 4, 8, 16].map(length =>
+        <Button key={length} type="button" size="icon-sm" variant={Number(count) === length ? "secondary" : "outline"}
+          aria-pressed={Number(count) === length} aria-label={t("music.bars", length)}
+          onClick={() => setCount(String(length))}>{length}</Button>)}
+      {plan.kind !== "reduceOverlap" && <Button type="submit" size="sm"
+        disabled={plan.kind !== "fit" || !!same}>
+        {t(same ? "range.barsApplied" : "range.applyBars")}
+      </Button>}
+    </div>
+    {plan.kind === "invalid" && <p className="field-help" role="status">{t("range.positiveBars")}</p>}
+    {plan.kind === "outside" && <p className="field-help" role="status">
+      {t("range.notEnoughBars", plan.available)}
+    </p>}
+    {plan.kind === "reduceOverlap" && <>
+      <p className="field-help" role="status">{t("range.overlapLimit", seconds(region?.crossfade ?? 0))}</p>
+      <Button type="button" size="sm" onClick={() => onApply(plan.region)}>
+        {plan.region.crossfade > 0
+          ? t("range.applyShortOverlap", seconds(plan.region.crossfade))
+          : t("range.applyWithoutOverlap")}
+      </Button>
+    </>}
+  </form>;
+}
+
 export function ProjectTools({
   project,
   cue,
@@ -10,6 +70,7 @@ export function ProjectTools({
   onLoop,
   onSeam,
   busy,
+  barSnap = false,
 }: {
   project: Project;
   cue: number;
@@ -17,8 +78,10 @@ export function ProjectTools({
   onLoop: () => void;
   onSeam: () => void;
   busy: boolean;
+  barSnap?: boolean;
 }) {
   const region = project.loopRegion;
+  const bpm = projectTempo(project);
   const updateRegion = (
     start: number,
     end: number,
@@ -33,7 +96,7 @@ export function ProjectTools({
       },
     });
   return (
-      <div className="loop-settings">
+      <div className={bpm ? "loop-settings loop-settings-music" : "loop-settings"}>
         <label>
           <input
             type="checkbox"
@@ -53,6 +116,9 @@ export function ProjectTools({
           />
           {t("pro.enableLoop")}
         </label>
+        {bpm && <LoopBarForm key={[bpm, project.duration, region?.start, region?.end, region?.crossfade].join("/")}
+          bpm={bpm} duration={project.duration} region={region}
+          onApply={loopRegion => onChange({ ...project, loopRegion })} />}
         {region && (
           <>
             <p className="field-help" role="status">
@@ -93,7 +159,7 @@ export function ProjectTools({
                 {t("pro.cueEnd")}
               </Button>
             </div>
-            <p className="field-help">{t("pro.dragLoopHelp")}</p>
+            <p className="field-help">{t(bpm && barSnap ? "range.snapHint" : "pro.dragLoopHelp")}</p>
             <Range label={t("pro.crossfade")} value={region.crossfade} min={0}
               max={(region.end - region.start) / 2} step={0.001} unit="s"
               onChange={v => updateRegion(region.start, region.end, v)} />

@@ -113,7 +113,11 @@
 }
 .resource-card > .waveform { height: 36px; margin-block: 4px 6px; }
 .resource-view-list .resource-card > .waveform { height: 22px; }
-.resource-phrase-hint { font-size: 13px; margin: 0 0 10px; color: var(--ui-muted); }
+.resource-phrase-hint {
+  display: flex; gap: 6px 12px; align-items: center; flex-wrap: wrap;
+  font-size: 13px; margin: 0 0 10px; color: var(--ui-muted);
+}
+.resource-phrase-hint [role="status"] { color: var(--ui-text); }
 .sound-library .resource-browser { padding: 8px; }
 .sound-library .resource-filters { grid-template-columns: repeat(auto-fit, minmax(min(90px, 100%), 1fr)); }
 .sound-library .resource-cards { gap: 7px; }

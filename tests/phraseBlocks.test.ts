@@ -1,0 +1,173 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_EFFECTS } from "../src/effectTypes";
+import { emptyScore, MAX_SCORE_NOTES, type NoteEvent } from "../src/instruments";
+import { makeComposition, makeLayer, makeProject, parseProject, projectDocument, type PlayerInput } from "../src/model";
+import { phraseBlocks, planPhraseBlock, type PhraseTrack } from "../src/phraseBlocks";
+import { createStarterVoice, padNote } from "../src/phraseEditing";
+import { scoreTimeAtBeat } from "../src/noteEditing";
+
+const note = (id: string, start: number, duration = 0.5, instrumentId = "winds"): NoteEvent => ({
+  id, start, duration, instrumentId, midi: 64, velocity: 77, articulation: "normal",
+  performanceData: { gesture: [0.2, 0.7] },
+});
+const clip = (notes: NoteEvent[], duration = 8) =>
+  makeLayer({ type: "instrument", id: "track", duration, score: { ...emptyScore(), notes } });
+const track = (layer: PlayerInput, duration = 12): PhraseTrack => ({
+  project: { ...makeProject("Arrangement"), duration, bpm: 120, inputs: [layer] },
+  address: { path: [], id: layer.id }, offset: 0, bpm: 120,
+});
+const edit = (row: PhraseTrack, from: number, to: number, mode: "move" | "copy" = "copy") => {
+  const plan = planPhraseBlock(row, from, to, mode);
+  if (plan.issue) throw Error(plan.issue);
+  return plan.apply();
+};
+
+describe("phrase blocks on the arrangement ruler", () => {
+  it("uses global bar indices, including partial blocks, late entries, exact boundaries and empty slots", () => {
+    const row = track({ ...clip([note("late", 0.75), note("first", 0), note("boundary", 2)]), start: 3 }, 11);
+    const blocks = phraseBlocks(row);
+    expect(blocks.map(b => [b.barIndex, b.start, b.end, b.noteCount])).toEqual([
+      [0, 0, 4, 2], [2, 4, 8, 1], [4, 8, 11, 0],
+    ]);
+    expect(blocks[0].beat).toBe(0);
+    expect(blocks[1].beat).toBe(2);
+    expect(blocks[1].notes).toEqual([{ start: 4, end: 4.25, midi: 64 }]);
+    expect(phraseBlocks({ ...row, bars: 1 }).map(b => b.noteCount)).toEqual([0, 2, 1, 0, 0, 0]);
+    expect(phraseBlocks({ ...row, bars: 4 }).map(b => b.noteCount)).toEqual([3, 0]);
+    expect(phraseBlocks({ ...row, duration: 4100 })).toEqual([]);
+  });
+
+  it("moves every part once, keeping note IDs and the timing of unselected events", () => {
+    const notes = [note("a", 1), note("b", 3.25, 1, "bells"), note("c", 16)];
+    const row = track(clip(notes, 12));
+    const updated = edit(row, 0, 2, "move");
+    expect(updated.inputs[0].player.score!.notes).toEqual([
+      { ...notes[0], start: 9 }, { ...notes[1], start: 11.25 }, notes[2],
+    ]);
+    expect(notes.map(n => n.start)).toEqual([1, 3.25, 16]);
+    expect(phraseBlocks({ ...row, project: updated }).map(b => b.noteCount)).toEqual([0, 2, 1]);
+    expect(parseProject(projectDocument(updated)).inputs[0].player.score!.notes).toEqual(updated.inputs[0].player.score!.notes);
+  });
+
+  it("copies a late entry across different BPMs, retaining speed and left crop, and extends the last slot", () => {
+    const layer = { ...clip([note("hidden", 0), note("a", 6)], 7), start: 1, sourceStart: 1, speed: 2, duration: 3 };
+    layer.player.score!.bpm = 90;
+    const row = track(layer, 4);
+    expect(phraseBlocks(row)[0].notes[0].start).toBe(2.5);
+    const after = edit(row, 0, 2), next = after.inputs[0];
+    expect(after.duration).toBe(8);
+    expect(next).toMatchObject({ start: 1, duration: 7, speed: 2, sourceStart: 1, sourceEnd: 15 });
+    const [hidden, original, copy] = next.player.score!.notes;
+    expect(hidden).toBe(layer.player.score!.notes[0]);
+    expect(copy).toEqual({ ...original, id: expect.any(String), start: 18 });
+    expect(copy.id).not.toBe(original.id);
+    expect(copy.performanceData).not.toBe(original.performanceData);
+    expect(scoreTimeAtBeat(next, copy.start)).toBe(6.5);
+    expect(row.project.duration).toBe(4);
+  });
+
+  it("can fill space before a late instrument entrance without shifting existing notes in time", () => {
+    const layer = { ...clip([note("a", 2), note("b", 10)]), start: 6 };
+    const row = track(layer, 14);
+    const updated = edit(row, 2, 0).inputs[0];
+    expect(updated.start).toBe(0);
+    expect(updated.player.score!.notes.map(n => scoreTimeAtBeat(updated, n.start))).toEqual([7, 11, 3]);
+    expect(updated.duration).toBe(14);
+    expect(phraseBlocks({ ...row, project: edit(row, 2, 0, "move") }).map(b => b.noteCount)).toEqual([1, 0, 1, 0]);
+  });
+
+  it("preserves long releases and does not change an authored project loop", () => {
+    const { instrument } = createStarterVoice("drum");
+    const layer = clip([padNote(instrument, 60, 7)], 8);
+    layer.player.score!.instruments = [instrument];
+    const row = track(layer, 8);
+    row.project.loopRegion = { start: 0, end: 8, crossfade: 0.2 };
+    const updated = edit(row, 0, 2);
+    expect(updated.duration).toBe(12);
+    expect(updated.loopRegion).toBe(row.project.loopRegion);
+    expect(updated.inputs[0].player.score!.notes.map(n => n.duration)).toEqual([1, 1]);
+  });
+
+  it("blocks occupied destinations across parts, sustained notes and the per-score note limit", () => {
+    const occupied = track(clip([note("a", 1), note("b", 8, 1, "bells")]));
+    for (const mode of ["copy", "move"] as const)
+      expect(planPhraseBlock(occupied, 0, 2, mode).issue).toBe("phraseBlock.occupied");
+    const crossing = track(clip([note("held", 7, 2)], 8));
+    expect(planPhraseBlock(crossing, 0, 2, "copy").issue).toBe("phraseBlock.occupied");
+    expect(edit(crossing, 0, 2, "move").inputs[0].player.score!.notes[0]).toMatchObject({ start: 15, duration: 2 });
+    const full = track(clip(Array.from({ length: MAX_SCORE_NOTES }, (_, i) => note("n" + i, 0))));
+    expect(planPhraseBlock(full, 0, 2, "copy").issue).toBe("phraseBlock.limit");
+    expect(planPhraseBlock(full, 0, 2, "move").issue).toBeNull();
+  });
+
+  it("keeps clipped notes visible but never unmasks them or changes trimmed playback edges", () => {
+    const clipped = { ...clip([note("cross", 1.5, 1), note("hidden", 20)], 12), sourceStart: 1, sourceEnd: 9, duration: 8 };
+    const row = track(clipped);
+    expect(phraseBlocks(row)[0]).toMatchObject({ noteCount: 1, issue: "phraseBlock.trimmed", beat: 2 });
+    expect(planPhraseBlock(row, 0, 2, "move").issue).toBe("phraseBlock.trimmed");
+    const inside = track({ ...clipped, player: clip([note("a", 2.5)], 12).player });
+    expect(edit(inside, 0, 2).inputs[0]).toMatchObject({ sourceStart: 1, sourceEnd: 9, duration: 8 });
+    expect(planPhraseBlock(inside, 0, 4, "copy").issue).toBe("phraseBlock.trimmed");
+    expect(planPhraseBlock(track(clip([note("a", 0)], 12), 4), 0, 2, "copy").issue).toBe("phraseBlock.trimmed");
+    expect(planPhraseBlock(track(clip([note("a", 1), note("hidden", 9)], 4)), 0, 2, "move").issue).not.toBeNull();
+  });
+
+  it("projects repeated and reversed clips in place and exposes a specific read-only reason", () => {
+    const base = clip([note("a", 1, 1)], 4);
+    const loop = track({ ...base, loop: true, duration: 12 });
+    expect(phraseBlocks(loop).map(b => b.notes[0].start)).toEqual([0.5, 4.5, 8.5]);
+    expect(planPhraseBlock(loop, 0, 2, "move").issue).toBe("phraseBlock.loop");
+    const reversed = track({ ...base, reverse: true });
+    expect(phraseBlocks(reversed)[0].notes[0]).toEqual({ start: 3, end: 3.5, midi: 64 });
+    expect(planPhraseBlock(reversed, 0, 2, "copy").issue).toBe("phraseBlock.reverse");
+    const dense = track({ ...clip([note("hit", 0, 0.01)], 0.01), loop: true, duration: 400 }, 400);
+    expect(phraseBlocks(dense).reduce((n, b) => n + b.noteCount, 0)).toBeLessThanOrEqual(1024);
+  });
+
+  it("never treats an effect tail as playable score time", () => {
+    const layer = makeLayer({
+      type: "instrument", id: "fx", duration: 4,
+      effects: { ...DEFAULT_EFFECTS, delayWet: 0.5, delayTime: 1, delayFeedback: 0 },
+      score: { ...emptyScore(), notes: [note("held", 7.5, 1), note("hidden", 8.25)] },
+    });
+    expect(layer.sourceEnd).toBe(5);
+    const row = track(layer);
+    const blocks = phraseBlocks(row);
+    expect(blocks[0]).toMatchObject({ issue: "phraseBlock.trimmed", notes: [{ start: 3.75, end: 4 }] });
+    expect(blocks[1].noteCount).toBe(0);
+    expect(planPhraseBlock(row, 2, 4, "move").issue).toBe("phraseBlock.empty");
+  });
+
+  it("honours the outer work trim in both the arrangement and local group timelines", () => {
+    const voice = clip([note("a", 1)], 4);
+    const group = makeComposition({ ...makeProject("Long group"), inputs: [voice], duration: 12 }, { id: "g", start: 4 });
+    const row = { ...track(group, 12), offset: 4, address: { path: ["g"], id: voice.id } };
+    const local = { ...row, offset: 0, viewPath: ["g"] };
+    expect(edit(row, 2, 4).duration).toBe(12);
+    expect(edit(local, 0, 2).duration).toBe(12);
+    for (const mode of ["move", "copy"] as const) {
+      expect(planPhraseBlock(row, 2, 6, mode).issue).toBe("phraseBlock.trimmed");
+      expect(planPhraseBlock(local, 0, 4, mode).issue).toBe("phraseBlock.trimmed");
+    }
+    expect(group.player.mix!.inputs[0].duration).toBe(4);
+  });
+
+  it("extends plain nested arrangements without editing other tracks and protects transformed ancestors", () => {
+    const voice = clip([note("a", 1)], 4);
+    const group = makeComposition({ ...makeProject("Group"), inputs: [voice], duration: 4 }, { id: "g", start: 4 });
+    const row = { ...track(group, 8), offset: 4, address: { path: ["g"], id: voice.id } };
+    const other = makeLayer();
+    row.project.inputs.push(other);
+    expect(phraseBlocks(row)[1].notes[0].start).toBe(4.5);
+    expect(planPhraseBlock(row, 2, 0, "copy").issue).toBe("phraseBlock.before");
+    const updated = edit(row, 2, 4);
+    expect(updated.inputs[1]).toBe(other);
+    expect(updated.duration).toBe(12);
+    expect(updated.inputs[0].player.mix!.duration).toBe(8);
+    group.speed = 2;
+    group.duration = 2;
+    const local = { ...row, offset: 0, viewPath: ["g"] };
+    expect(phraseBlocks(local)[0].notes[0].start).toBe(0.5);
+    expect(planPhraseBlock(local, 0, 2, "copy").issue).toBe("phraseBlock.group");
+  });
+});

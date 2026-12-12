@@ -10,17 +10,17 @@ import { barCount, projectTempo } from "./projectTempo";
 import "./rangeControls.css";
 
 export function WaveformTools({ project, cue, ready, busy, truncated, extendedDuration, tailLimited,
-  renderError, tailOnly = false, onChange, onLoop, onSeam, seamPlaying = false }: {
+  renderError, tailOnly = false, barSnap = false, onChange, onLoop, onSeam, seamPlaying = false }: {
   project: Project; cue: number; ready: boolean; busy: boolean; truncated: boolean;
   extendedDuration: number; tailLimited: boolean; seamPlaying?: boolean;
-  renderError?: string; tailOnly?: boolean;
+  renderError?: string; tailOnly?: boolean; barSnap?: boolean;
   onChange: (project: Project) => void; onLoop: () => void; onSeam: () => void;
 }) {
   const [open, setOpen] = useState<"duration" | "loop" | null>(null);
   const host = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(280);
   const measure = () => {
-    if (host.current) setHeight(Math.max(48, Math.min(320, window.innerHeight - host.current.getBoundingClientRect().bottom - 16)));
+    if (host.current) setHeight(Math.max(48, Math.min(440, window.innerHeight - host.current.getBoundingClientRect().bottom - 16)));
   };
   const toggle = (target: "duration" | "loop", value: boolean) => { measure(); setOpen(value ? target : null); };
   useEffect(() => {
@@ -72,7 +72,7 @@ export function WaveformTools({ project, cue, ready, busy, truncated, extendedDu
       </PopoverTrigger>
       <PopoverContent align="start" side="bottom" className="waveform-tool-popover" style={{ maxHeight: height }}>
         <div className="waveform-tool-heading"><PopoverTitle>{bounds ?? t("pro.loopRange")}</PopoverTitle>{close}</div>
-        <ProjectTools project={project} cue={cue} onChange={onChange} onLoop={onLoop} onSeam={onSeam} busy={busy} />
+        <ProjectTools project={project} cue={cue} onChange={onChange} onLoop={onLoop} onSeam={onSeam} busy={busy} barSnap={barSnap} />
       </PopoverContent>
     </Popover>
     {region && <Button variant={seamPlaying ? "secondary" : "outline"} size="sm"

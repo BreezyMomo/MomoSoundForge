@@ -18,10 +18,28 @@ import { PHRASE_MESSAGES } from './phraseMessages';
 import { IMPACT_MESSAGES } from './impactMessages';
 import { rangeMessages } from "./rangeMessages";
 import { trackMessages } from "./trackMessages";
+import { PHRASE_BLOCK_MESSAGES } from "./phraseBlockMessages";
 const words: Record<string, [string, string]> = {
+  ...PHRASE_BLOCK_MESSAGES,
+  "phrases.size": ["每段小节数", "Bars per phrase"],
+  "phrases.bars": ["{0} 小节", "{0} bars"],
+  "phrases.one": ["1 小节", "1 bar"],
+  "phrases.position": ["第 {0} 小节", "Bar {0}"],
+  "phrases.span": ["第 {0}–{1} 小节", "Bars {0}–{1}"],
+  "phrases.tip": ["拖动移动 · Ctrl 拖动复制 · 双击编辑音符", "Drag to move · Ctrl-drag to copy · Double-click to edit notes"],
+  "phrases.notes": ["{0} · {1} · {2} 个音符", "{0} · {1} · {2} notes"],
+  "phrases.empty": ["{0} · {1} · 空位", "{0} · {1} · Empty"],
+  "phrases.play": ["试听乐句", "Play phrase"],
+  "phrases.copy": ["复制到…", "Copy to…"],
+  "phrases.target": ["点击同一轨道的空位粘贴", "Click an empty slot on this track to paste"],
+  "phrases.repeat": ["重复到下一段", "Repeat next"],
+  "phrases.edit": ["编辑音符", "Edit notes"],
+  "phrases.unavailable": ["这段在组合的播放范围外。", "This phrase is outside the group's playback range."],
+  "phrases.later": ["乐句已放在循环范围外，播放整曲可听到。", "Phrase placed outside the loop. Play the full work to hear it."],
   ...rangeMessages,
   ...trackMessages,
   "editor.trackCount": ["{0} 轨", "{0} tracks"],
+  "editor.previewRange": ["试听改动 · {0}–{1} 秒", "Previewing edit · {0}–{1} s"],
   "editor.arrangement": ["编排", "Arrangement"],
   "editor.renderStopped": ["生成失败", "Render failed"],
   "editor.lastWaveform": ["显示上次成功的波形", "Showing the last rendered waveform"],

@@ -6,7 +6,34 @@
   .waveform-loop-bars { display: none; }
 }
 
+.mix-timeline:not(.layer-time-ruler) .time-ruler b {
+  margin-inline-end: 5px;
+  color: var(--ui-text);
+}
+.loop-settings.loop-settings-music { gap: 8px; }
+.loop-settings-music .field-help { margin: 0; }
+.loop-settings-music .loop-bar-form {
+  display: grid;
+  gap: 7px;
+  padding-block-end: 8px;
+  border-bottom: 1px solid var(--ui-line);
+}
+.loop-bar-form .pro-grid > label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  font-size: 12px;
+}
+.loop-bar-form .button-group {
+  display: flex;
+  align-items: center;
+}
+
 @layer utilities {
+  .loop-bar-form .button-group [data-slot="button"][aria-pressed="true"] {
+    border-color: var(--ui-control);
+  }
+  .loop-bar-form [type="submit"] { margin-inline-start: auto; }
   .sound-export-dialog[data-slot="dialog-content"] {
     grid-template-columns: minmax(0, 1fr);
     gap: 12px;

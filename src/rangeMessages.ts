@@ -4,6 +4,25 @@ export const rangeMessages: Record<string, [string, string]> = {
   "range.loop": ["循环版", "Loop"],
   "range.seconds": ["{0} 秒", "{0} s"],
   "range.cycle": ["单圈 {0} 秒", "One loop · {0} s"],
+  "range.firstBar": ["起始小节", "Start at bar"],
+  "range.cycleBars": ["单圈小节数", "Bars per loop"],
+  "range.applyBars": ["应用循环", "Apply loop"],
+  "range.barsApplied": ["已应用", "Applied"],
+  "range.positiveBars": ["起始小节和小节数都要填正整数。", "Enter whole numbers starting at 1."],
+  "range.notEnoughBars": [
+    "从这里起最多能放下 {0} 个完整小节。请提前起点或减少小节数。",
+    "Only {0} full bars fit here. Start earlier or use fewer bars.",
+  ],
+  "range.overlapLimit": [
+    "要保持单圈小节数，无法保留原来的 {0} 秒重叠。",
+    "This many bars will not fit with the current {0} s overlap.",
+  ],
+  "range.applyShortOverlap": ["改为重叠 {0} 秒并应用", "Apply with {0} s overlap"],
+  "range.applyWithoutOverlap": ["取消重叠并应用", "Apply without overlap"],
+  "range.snapHint": [
+    "拖动或按方向键按小节吸附，尾端会计入重叠。按住 Alt 暂停吸附，Shift 精调，Esc 取消拖动。",
+    "Drag or use arrows to snap by bar, including the overlap at the end. Hold Alt to bypass, Shift to fine-tune or Esc to cancel.",
+  ],
   "range.tailOutside": ["尾音超出 {0} 秒", "Tail extends {0} s past end"],
   "range.clipOutside": ["片段被截断 · 还差 {0} 秒", "Clip cut short · {0} s more needed"],
   "range.tailWarning": [

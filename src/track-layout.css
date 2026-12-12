@@ -14,6 +14,44 @@
 .node-tree[data-track-height="detailed"] {
   --track-lane-height: 78px;
 }
+.timeline-view-mode {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 2px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-control-radius);
+  background: var(--ui-inset);
+}
+.phrase-lane > .layer-playhead {
+  z-index: 6;
+}
+.layer-row.muted .phrase-lane {
+  opacity: .55;
+}
+.track-selected-count { display: none; }
+@container sound-editor (max-width: 715px) {
+  .track-selected-label { display: none; }
+  .track-selected-count { display: inline-flex; align-items: center; gap: 4px; }
+  .node-tree .layer-toolbar:has(.timeline-view-mode) .layer-snap { font-size: 12px; }
+  .node-tree .arrangement-add button { padding-inline: 5px; gap: 3px; }
+  .node-tree .layer-toolbar:has(.timeline-view-mode) { column-gap: 2px; }
+}
+@container sound-editor (min-width: 716px) and (max-width: 820px) {
+  .node-tree .layer-toolbar:has(.timeline-view-mode) {
+    column-gap: 4px;
+  }
+}
+@container sound-editor (max-width: 820px) {
+  .node-tree .layer-toolbar:has(.timeline-view-mode) .timeline-navigation-tools {
+    gap: 2px;
+  }
+  @layer utilities {
+    .timeline-view-mode [data-slot="button"] {
+      padding-inline: 7px;
+    }
+  }
+}
 .node-tree[data-track-height] .layer-list {
   min-width: calc(var(--track-head-width) + 170px);
   gap: 1px;

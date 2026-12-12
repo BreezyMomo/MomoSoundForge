@@ -7,7 +7,10 @@ import {
   type KeyboardEvent,
 } from "react";
 import { Waveform } from "./Waveform";
-import { adjustLoopBoundary, timeAtPointer } from "./playback";
+import { timeAtPointer } from "./playback";
+import { moveLoopEdge, type LoopBounds } from "./loopBars";
+import { barCount } from "./projectTempo";
+import { loopDurationSeconds } from "./exportAudio";
 import { clamp } from "./model";
 import { t } from "./i18n";
 import { rulerTicks } from "./timeline";
@@ -25,6 +28,7 @@ export function PlayheadTimeline({
   onSeekEnd,
   compact = false,
   bpm,
+  barSnap = false,
   loopRegion,
   onLoopBegin,
   onLoopChange,
@@ -40,7 +44,8 @@ export function PlayheadTimeline({
   onSeekEnd: (time: number) => void;
   compact?: boolean;
   bpm?: number;
-  loopRegion?: { start: number; end: number };
+  barSnap?: boolean;
+  loopRegion?: LoopBounds;
   onLoopBegin?: () => void;
   onLoopChange?: (region: { start: number; end: number }) => void;
 }) {
@@ -52,10 +57,12 @@ export function PlayheadTimeline({
       node: HTMLDivElement;
     } | null>(null);
   const [width, setWidth] = useState(300);
-  const [loopDraft, setLoopDraft] = useState<{ start: number; end: number } | null>(null);
+  const [loopDraft, setLoopDraft] = useState<LoopBounds | null>(null);
   const loopDrag = useRef<{ id: number; node: HTMLButtonElement; edge: "start" | "end";
-    x: number; width: number; original: { start: number; end: number }; next: { start: number; end: number } } | null>(null);
+    x: number; width: number; original: LoopBounds; next: LoopBounds } | null>(null);
   const shownLoop = loopDraft ?? loopRegion;
+  const snapBpm = barSnap ? bpm : undefined;
+  const adaptive = compact || !!bpm;
   const clearLoop = () => {
     const active = loopDrag.current;
     loopDrag.current = null;
@@ -71,17 +78,19 @@ export function PlayheadTimeline({
   };
   const moveLoop = (event: PointerEvent<HTMLButtonElement>) => {
     const active = loopDrag.current;
-    if (!active || active.id !== event.pointerId) return;
+    if (!active || active.id !== event.pointerId || !active.width) return;
     const time = active.original[active.edge] + (event.clientX - active.x) / active.width * duration;
-    active.next = adjustLoopBoundary(active.original, active.edge, time, duration);
+    active.next = event.clientX === active.x ? active.original : moveLoopEdge(
+      active.original, active.edge, time, duration, event.altKey || event.shiftKey ? undefined : snapBpm,
+    );
     setLoopDraft(active.next);
   };
   useEffect(() => {
-    if (!compact || !host.current) return;
+    if (!adaptive || !host.current) return;
     const observer = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
     observer.observe(host.current);
     return () => observer.disconnect();
-  }, [compact]);
+  }, [adaptive]);
   const ticks = useMemo<BarTick[]>(() => bpm
     ? barRulerTicks(duration, width, bpm)
     : rulerTicks(duration, width).map(time => ({ time })), [duration, width, bpm]);
@@ -206,7 +215,9 @@ export function PlayheadTimeline({
             width: `${((shownLoop.end - shownLoop.start) / duration) * 100}%`,
           }}
         >
-          <span>{t("pro.loopRange")}</span>
+          <span>{loopDraft && bpm
+            ? t("music.bars", barCount(loopDurationSeconds({ ...loopDraft, crossfade: loopDraft.crossfade ?? 0 }), bpm))
+            : t("pro.loopRange")}</span>
         </div>
       )}
       {!compact && (
@@ -214,8 +225,8 @@ export function PlayheadTimeline({
           <Waveform data={left} right={right} label={t("editor.mix")} />
         </div>
       )}
-      <div className={`time-ruler ${compact ? "adaptive" : ""}`}>
-        {compact ? ticks.map(({ time, bar }, i) => <span key={time} style={{ left: `${time / duration * 100}%`,
+      <div className={`time-ruler ${adaptive ? "adaptive" : ""}`}>
+        {adaptive ? ticks.map(({ time, bar }, i) => <span key={time} style={{ left: `${time / duration * 100}%`,
           transform: i === 0 ? "none" : i === ticks.length - 1 ? "translateX(-100%)" : "translateX(-50%)" }}
           title={bar ? t("grid.barTime", bar, Number(time.toFixed(2))) : undefined}>
           {bar && <b>{bar}</b>}
@@ -241,7 +252,8 @@ export function PlayheadTimeline({
         aria-valuemin={edge === "start" ? 0 : shownLoop.start + 0.01}
         aria-valuemax={edge === "start" ? shownLoop.end - 0.01 : duration}
         aria-valuenow={Number(shownLoop[edge].toFixed(3))}
-        aria-valuetext={`${shownLoop[edge].toFixed(3)} s`} title={t("pro.dragLoopHelp")}
+        aria-valuetext={`${shownLoop[edge].toFixed(3)} s`}
+        title={t(snapBpm ? "range.snapHint" : "pro.dragLoopHelp")}
         onPointerDown={event => {
           if (disabled || event.button !== 0 || !event.isPrimary || loopDrag.current) return;
           event.preventDefault(); event.stopPropagation();
@@ -264,7 +276,9 @@ export function PlayheadTimeline({
             : event.key === "Home" ? 0 : event.key === "End" ? duration : null;
           if (time === null) return;
           event.preventDefault(); event.stopPropagation();
-          const next = adjustLoopBoundary(shownLoop, edge, time, duration);
+          const direction = event.key === "ArrowLeft" ? -1 : event.key === "ArrowRight" ? 1 : undefined;
+          const next = moveLoopEdge(shownLoop, edge, time, duration,
+            event.altKey || event.shiftKey ? undefined : snapBpm, direction);
           if (next[edge] !== shownLoop[edge]) { onLoopBegin?.(); onLoopChange(next); }
         }}><i aria-hidden="true" /></button>
     ))}

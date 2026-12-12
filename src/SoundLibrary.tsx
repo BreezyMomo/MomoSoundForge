@@ -51,7 +51,8 @@ type Props = {
   editInitial?:boolean;
   partNotes?: import('./instruments').NoteEvent[];
   phraseRange?: { start: number; end: number };
-  onRenderPhrase?: (definition: InstrumentDefinition) => Promise<RenderResult>;
+  trackAudible?: boolean;
+  onRenderPhrase?: (definition: InstrumentDefinition, solo: boolean) => Promise<RenderResult>;
   sourceSelection?: { note:string; onSelect:(resource:SoundResource)=>Promise<void>|void };
 };
 type LibraryKind='effect'|'instrument'|'sound';
@@ -231,26 +232,39 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     finally{if(loadController.current===controller)loadController.current=null;if(alive.current)setLoadProgress(null);}
   };
   const renderPhrase = bindingType === 'instrument' ? props.onRenderPhrase : undefined;
+  const [soloPreview, setSoloPreview] = useState(props.trackAudible === false);
+  const activeCandidate = useRef<{
+    card: Card;
+    definition: Promise<SoundResource>;
+    audio: Map<boolean, RenderResult>;
+  } | undefined>(undefined);
   const previewDisabled = busy || !ready || (!!renderPhrase && !!stale);
-  const previewKey = (card: Card) => (renderPhrase ? 'phrase-preview-' : 'resource-preview-') + card.key;
+  const previewKey = (card: Card, solo = soloPreview) =>
+    (renderPhrase ? `phrase-preview-${solo ? "solo" : "mix"}-` : "resource-preview-") + card.key;
   const clipAudio=(key:string,resource:SoundResource,trial:LibraryTrial|undefined) =>
     renderTrial(JSON.stringify([key,trial]),applyLibraryTrial(resource,trial),onRender);
   async function downloadClip(key:string,resource:SoundResource,trial:LibraryTrial|undefined) {
     const audio=await clipAudio(key,resource,trial);
     if(alive.current)download(encodeWav(audio),safeFilename(resource.name)+'.wav','audio/wav');
   }
-  function togglePreview(card: Card) {
-    const key = previewKey(card);
+  function togglePreview(card: Card, solo = soloPreview, switching = false) {
+    const key = previewKey(card, solo);
     if (playback === key) { onStop(); return; }
     if (previewDisabled) return;
     void run(async () => {
       remember(card.key);
-      const loading = loadCard(card, !!renderPhrase);
+      // Retain only this candidate's two short excerpts while comparing in the dialog.
+      const previous = switching ? activeCandidate.current : undefined;
+      const loading = previous?.definition ?? loadCard(card, !!renderPhrase);
+      const trial = previous ?? { card, definition: loading, audio: new Map<boolean, RenderResult>() };
+      if (renderPhrase) activeCandidate.current = trial;
       // Start Web Audio in the click handler, even when fetching the definition takes longer than the gesture.
       props.onAudition(async () => {
         const resource = await loading;
         if (!alive.current) throw new DOMException('Closed', 'AbortError');
         if (renderPhrase) {
+          const cached = trial.audio.get(solo);
+          if (cached) return cached;
           const candidate = parseDefinition(resource.payload);
           if (candidate.schema !== 'momo.instrument/v1') throw Error('definition.typeMismatch');
           const previous = props.initialDefinition;
@@ -259,7 +273,15 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
             : props.partNotes;
           const missing = notes?.filter(n => noteCoverageIssue(candidate.instrument, n)).length;
           if (missing) setStatus(t('grid.uncovered', missing));
-          return renderPhrase(candidate);
+          try {
+            const excerpt = await renderPhrase(candidate, solo);
+            trial.audio.set(solo, excerpt);
+            return excerpt;
+          } catch (error) {
+            if (alive.current && activeCandidate.current === trial && error instanceof Error && error.message === "error.renderBudget")
+              setError(t("resources.phraseBudget"));
+            throw error;
+          }
         }
         const id=trialKey(card);
         return clipAudio(id,resource,libraryTrials.get(id));
@@ -452,9 +474,21 @@ function ResourceBrowser(props:Props&{expanded?:boolean;onManage?:()=>void;onClo
     setExpandedEffects(expandedEffects===group.key?null:group.key);
   }
   return <div className={'resource-browser '+(props.expanded?'resource-browser-expanded':'')}>
-    {renderPhrase && props.phraseRange && <p className="resource-phrase-hint">
-      {t("resources.phraseHint", Number(props.phraseRange.start.toFixed(2)), Number(props.phraseRange.end.toFixed(2)))}
-    </p>}
+    {renderPhrase && props.phraseRange && <div className="resource-phrase-hint">
+      <div className="button-group" role="group" aria-label={t("resources.listeningMode")}>
+        {[true, false].map(solo => <Button key={String(solo)} size="sm"
+          variant={solo === soloPreview ? "secondary" : "outline"} aria-pressed={solo === soloPreview}
+          disabled={previewDisabled || (!solo && props.trackAudible === false)}
+          onClick={() => {
+            if (solo === soloPreview) return;
+            const candidate = activeCandidate.current?.card;
+            setSoloPreview(solo);
+            if (candidate && playback === previewKey(candidate)) togglePreview(candidate, solo, true);
+          }}>{t(solo ? "resources.soloPhrase" : "resources.mixPhrase")}</Button>)}
+      </div>
+      <span>{t("resources.phraseHint", Number(props.phraseRange.start.toFixed(2)), Number(props.phraseRange.end.toFixed(2)))}</span>
+      {props.trackAudible === false && <span role="status">{t("resources.previewMuted")}</span>}
+    </div>}
     {props.saveHost && createPortal(
       <Button variant="outline" aria-label={t("resources.current")} title={t("resources.current")} disabled={!ready || busy} onClick={current}>
         <Save size={15} aria-hidden="true" /><span>{t("resources.current")}</span>
