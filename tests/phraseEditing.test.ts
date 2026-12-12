@@ -6,13 +6,14 @@ import {
   chordAtNote,
   spreadChord,
   padNote,
+  planPhraseCopy,
   playableKeys,
   melodyPitchRows,
   moveNoteToLane,
   writePhrase,
 } from "../src/phraseEditing";
 import { bindDefinition, definitionProject } from "../src/soundDefinitions";
-import { renderScore, scoreRegions } from "../src/instruments";
+import { MAX_SCORE_NOTES, renderScore, scoreRegions } from "../src/instruments";
 import { generationMethod, resourceFromProject } from "../src/soundResources";
 import { importResource } from "../src/soundResources";
 import {
@@ -25,6 +26,109 @@ import {
   parseProject,
   reusableInput,
 } from "../src/model";
+
+describe("copy to next phrase", () => {
+  const flute = createStarterVoice("flute").instrument;
+  const drum = createStarterVoice("drum").instrument;
+  const project = definitionProject(createStarterVoice("flute"));
+  const note = (start: number) => padNote(flute, 60, start);
+  const track = (notes: ReturnType<typeof note>[]) => makeLayer({
+    type: "instrument", duration: 4,
+    score: { schema: "momo.score/v1", bpm: 120, notes, instruments: [flute, drum] },
+  });
+  const plan = (layer: ReturnType<typeof track>, start = 0, length = 20, voice = flute) =>
+    planPhraseCopy(layer, voice.id, start, scoreRegions(layer.player.score!, 1), length);
+
+  it("adds only the current part, preserving expressive data, rests and other notes in one write", () => {
+    const notes = [
+      note(0), { ...note(4.125), velocity: 32, performanceData: { bend: [1, 2] } },
+      { ...note(11), midi: 65 }, padNote(drum, 67, 13), note(20),
+    ];
+    const layer = { ...track(notes), sourceStart: 2, speed: 2, duration: 1 };
+    const copy = plan(layer, 4);
+    if (copy.issue) throw Error(copy.issue);
+    const added = copy.duplicate();
+    expect(added).toEqual(notes.slice(1, 3).map(n => ({ ...n, id: expect.any(String), start: n.start + 8 })));
+    expect(new Set([...notes, ...added].map(n => n.id)).size).toBe(7);
+    expect(added[0].performanceData).not.toBe(notes[1].performanceData);
+    const before = { ...project, inputs: [layer], duration: 1 };
+    const after = writePhrase(before, layer.id, [...notes, ...added], copy.end);
+    expect(after.inputs[0]).toMatchObject({ sourceStart: 2, sourceEnd: 10, speed: 2, duration: 4 });
+    expect(after.duration).toBe(4);
+    expect(before.inputs[0].player.score!.notes).toEqual(notes);
+    expect(plan(after.inputs[0], 4).issue).toBe("grid.copyOccupied");
+  });
+
+  it("never overwrites an occupied destination or cuts off a sustained note crossing its start", () => {
+    for (const time of [7.5, 8, 15.99]) {
+      expect(plan(track([note(0), note(time)])).issue).toBe("grid.copyOccupied");
+    }
+    expect(plan(track([note(7), note(16)])).issue).toBeNull();
+    expect(plan(track([padNote(drum, 67, 7.5)]), 0, 20, drum).issue).toBeNull();
+    expect(plan(track([padNote(drum, 67, 0)])).issue).toBe("grid.copyEmpty");
+    expect(plan(track(Array.from({ length: MAX_SCORE_NOTES }, () => note(0)))).issue).toBe("grid.copyLimit");
+  });
+
+  it("keeps variation opt-in, reproducible and within 5%, moving simultaneous notes together", () => {
+    const notes = [
+      { ...note(0), velocity: 80 }, { ...note(0), midi: 67, velocity: 61 },
+      { ...note(3.25), velocity: 127 }, { ...note(5), velocity: 20 },
+    ];
+    const before = structuredClone(notes);
+    const layer = track(notes);
+    const copy = plan(layer);
+    if (copy.issue) throw Error(copy.issue);
+    expect(copy.canVary).toBe(true);
+    const direct = copy.duplicate(), varied = copy.duplicate(true);
+    const changes = varied.map((n, i) => n.velocity - notes[i].velocity);
+    expect(changes[0]).toBe(changes[1]);
+    for (const [i, delta] of changes.entries()) {
+      expect(delta).not.toBe(0);
+      expect(Math.abs(delta)).toBeLessThanOrEqual(notes[i].velocity * 0.05);
+      expect(direct[i]).toEqual({ ...notes[i], start: notes[i].start + 8, id: expect.any(String) });
+      expect(varied[i]).toEqual({ ...direct[i], id: expect.any(String), velocity: notes[i].velocity + delta });
+    }
+    const replay = plan(track([...notes].reverse()));
+    if (replay.issue) throw Error(replay.issue);
+    expect(replay.duplicate(true).reverse().map(n => n.velocity)).toEqual(varied.map(n => n.velocity));
+    expect(notes).toEqual(before);
+    expect(layer.player.score!.notes).toEqual(before);
+  });
+
+  it("keeps narrow velocity overrides intact and disables variation for fixed or incompatible ranges", () => {
+    const layer = track([{ ...note(0), velocity: 80 }]);
+    const base = flute.regions[0];
+    const voice = { ...flute, regions: [
+      { ...base, id: "wide", velocityLow: 78, velocityHigh: 82 },
+      { ...base, id: "override", velocityLow: 81, velocityHigh: 82 },
+    ] };
+    const score = layer.player.score!;
+    score.instruments = [voice];
+    const copy = plan(layer);
+    if (copy.issue) throw Error(copy.issue);
+    expect([78, 79]).toContain(copy.duplicate(true)[0].velocity);
+    for (const velocities of [[78, 80], [80]]) {
+      if (velocities.length === 1) voice.regions = [{ ...base, velocityLow: 80, velocityHigh: 80 }];
+      score.notes = velocities.map(velocity => ({ ...note(0), velocity }));
+      const fixed = plan(layer);
+      if (fixed.issue) throw Error(fixed.issue);
+      expect(fixed.canVary).toBe(false);
+      expect(fixed.duplicate(true).map(n => n.velocity)).toEqual(velocities);
+    }
+  });
+
+  it("protects trims, repeated and reversed clips, allowing copies fully inside the trim", () => {
+    const layer = track([note(1)]);
+    expect(plan({ ...layer, loop: true }).issue).toBe("grid.copyPlayback");
+    expect(plan({ ...layer, reverse: true }).issue).toBe("grid.copyPlayback");
+    expect(plan({ ...layer, sourceStart: 1, duration: 3 }).issue).toBe("grid.copyTrimmed");
+    expect(plan({ ...layer, duration: 3 }).issue).toBe("grid.copyTrimmed");
+    expect(plan(layer, 0, 3).issue).toBe("grid.copyTrimmed");
+    const trimmed = { ...layer, player: { ...layer.player, duration: 12 } };
+    expect(plan(trimmed).issue).toBe("grid.copyTrimmed");
+    expect(plan({ ...trimmed, sourceEnd: 8, duration: 8 }).issue).toBeNull();
+  });
+});
 
 describe("two-bar instrument phrases", () => {
   beforeAll(()=>prepareScEngine(async()=>Uint8Array.from(await readFile("node_modules/supersonic-scsynth-core/wasm/clockwork-scsynth.wasm")).buffer));

@@ -1,0 +1,208 @@
+/* Keep the ruler, clips, guide and expanded note grid on the same two columns.
+   The 6px horizontal inset also anchors all of their sticky controls. */
+.node-tree[data-track-height] {
+  --track-control-height: 24px;
+  --track-lane-height: 56px;
+  --track-padding: 2px;
+  --track-head-width: 212px;
+}
+.node-tree[data-track-height="compact"] {
+  --track-control-height: 20px;
+  --track-lane-height: 40px;
+  --track-padding: 1px;
+}
+.node-tree[data-track-height="detailed"] {
+  --track-lane-height: 78px;
+}
+.node-tree[data-track-height] .layer-list {
+  min-width: calc(var(--track-head-width) + 170px);
+  gap: 1px;
+}
+.node-tree[data-track-height] .tree-row {
+  grid-template-columns: var(--track-head-width) minmax(150px, 1fr);
+  padding-block: var(--track-padding);
+  row-gap: 4px;
+}
+.node-tree[data-track-height] .layer-row {
+  --track-accent: color-mix(in srgb, hsl(var(--track-hue) 75% 61%) 80%, var(--ui-text));
+  min-height: 0;
+}
+.node-tree .layer-row > :is(.layer-lane, .empty-note-voice) {
+  min-height: var(--track-lane-height);
+}
+.node-tree .layer-row > .tree-frozen-identity {
+  padding-left: 4px;
+}
+.node-tree .layer-row > .tree-frozen-identity::before {
+  content: "";
+  position: absolute;
+  inset: 1px auto 1px 0;
+  width: 3px;
+  background: var(--track-accent);
+  border-radius: 3px;
+}
+.node-tree .layer-row.selected {
+  border-color: color-mix(in srgb, var(--track-accent) 55%, var(--ui-line));
+}
+.node-tree .tree-identity > button,
+.node-tree .track-quick-actions > button {
+  min-height: var(--track-control-height);
+  height: var(--track-control-height);
+  padding-block: 0;
+  outline-offset: -1px;
+}
+.node-tree .tree-identity .node-drag-handle {
+  min-width: 18px;
+  width: 18px;
+  padding-inline: 1px;
+}
+.node-tree .tree-node-name {
+  align-items: center;
+  padding-inline: 3px;
+  gap: 5px;
+}
+.node-tree .tree-node-name > svg {
+  flex-shrink: 0;
+  color: var(--track-accent);
+}
+.node-tree .tree-node-name strong {
+  font-size: 12px;
+  font-weight: 600;
+}
+.node-tree .tree-note-toggle {
+  color: var(--ui-muted);
+  background: color-mix(in srgb, var(--ui-text) 5%, transparent);
+}
+.node-tree .tree-note-toggle:is(:hover, [aria-expanded="true"]),
+.node-tree .track-preview.is-playing {
+  color: var(--ui-text);
+  background: color-mix(in srgb, var(--track-accent) 22%, var(--ui-surface));
+}
+.node-tree .track-quick-actions {
+  padding-inline-start: 0;
+}
+.node-tree .tree-identity .icon-button,
+.node-tree .track-quick-actions .icon-button {
+  width: 22px;
+  min-width: 22px;
+  padding-inline: 2px;
+}
+.node-tree .track-quick-actions .toggle {
+  flex-shrink: 0;
+  padding-inline: 4px;
+}
+.node-tree .track-quick-actions .toggle:not(.on) {
+  color: var(--ui-muted);
+}
+.track-gain {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+}
+@layer utilities {
+  .track-gain [data-slot="slider-control"] {
+    height: var(--track-control-height);
+  }
+  .track-gain [data-slot="slider"] {
+    min-width: 0;
+    flex: 1;
+    --ui-control: var(--track-accent);
+  }
+}
+.track-gain:not(.track-gain-driven) > span {
+  width: 36px;
+  text-align: right;
+}
+.track-gain-driven > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-gain-driven {
+  justify-content: center;
+}
+.track-gain-driven > svg {
+  flex-shrink: 0;
+}
+.node-tree[data-track-height="detailed"] .tree-node-name {
+  display: grid;
+  height: auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  text-align: left;
+  row-gap: 2px;
+  padding-block: 4px;
+}
+.node-tree[data-track-height="detailed"] .tree-node-name small {
+  grid-column: 2;
+  max-width: 100%;
+}
+
+/* Use the full clip for the preview at compact height. Time and trim details
+   stay available while pointing at, focusing or moving the clip. */
+.node-tree .layer-lane .layer-clip {
+  inset-block: 2px;
+  background: color-mix(in srgb, var(--track-accent) 7%, var(--ui-surface));
+}
+.node-tree .layer-clip::after {
+  border-color: color-mix(in srgb, var(--track-accent) 30%, var(--ui-line));
+}
+.node-tree .layer-row .roll-note-preview {
+  background: var(--track-accent);
+}
+.node-tree[data-track-height="compact"] .note-roll.compact {
+  top: 4px;
+}
+.node-tree[data-track-height="compact"] .layer-lane:not(.instrument-lane) .clip-move .waveform {
+  height: calc(100% - 8px);
+}
+.node-tree[data-track-height="compact"] .clip-label {
+  position: absolute;
+  left: 12px;
+  top: 3px;
+  padding-inline: 3px;
+  background: var(--ui-panel);
+  color: var(--ui-text);
+  border-radius: 3px;
+  z-index: 3;
+  opacity: 0;
+}
+.node-tree[data-track-height="compact"] .layer-clip:is(:hover, :focus-within, .is-dragging) .clip-label {
+  opacity: 1;
+}
+
+.node-tree[data-track-height] .tree-ruler {
+  padding-block: 0;
+}
+.node-tree .tree-ruler .layer-time-ruler {
+  padding-top: 8px;
+}
+.node-tree .tree-ruler .track-time-unit {
+  align-items: flex-end;
+  color: var(--ui-muted);
+  font-size: 11px;
+}
+.tree-ruler .time-ruler b {
+  margin-right: 5px;
+  color: var(--ui-text);
+}
+.tree-ruler .time-ruler span:first-child {
+  padding-left: 6px;
+}
+.layer-list[data-bar-grid] .layer-lane::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  /* Hide the minor divisions when the overview leaves fewer than 8px per bar. */
+  --line-width: clamp(0px, var(--track-bar-width) - 7px, 1px);
+  background: repeating-linear-gradient(to right,
+    color-mix(in srgb, var(--ui-text) 12%, transparent) 0 var(--line-width),
+    transparent var(--line-width) var(--track-bar-width));
+}

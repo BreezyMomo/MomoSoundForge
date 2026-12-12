@@ -15,6 +15,7 @@ export function SoundPolish({
   original,
   onCompare,
   busy,
+  preparing = false,
   embedded = false,
 }: {
   node: PlayerInput;
@@ -22,6 +23,7 @@ export function SoundPolish({
   original: boolean;
   onCompare: (original: boolean) => void;
   busy: boolean;
+  preparing?: boolean;
   embedded?: boolean;
 }) {
   const effects = node.player.effects ?? DEFAULT_EFFECTS;
@@ -57,7 +59,7 @@ export function SoundPolish({
           </button>
         </div>
         <span className="field-help" role="status">
-          {t(original ? "polish.originalHelp" : "polish.compareHelp")}
+          {t(preparing ? "polish.preparing" : original ? "polish.originalHelp" : "polish.compareHelp")}
         </span>
       </div>
       <div className="polish-groups">

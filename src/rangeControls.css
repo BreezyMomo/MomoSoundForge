@@ -1,0 +1,59 @@
+.waveform-tools {
+  container: waveform-tools / inline-size;
+}
+
+@container waveform-tools (max-width: 460px) {
+  .waveform-loop-bars { display: none; }
+}
+
+@layer utilities {
+  .sound-export-dialog[data-slot="dialog-content"] {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .sound-export-dialog [data-slot="dialog-description"] {
+    overflow-wrap: anywhere;
+  }
+  .export-range {
+    display: grid;
+    gap: 6px;
+  }
+  .export-range-options {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 192px), 1fr));
+    gap: 8px;
+  }
+  .export-range-options [data-slot="button"] {
+    justify-content: start;
+    text-align: start;
+    height: auto;
+    padding-block: 8px;
+    gap: 10px;
+    white-space: normal;
+  }
+  .export-range-options [data-slot="button"][aria-pressed="true"] {
+    border-color: var(--ui-control);
+  }
+  .export-range-options [data-slot="button"] > span {
+    display: grid;
+    gap: 2px;
+  }
+  .export-range-options [data-slot="button"] > span > span {
+    font-size: 12px;
+    color: var(--ui-muted);
+  }
+  .export-range-options .export-range-check {
+    margin-inline-start: auto;
+    color: var(--ui-control);
+  }
+  .export-range-pending {
+    display: grid;
+    place-items: center;
+    min-height: calc(1.5em + 80px);
+  }
+  .sound-export-dialog .sound-option-fields[data-slot="field-group"] {
+    margin-block: 12px 0;
+  }
+  .export-range-help > summary { cursor: pointer; }
+  .export-range-help > p { margin-block-start: 6px; }
+}

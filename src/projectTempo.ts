@@ -54,7 +54,8 @@ export function setProjectTempo(root: Project, bpm: number): Project {
     if (loopRegion && scale !== 1) {
       const end = Math.min(duration, Math.max(0.01, loopRegion.end * scale));
       const start = Math.min(loopRegion.start * scale, end - 0.01);
-      loopRegion = { start, end, crossfade: Math.min(loopRegion.crossfade, (end - start) / 2) };
+      // One exported cycle is the selection minus its overlap. Both must follow the beat.
+      loopRegion = { start, end, crossfade: Math.min(loopRegion.crossfade * scale, (end - start) / 2) };
     }
     const mix = { ...project, inputs, duration, bpm,
       ...(loopRegion && { loopRegion }),

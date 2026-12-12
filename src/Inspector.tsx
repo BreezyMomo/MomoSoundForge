@@ -61,6 +61,7 @@ export function CommitText({
       ref={inputRef}
       className={className}
       aria-label={label}
+      title={value}
       value={draft}
       maxLength={120}
       onChange={(e) => setDraft(e.target.value)}

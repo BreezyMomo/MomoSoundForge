@@ -1,4 +1,6 @@
 import { Range, TimeInput } from "./Inspector";
+import { Button } from "@momo/workbench/react";
+import { loopDurationSeconds } from "./exportAudio";
 import { t } from "./i18n";
 import type { Project } from "./model";
 export function ProjectTools({
@@ -53,6 +55,14 @@ export function ProjectTools({
         </label>
         {region && (
           <>
+            <p className="field-help" role="status">
+              {t(
+                "range.overlap",
+                Number((region.end - region.start).toFixed(3)),
+                Number(region.crossfade.toFixed(3)),
+                Number(loopDurationSeconds(region).toFixed(3)),
+              )}
+            </p>
             <div className="pro-grid">
               <label className="range-field"><span>{t("pro.loopStart")} · s</span><TimeInput
                 label={t("pro.loopStart")}
@@ -70,42 +80,31 @@ export function ProjectTools({
               /></label>
             </div>
             <div className="button-group">
-              <button
-                className="secondary"
+              <Button variant="outline" size="sm"
                 disabled={cue >= region.end - 0.01}
                 onClick={() => updateRegion(cue, region.end)}
               >
                 {t("pro.cueStart")}
-              </button>
-              <button
-                className="secondary"
+              </Button>
+              <Button variant="outline" size="sm"
                 disabled={cue <= region.start + 0.01}
                 onClick={() => updateRegion(region.start, cue)}
               >
                 {t("pro.cueEnd")}
-              </button>
+              </Button>
             </div>
             <p className="field-help">{t("pro.dragLoopHelp")}</p>
-            <details className="loop-seam-settings">
-              <summary>{t("pro.seamSettings")}</summary>
-              <Range label={t("pro.crossfade")} value={region.crossfade} min={0}
-                max={(region.end - region.start) / 2} step={0.001} unit="s"
-                onChange={v => updateRegion(region.start, region.end, v)} />
-              <div className="button-group">
-              <button className="secondary" disabled={busy} onClick={onLoop}>
+            <Range label={t("pro.crossfade")} value={region.crossfade} min={0}
+              max={(region.end - region.start) / 2} step={0.001} unit="s"
+              onChange={v => updateRegion(region.start, region.end, v)} />
+            <div className="button-group">
+              <Button variant="outline" size="sm" disabled={busy} onClick={onLoop}>
                 {t("pro.previewLoop")}
-              </button>
-              <button className="secondary" disabled={busy} onClick={onSeam}>
+              </Button>
+              <Button variant="outline" size="sm" disabled={busy} onClick={onSeam}>
                 {t("pro.previewSeam")}
-              </button>
+              </Button>
             </div>
-            <p className="field-help">
-              {t(
-                "pro.loopHelp",
-                (region.end - region.start - region.crossfade).toFixed(3),
-              )}
-            </p>
-            </details>
           </>
         )}
       </div>

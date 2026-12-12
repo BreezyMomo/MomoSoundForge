@@ -19,6 +19,7 @@ import {
   decodeSamples,
   rng,
   stableHash,
+  type PlayerInput,
   type Project,
   type RenderResult,
   type SampleAsset,
@@ -34,80 +35,94 @@ function samples(asset: SampleAsset) {
   sampleCache.set(asset, data);
   return data;
 }
+type MixPlan = {
+  project: Project;
+  length: number;
+  layers: {
+    clip: PlayerInput;
+    frames: number;
+    extra: number;
+    neutralMix: boolean;
+    child?: MixPlan;
+    water?: MixPlan;
+  }[];
+};
+
+// Account for all sources, reads and effect tails before allocating any audio.
+// The same plan is used to preflight edits and to size the renderer's buffers.
+function planRender(project: Project, sampleRate: number) {
+  if (!Number.isFinite(sampleRate) || sampleRate < 100 || sampleRate > 192000)
+    throw Error("error.renderBudget");
+  const solos: string[][] = [];
+  let remaining = MAX_RENDER_SAMPLES, inputs = 0;
+  const reserve = (samples: number) => {
+    if (!Number.isSafeInteger(samples) || samples < 0 || samples > remaining)
+      throw Error("error.renderBudget");
+    remaining -= samples;
+  };
+  const visit = (p: Project, depth: number, path: string[], audible: boolean): MixPlan => {
+    inputs += p.inputs.length;
+    if (depth > MAX_COMPOSITION_DEPTH || inputs > MAX_TOTAL_LAYERS)
+      throw Error("error.renderBudget");
+    const mix = resolveControls(p);
+    const seconds = depth === 0 ? mix.duration
+      : Math.max(mix.duration, ...mix.inputs.map(l => l.start + l.duration)) + mixTail(mix);
+    const length = Math.max(1, Math.ceil(seconds * sampleRate));
+    reserve(length * 4); // Stereo mix and its trimmed result.
+    const layers = mix.inputs.map(clip => {
+      const { player } = clip;
+      const frames = Math.round((player.duration ?? clip.duration) * sampleRate);
+      reserve(frames * 5); // Stereo source, voice buffers and per-frame work.
+      const own = [...path, clip.id], enabled = audible && !clip.muted;
+      if (enabled && clip.solo) solos.push(own);
+      if (player.type === "composition" && !player.mix) throw Error("Missing nested audio");
+      const child = player.type === "composition" && player.mix
+        ? visit(resolveControls(player.mix, player.controlValues), depth + 1, own, enabled)
+        : undefined;
+      const water = isWaterScene(player.type)
+        ? visit(waterProject(player.type, player.water, player.noiseSeed), 0, own, false)
+        : undefined;
+      const extra = Math.ceil(effectTail(player.effects) * sampleRate);
+      const complete = (child?.length ?? frames) + extra;
+      reserve(complete * 2); // Processed stereo, including the full nested tail.
+      const neutralMix = !!child && !clip.loop && !clip.reverse && clip.speed === 1 &&
+        clip.sourceStart === 0 && Math.abs(clip.sourceEnd - playerDuration(player)) < 1e-6 &&
+        Math.abs(clip.duration - clip.sourceEnd) < 1e-6;
+      // One retained waveform and two channel reads. A looped or stretched
+      // use can be much longer than its source, even in a short work.
+      reserve((neutralMix ? complete : Math.ceil(clip.duration * sampleRate)) * 3);
+      return { clip, frames, extra, neutralMix, child, water };
+    });
+    return { project: mix, length, layers };
+  };
+  return { plan: visit(project, 0, [], true), solos };
+}
+
+/** Check frame allocations. Voice-specific DSP limits still apply at render time. */
+export function assertRenderBudget(project: Project, sampleRate = SAMPLE_RATE): void {
+  planRender(project, sampleRate);
+}
+
 export function renderProject(
   project: Project,
   sampleRate = SAMPLE_RATE,
 ): RenderResult {
-  if (!Number.isFinite(sampleRate) || sampleRate < 100 || sampleRate > 192000)
-    throw Error("error.renderBudget");
-  const solos: string[][] = [];
-  const visit = (p: Project, path: string[] = [], depth = 0) => {
-    if (depth > MAX_COMPOSITION_DEPTH) throw Error("error.renderBudget");
-    for (const l of p.inputs)
-      if (!l.muted) {
-        const own = [...path, l.id];
-        if (l.solo) solos.push(own);
-        if (l.player.mix) visit(l.player.mix, own, depth + 1);
-      }
-  };
-  visit(project);
-  return renderNested(project, sampleRate, 0, {
-    inputs: 0,
-    frames: 0,
-    synthOperations: 0,
-    stack: new Set(),
-    solos,
-  });
+  const { plan, solos } = planRender(project, sampleRate);
+  return renderNested(plan, sampleRate, 0, { synthOperations: 0, solos });
 }
 function renderNested(
-  project: Project,
+  plan: MixPlan,
   sampleRate: number,
   depth: number,
-  context: {
-    inputs: number;
-    frames: number;
-    synthOperations: number;
-    solos: string[][];
-    stack: Set<Project>;
-  },
+  context: { synthOperations: number; solos: string[][] },
   path: string[] = [],
   absoluteStart = 0,
 ): RenderResult {
-  if (depth > MAX_COMPOSITION_DEPTH || context.stack.has(project))
-    throw Error("Invalid nested audio");
-  context.stack.add(project);
-  const resolved = resolveControls(project);
+  const { project, length } = plan;
   const reserveSynthOperations = (operations: number) => {
     context.synthOperations += operations;
     if (context.synthOperations > 60_000_000) throw Error("error.renderBudget");
   };
-  const estimate = (p: Project, level = 0): number => {
-    if (level > MAX_COMPOSITION_DEPTH) throw Error("error.renderBudget");
-    const seconds =
-      Math.max(
-        p.duration,
-        ...p.inputs.map(
-          (l) =>
-            l.start +
-            l.duration,
-        ),
-      ) + mixTail(p);
-    if (
-      !Number.isFinite(seconds) ||
-      seconds * sampleRate * 4 > MAX_RENDER_SAMPLES
-    )
-      throw Error("error.renderBudget");
-    return seconds;
-  };
-  const length = Math.max(
-    1,
-    Math.ceil(
-      (depth === 0 ? project.duration : estimate(resolved)) * sampleRate,
-    ),
-  );
-  context.frames += length * 4;
-  if (!Number.isFinite(context.frames) || context.frames > MAX_RENDER_SAMPLES)
-    throw Error("error.renderBudget");
   const left = new Float32Array(length),
     right = new Float32Array(length),
     inputs: Record<string, Float32Array> = Object.create(null),
@@ -115,64 +130,12 @@ function renderNested(
     processedLayers: Record<string, Float32Array> = Object.create(null);
   let tailLimited = false;
   let usedLength = Math.round(project.duration * sampleRate);
-  const append = (
-    clip: (typeof project.inputs)[number],
-    inputL: Float32Array,
-    inputR: Float32Array,
-    raw: Float32Array,
-  ) => {
-    const base = inputL.length;
-    context.frames += base * 3;
-    if (!Number.isFinite(context.frames) || context.frames > MAX_RENDER_SAMPLES)
-      throw Error("error.renderBudget");
-    const l = new Float32Array(base),
-      r = new Float32Array(base);
-    l.set(inputL);
-    r.set(inputR);
-    const end = l.length;
-    const key = JSON.stringify([...path, clip.id]);
-    inputs[key] = raw;
-    // Keep the complete audible result for timeline bodies and their effect tails.
-    processedLayers[key] = Float32Array.from(
-      { length: Math.max(raw.length, end) },
-      (_, i) =>
-        Math.abs(l[i] ?? 0) >= Math.abs(r[i] ?? 0) ? (l[i] ?? 0) : (r[i] ?? 0),
-    );
-    if (!path.length) inputs[clip.id] = raw;
-    tails[key] = Math.max(0, end / sampleRate - clip.duration);
-    if (!path.length) tails[clip.id] = tails[key];
-    const offset =
-      Math.round((absoluteStart + clip.start) * sampleRate) -
-      Math.round(absoluteStart * sampleRate);
-    const own = [...path, clip.id];
-    const audible =
-      !context.solos.length ||
-      context.solos.some(
-        (s) =>
-          s.every((id, i) => own[i] === id) ||
-          own.every((id, i) => s[i] === id),
-      );
-    if (!clip.muted && audible)
-      usedLength = Math.max(usedLength, Math.min(length, offset + end));
-    if (!clip.muted && audible)
-      for (let i = 0; i < end && i + offset < length; i++) {
-        left[i + offset] += l[i];
-        right[i + offset] += r[i];
-      }
-  };
-  for (const clip of resolved.inputs) {
+  for (const step of plan.layers) {
+    const { clip, frames: n, extra, neutralMix } = step;
     const layer = {
       ...clip,
       duration: clip.player.duration ?? clip.duration,
     };
-    if (++context.inputs > MAX_TOTAL_LAYERS)
-      throw Error("Too many sound inputs");
-    if (layer.player.type === "composition" && !layer.player.mix)
-      throw Error("Missing nested audio");
-    const n = Math.round(layer.duration * sampleRate);
-    context.frames += n * 5 + Math.ceil(clip.duration * sampleRate) * 5;
-    if (!Number.isFinite(context.frames) || context.frames > MAX_RENDER_SAMPLES)
-      throw Error("error.renderBudget");
     const sourceLeft = new Float32Array(n),
       sourceRight = new Float32Array(n);
     const noise = rng(layer.player.noiseSeed);
@@ -194,24 +157,17 @@ function renderNested(
     const asset = layer.player.assetId
       ? project.assets[layer.player.assetId]
       : null;
-    const child =
-      layer.player.type === "composition" && layer.player.mix
-        ? renderNested(
-            resolveControls(layer.player.mix, layer.player.controlValues),
-            sampleRate,
-            depth + 1,
-            context,
-            [...path, layer.id],
-            absoluteStart + layer.start,
-          )
-        : null;
+    const child = step.child
+      ? renderNested(step.child, sampleRate, depth + 1, context,
+          [...path, layer.id], absoluteStart + layer.start)
+      : null;
     if (child) {
       Object.assign(inputs, child.inputs); Object.assign(tails, child.tails);
       Object.assign(processedLayers, child.processedLayers); tailLimited ||= !!child.tailLimited;
     }
     // Water uses the same bounded expression layers and stereo mix as its study project.
-    const water = isWaterScene(layer.player.type)
-      ? renderNested(waterProject(layer.player.type, layer.player.water, layer.player.noiseSeed), sampleRate, 0, context, [...path, layer.id])
+    const water = step.water
+      ? renderNested(step.water, sampleRate, 0, context, [...path, layer.id])
       : null;
     const performance =
       layer.player.type === "instrument" && layer.player.score
@@ -251,22 +207,6 @@ function renderNested(
         : null;
     const sourceRate =
       child || performance ? sampleRate : (asset?.sampleRate ?? sampleRate);
-    const offset = Math.round(layer.start * sampleRate),
-      pan = ((layer.pan + 1) * Math.PI) / 4,
-      pl =
-        layer.player.type === "composition" ||
-        layer.player.type === "instrument"
-          ? layer.pan <= 0
-            ? 1
-            : Math.cos((layer.pan * Math.PI) / 2)
-          : Math.cos(pan),
-      pr =
-        layer.player.type === "composition" ||
-        layer.player.type === "instrument"
-          ? layer.pan >= 0
-            ? 1
-            : Math.cos((-layer.pan * Math.PI) / 2)
-          : Math.sin(pan);
     const hasNaturalResponse = layer.player.type === "composition" || layer.player.type === "instrument" || !!physical || !!water;
     const monoSource = !!physical || (layer.player.type === "synth" && !sc);
     for (let i = 0; i < n; i++) {
@@ -344,10 +284,8 @@ function renderNested(
     }
     // Effects belong to the child. Render its complete output before the parent reads it.
     const sourceLength = child ? child.left.length : n;
-    const extra = Math.ceil(effectTail(layer.player.effects) * sampleRate);
-    context.frames += (sourceLength + extra) * 2;
-    if (context.frames > MAX_RENDER_SAMPLES) throw Error('error.renderBudget');
-    const completeL = new Float32Array(sourceLength + extra), completeR = new Float32Array(sourceLength + extra);
+    const completeL = child || extra ? new Float32Array(sourceLength + extra) : sourceLeft;
+    const completeR = child || extra ? new Float32Array(sourceLength + extra) : sourceRight;
     if (child) {
       // Fade the mixed child output, retaining its own envelopes and effect tails.
       for (let i = 0; i < sourceLength; i++) {
@@ -358,7 +296,7 @@ function renderNested(
         completeL[i] = child.left[i] * layer.player.level * fade;
         completeR[i] = child.right[i] * layer.player.level * fade;
       }
-    } else { completeL.set(sourceLeft); completeR.set(sourceRight); }
+    } else if (extra) { completeL.set(sourceLeft); completeR.set(sourceRight); }
     if (layer.player.effects) processEffects(completeL, completeR, sampleRate, layer.player.effects);
     if (extra && Math.max(Math.abs(completeL.at(-1)!), Math.abs(completeR.at(-1)!)) >= 0.001) {
       tailLimited = true;
@@ -368,9 +306,23 @@ function renderNested(
         completeL[i] *= fade; completeR[i] *= fade;
       }
     }
-    const neutralMix = !!child && !clip.loop && !clip.reverse && clip.speed === 1 && clip.sourceStart === 0 && Math.abs(clip.sourceEnd - playerDuration(clip.player)) < 1e-6 && Math.abs(clip.duration - clip.sourceEnd) < 1e-6;
     const outputLength = neutralMix ? completeL.length : Math.round(clip.duration * sampleRate);
-    const audio = new Float32Array(outputLength), clipLeft = new Float32Array(outputLength), clipRight = new Float32Array(outputLength);
+    const audio = new Float32Array(outputLength);
+    const own = [...path, clip.id];
+    const key = JSON.stringify(own);
+    // Both timeline views use the same peak channel after processing, including tails.
+    processedLayers[key] = inputs[key] = audio;
+    tails[key] = Math.max(0, outputLength / sampleRate - clip.duration);
+    if (!path.length) {
+      inputs[clip.id] = audio;
+      tails[clip.id] = tails[key];
+    }
+    const offset = Math.round((absoluteStart + clip.start) * sampleRate) -
+      Math.round(absoluteStart * sampleRate);
+    const audible = !clip.muted && (!context.solos.length || context.solos.some(
+      s => s.every((id, i) => own[i] === id) || own.every((id, i) => s[i] === id),
+    ));
+    if (audible) usedLength = Math.max(usedLength, Math.min(length, offset + outputLength));
     const read = (channel: Float32Array, pos: number) => {
       const frame = Math.round(pos);
       if (Math.abs(pos - frame) <= Number.EPSILON * Math.max(1, Math.abs(pos)) * 8) pos = frame;
@@ -389,10 +341,15 @@ function renderNested(
       const stereo = !!water || clip.player.type === 'composition' || clip.player.type === 'instrument';
       const leftPan = stereo ? (panValue <= 0 ? 1 : Math.cos(panValue * Math.PI / 2)) : Math.cos((panValue + 1) * Math.PI / 4);
       const rightPan = stereo ? (panValue >= 0 ? 1 : Math.cos(-panValue * Math.PI / 2)) : Math.sin((panValue + 1) * Math.PI / 4);
-      const l = read(completeL, pos) * gain * leftPan, r = read(completeR, pos) * gain * rightPan;
-      clipLeft[i] = l; clipRight[i] = r; audio[i] = Math.abs(l) >= Math.abs(r) ? l : r;
+      // Keep the original Float32 clip rounding while summing directly into the mix.
+      const l = Math.fround(read(completeL, pos) * gain * leftPan);
+      const r = Math.fround(read(completeR, pos) * gain * rightPan);
+      audio[i] = Math.abs(l) >= Math.abs(r) ? l : r;
+      if (audible && offset + i < length) {
+        left[offset + i] += l;
+        right[offset + i] += r;
+      }
     }
-    append(clip, clipLeft, clipRight, audio);
   }
   if (project.echo > 0) {
     const delay = Math.round(0.135 * sampleRate);
@@ -426,10 +383,9 @@ function renderNested(
     sum += left[i] ** 2 + right[i] ** 2;
     peak = Math.max(peak, Math.abs(left[i]), Math.abs(right[i]));
   }
-  context.stack.delete(project);
   return {
-    left: left.slice(0, finalLength),
-    right: right.slice(0, finalLength),
+    left: finalLength === length ? left : left.slice(0, finalLength),
+    right: finalLength === length ? right : right.slice(0, finalLength),
     sampleRate,
     peak,
     sourcePeak,

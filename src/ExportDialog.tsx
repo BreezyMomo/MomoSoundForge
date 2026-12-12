@@ -12,6 +12,7 @@ import {
   Input,
   Checkbox,
 } from "@momo/workbench/react";
+import { AudioLines, Check, Repeat2 } from "lucide-react";
 import { Range } from "./Inspector";
 import { t } from "./i18n";
 import type { Project } from "./model";
@@ -19,10 +20,12 @@ import { barCount, projectTempo } from "./projectTempo";
 import { Waveform } from "./Waveform";
 import {
   EXPORT_FORMATS,
+  loopDurationSeconds,
   type ExportSettings,
   type ExportFormat,
   type ExportResult,
 } from "./exportAudio";
+import "./rangeControls.css";
 
 export function ExportDialog({
   open,
@@ -58,6 +61,13 @@ export function ExportDialog({
   const region = project.loopRegion;
   const tempo = projectTempo(project);
   const loopOnly = settings.loopOnly && !!region;
+  const rangeLabel = (seconds: number) => {
+    const time = t("range.seconds", Number(seconds.toFixed(3)));
+    return tempo ? time + " · " + t("music.bars", barCount(seconds, tempo)) : time;
+  };
+  const loopSeconds = region && loopDurationSeconds(region);
+  const outputSeconds = output && !preparing && !preparationError
+    ? output.left.length / output.sampleRate : undefined;
   const silent = !!output && !preparing && !preparationError && output.peak === 0;
   return (
     <Dialog
@@ -74,8 +84,66 @@ export function ExportDialog({
       >
         <DialogHeader>
           <DialogTitle>{t("pro.export")}</DialogTitle>
-          <DialogDescription>{project.name}</DialogDescription>
+          <DialogDescription>
+            {project.name}
+            {!region && " · " + t("editor.durationSummary", Number(project.duration.toFixed(3)))}
+          </DialogDescription>
         </DialogHeader>
+        {region && loopSeconds !== undefined && (
+          <div className="export-range">
+            <div className="export-range-options" role="group" aria-label={t("range.export")}>
+              <Button id="export-full" variant={!loopOnly ? "secondary" : "outline"}
+                aria-pressed={!loopOnly} disabled={busy}
+                onClick={() => loopOnly && onSettings({ ...settings, loopOnly: false })}>
+                <AudioLines aria-hidden="true" />
+                <span>
+                  <strong>{t("range.full")}</strong>
+                  <span>{rangeLabel(project.duration)}</span>
+                </span>
+                {!loopOnly && <Check className="export-range-check" aria-hidden="true" />}
+              </Button>
+              <Button id="export-loopOnly" variant={loopOnly ? "secondary" : "outline"}
+                aria-pressed={loopOnly} disabled={busy}
+                onClick={() => !loopOnly && onSettings({ ...settings, loopOnly: true })}>
+                <Repeat2 aria-hidden="true" />
+                <span>
+                  <strong>{t("range.loop")}</strong>
+                  <span>{rangeLabel(loopSeconds)}</span>
+                </span>
+                {loopOnly && <Check className="export-range-check" aria-hidden="true" />}
+              </Button>
+            </div>
+            {region.crossfade > 0 && <p className="wb:text-muted-foreground">
+              {t("range.overlap", Number((region.end - region.start).toFixed(3)),
+                Number(region.crossfade.toFixed(3)), Number(loopSeconds.toFixed(3)))}
+            </p>}
+          </div>
+        )}
+        {preparing && <p className="export-range-pending" role="status">{t("export.preparing")}</p>}
+        {preparationError && <p role="alert">{t(preparationError)}</p>}
+        {output && outputSeconds !== undefined && (
+          <section className="export-preview" aria-label={t("export.result")}>
+            <div role="status">
+              <strong>{t("export.duration", outputSeconds.toFixed(3))}</strong>
+              {tempo && <span> · {t("music.bars", barCount(outputSeconds, tempo))}</span>}
+            </div>
+            <Waveform
+              data={output.left}
+              right={output.right}
+              label={t("export.result")}
+            />
+            {output.exportInfo && output.exportInfo.silenceSeconds > 0 && (
+              <p className="wb:text-muted-foreground">
+                {t(
+                  "export.durationParts",
+                  output.exportInfo.audioSeconds.toFixed(3),
+                  output.exportInfo.silenceSeconds.toFixed(3),
+                )}
+              </p>
+            )}
+            {output.tailLimited && <p>{t("tree.tailLimited")}</p>}
+          </section>
+        )}
         <fieldset disabled={busy} className="export-fields">
           <FieldGroup className="sound-export-grid">
             <Field>
@@ -148,23 +216,13 @@ export function ExportDialog({
           </FieldGroup>
           <FieldGroup className="sound-option-fields">
             {(
-              ["preserveTail", "trimSilence", "normalize", "loopOnly"] as const
+              ["preserveTail", "trimSilence", "normalize"] as const
             ).map((key) => (
               <Field key={key} orientation="horizontal" className="wb:w-auto">
                 <Checkbox
                   id={"export-" + key}
-                  checked={
-                    settings[key] &&
-                    (key !== "loopOnly" || !!region) &&
-                    (!(key === "trimSilence" || key === "preserveTail") ||
-                      !loopOnly)
-                  }
-                  disabled={
-                    busy ||
-                    (key === "loopOnly" && !region) ||
-                    (loopOnly &&
-                      (key === "trimSilence" || key === "preserveTail"))
-                  }
+                  checked={settings[key] && (!loopOnly || key === "normalize")}
+                  disabled={busy || (loopOnly && key !== "normalize")}
                   onCheckedChange={(checked) =>
                     onSettings({ ...settings, [key]: checked })
                   }
@@ -189,40 +247,13 @@ export function ExportDialog({
           )}
         </fieldset>
         <p className="wb:text-muted-foreground">
-          {t(loopOnly ? "export.loopRangeHint" : "export.rangeHint")}
-        </p>
-        {preparing && <p role="status">{t("export.preparing")}</p>}
-        {preparationError && <p role="alert">{t(preparationError)}</p>}
-        {output && !preparing && (
-          <section className="export-preview" aria-label={t("export.result")}>
-            <strong>
-              {t(
-                "export.duration",
-                (output.left.length / output.sampleRate).toFixed(3),
-              )}
-            </strong>
-            {tempo && <span> · {t("music.bars", barCount(output.left.length / output.sampleRate, tempo))}</span>}
-            <Waveform
-              data={output.left}
-              right={output.right}
-              label={t("export.result")}
-            />
-            {output.exportInfo && (
-              <p className="wb:text-muted-foreground">
-                {t(
-                  "export.durationParts",
-                  output.exportInfo.audioSeconds.toFixed(3),
-                  output.exportInfo.silenceSeconds.toFixed(3),
-                )}
-              </p>
-            )}
-            {output.tailLimited && <p>{t("tree.tailLimited")}</p>}
-          </section>
-        )}
-        <p className="wb:text-muted-foreground">
           {t("export.hint." + settings.format)}
         </p>
-        <p className="wb:text-muted-foreground">{t("pro.exportHelp")}</p>
+        <details className="export-range-help wb:text-muted-foreground">
+          <summary>{t("range.exportDetails")}</summary>
+          <p>{t(loopOnly ? "export.loopRangeHint" : "export.rangeHint")}</p>
+          <p>{t("pro.exportHelp")}</p>
+        </details>
         {encodingStatus && <p role="status">{t(encodingStatus)}</p>}
         {silent && <p id="export-silent-notice" role="status" className="export-silent-notice">
           {t("export.silentNotice")}
@@ -252,7 +283,7 @@ export function ExportDialog({
             {t("export.pack", variationCount)}
           </Button>
         </div>
-        {output && (
+        {output && outputSeconds !== undefined && (
           <p className="wb:text-muted-foreground">
             {t(
               "pro.outputInfo",

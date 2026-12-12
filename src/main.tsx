@@ -9,6 +9,7 @@ import { appearance } from "./AppearancePreferences";
 import { language, t } from "./i18n";
 import "./style.css";
 import "./workbench-controls.css";
+import "./arrangement.css";
 createRoot(document.getElementById("root")!).render(
   <WorkbenchProvider
     appearance={appearance}

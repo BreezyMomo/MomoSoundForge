@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderProject } from "../src/engine";
-import { DEFAULT_EXPORT, exportWav, renderExport } from "../src/exportAudio";
+import { DEFAULT_EXPORT, exportWav, loopDurationSeconds, renderExport } from "../src/exportAudio";
 import { makeComposition, makeLayer, makeProject, parseProject, projectDocument } from "../src/model";
 import { barCount, projectTempo, setProjectTempo } from "../src/projectTempo";
 import { packProject, unpackProject } from "../src/resourcePackage";
@@ -10,6 +10,15 @@ import { definitionProject } from "../src/soundDefinitions";
 import { createStarterVoice } from "../src/phraseEditing";
 
 describe("arrangement tempo", () => {
+  it("preserves the number of bars in the audible cycle, including a non-zero start and overlap", () => {
+    const work = { ...villageProject(), bpm: 120, duration: 37, loopRegion: { start: 2, end: 34.25, crossfade: 0.25 } };
+    for (const bpm of [110, 115, 144]) {
+      const changed = setProjectTempo(work, bpm);
+      expect(changed.loopRegion!.start).toBeCloseTo(240 / bpm);
+      expect(barCount(loopDurationSeconds(changed.loopRegion!), bpm)).toBe(16);
+      expect(setProjectTempo(changed, 120).loopRegion!.crossfade).toBeCloseTo(0.25);
+    }
+  });
   it("keeps beats, seeks and loop boundaries aligned across grouped tracks, save and export", async () => {
     const work = villageProject();
     const grouped = { ...work, inputs: [makeComposition(work)], loopRegion: { start: 0, end: work.duration, crossfade: 0.02 } };

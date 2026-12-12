@@ -13,12 +13,12 @@ import {
   type LayerValue,
 } from "./model";
 import { patchLayer, type LayerPatch } from "./model";
-import { PHRASE_BEATS, writePhrase } from './phraseEditing';
+import { writePhrase } from './phraseEditing';
+import { phraseAtCue, phraseTimes, type PhrasePosition } from "./phraseAudition";
 import { parameterPreviewId, shouldLoopPlayback } from './playback';
 import { setAutoAuditionPreference, useAutoAuditionPreference } from './autoAuditionPreference';
 import { AutoAuditionToggle } from './AutoAuditionToggle';
 import { useParameterAudition } from './useParameterAudition';
-import { scoreBeatAtTime, scoreTimeAtBeat } from './noteEditing';
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
@@ -38,6 +38,8 @@ import { renderExport } from "./exportPipeline";
 import { flushSync } from "react-dom";
 import { VideoReferencePanel } from "./VideoReferencePanel";
 import { appendInstrumentNode } from "./instrumentNode";
+import { assertRenderBudget } from "./engine";
+import type { TrackHeight } from "./trackLayout";
 import { TreeTimeline } from "./TreeTimeline";
 import { LayerToolbar } from "./LayerToolbar";
 import { SoundPolish } from "./SoundPolish";
@@ -65,6 +67,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines,
+  Film,
   Play,
   Square,
   Undo2,
@@ -122,6 +125,7 @@ import { reconcileAdvanced, boundControl, resolveControls } from "./advanced";
 import { boundedSelection } from "./timeline";
 import {
   readExportSettings,
+  settingsForExportDialog,
   contentRange,
   type ExportResult,
   audioResult,
@@ -137,6 +141,20 @@ import {
   isEditorDraftId,
 } from "./storage";
 import { language, t, useLanguage } from "./i18n";
+const trackHeightKey = "momo-sound-forge:track-height:v1";
+function readTrackHeight(): TrackHeight | undefined {
+  try {
+    const value = localStorage.getItem(trackHeightKey);
+    if (value === "compact" || value === "normal" || value === "detailed") return value;
+  } catch { /* Local preferences are optional. */ }
+}
+
+function renderErrorKey(error: unknown) {
+  const key = error instanceof Error ? error.message : "";
+  return ["error.renderBudget", "error.scRuntime", "error.soundFontRuntime", "error.scVersion", "error.scSignal", "error.sampleUnavailable"].includes(key)
+    ? key : "error.render";
+}
+
 type Variation = { project: Project; result: RenderResult };
 const defaultProject = () => makeProject(t("file.untitled"));
 function mappedMacroSettings(project: Project) {
@@ -223,13 +241,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       key: string;
       values: unknown[];
     } | null>(null);
-  const [rendered, setRendered] = useState<{
-      project: Project;
-      result: RenderResult;
-      original: RenderResult;
-      target: string;
-    } | null>(null),
-    [renderFailed, setRenderFailed] = useState(false);
+  const [rendered, setRendered] = useState<{ project: Project; result: RenderResult } | null>(null);
+  const [failure, setFailure] = useState<{ project: Project; key: string }>();
+  const renderError = failure?.project === history.project ? failure.key : undefined;
+  const [renderAttempt, setRenderAttempt] = useState(0);
+  const [rejectedTempo, setRejectedTempo] = useState<number>();
+  const [heightPreference, setHeightPreference] = useState(readTrackHeight);
+  const setTrackHeight = (height: TrackHeight) => {
+    setHeightPreference(height);
+    try { localStorage.setItem(trackHeightKey, height); } catch { /* Keep this session's choice. */ }
+  };
   const [playing, setPlaying] = useState<string | null>(null),
     [pendingPlayback, setPendingPlayback] = useState<string | null>(null),
     [loop, setLoop] = useState(false),
@@ -240,7 +261,19 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const { queue: queueAudition, cancel: cancelAudition } = useParameterAudition();
   const [workAudition, setWorkAudition] = useState<{project: Project; signal: AbortSignal} | null>(null);
   const [originalAudition, setOriginalAudition] = useState(false);
-  useEffect(() => setOriginalAudition(false), [project, selected]);
+  const compareTarget = nodeKey({ path: context.path, id: selected });
+  const [comparison, setComparison] = useState<{ project: Project; target: string; audio: RenderResult }>();
+  const comparing = useRef<AbortController | null>(null);
+  const [preparingComparison, setPreparingComparison] = useState(false);
+  useEffect(() => {
+    setOriginalAudition(false);
+    setPreparingComparison(false);
+    setComparison(undefined);
+    return () => {
+      comparing.current?.abort();
+      comparing.current = null;
+    };
+  }, [history.project, compareTarget]);
   const [encodingStatus, setEncodingStatus] = useState("");
   const encodedCache = useRef<{
     project: Project;
@@ -668,52 +701,24 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }, [history.project, ready, persistDraft]);
   useEffect(() => {
     if (!ready) return;
-    let cancelled = false;
-    setRenderFailed(false);
+    setFailure(undefined);
+    setRejectedTempo(undefined);
+    // Selection only changes which part can be compared, never the main waveform.
+    if (rendered?.project === history.project) return;
     const abort = new AbortController();
-    const timer = setTimeout(
-      () => {
-        renderer
-          .current!.render(history.project, abort.signal)
-          .then(async (result) => {
-            if (cancelled) return;
-            const original = selected
-              ? await renderer.current!.render(
-                  beforeSoundPolish(history.project, {
-                    path: context.path,
-                    id: selected,
-                  }),
-                  abort.signal,
-                )
-              : result;
-            const frames = Math.max(result.left.length, original.left.length);
-            if (!cancelled)
-              setRendered({
-                project: history.project,
-                result: padAudition(result, frames),
-                original: padAudition(original, frames),
-                target: nodeKey({ path: context.path, id: selected }),
-              });
-          })
-          .catch((error) => {
-            if (!cancelled) {
-              setRenderFailed(true);
-              flash(
-                ["error.renderBudget","error.scRuntime","error.soundFontRuntime","error.scVersion","error.scSignal"].includes(error?.message)
-                  ? error.message
-                  : "error.render",
-              );
-            }
-          });
-      },
-      history.project.duration > 10 ? 180 : 90,
-    );
+    const timer = setTimeout(async () => {
+      try {
+        const result = await renderer.current!.render(history.project, abort.signal);
+        if (!abort.signal.aborted) setRendered({ project: history.project, result });
+      } catch (error) {
+        if (!abort.signal.aborted) setFailure({ project: history.project, key: renderErrorKey(error) });
+      }
+    }, history.project.duration > 10 ? 180 : 90);
     return () => {
-      cancelled = true;
       abort.abort();
       clearTimeout(timer);
     };
-  }, [history.project, selected, JSON.stringify(context.path), ready, flash]);
+  }, [history.project, ready, renderAttempt]);
   useEffect(() => {
     if (selected && !project.inputs.some((l) => l.id === selected))
       setSelected(project.inputs[0]?.id ?? "");
@@ -812,12 +817,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   useEffect(() => {
     if (!workAudition) return;
     const {project: edited, signal} = workAudition;
-    if (!signal.aborted && edited === history.project && !renderFailed) {
+    if (!signal.aborted && edited === history.project && !renderError) {
       if (!result) return;
       void play(result, parameterPreviewId, false, signal);
     }
     setWorkAudition(null);
-  }, [workAudition, history.project, result, renderFailed, play]);
+  }, [workAudition, history.project, result, renderError, play]);
   function auditionAfterEdit(address?: NodeAddress, note?: NoteEvent) {
     if (!autoAudition || !ready || ioBusy || !player.current) return;
     // Unlock audio during the actual input gesture; playback waits for the committed edit.
@@ -841,30 +846,27 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     if (activePlaybackRef.current === parameterPreviewId || pendingPlaybackRef.current === parameterPreviewId) stop();
     else cancelAudition();
   }, [autoAudition, cancelAudition, stop]);
-  const comparisonReady =
-    !!result &&
-    rendered?.target === nodeKey({ path: context.path, id: selected });
-  const auditionResult =
-    originalAudition && comparisonReady ? rendered.original : result;
-  // Keep the last waveform during edits, but never use it for playback/export.
-  // Unrelated documents have new node IDs and must not inherit this preview.
-  const sharesNode = (nodes: PlayerInput[], previous: Set<string>): boolean =>
-    nodes.some(
-      (node) =>
-        previous.has(node.id) ||
-        (node.player.mix &&
-          sharesNode(node.player.mix.inputs, previous)),
-    );
-  const previousIds = new Set<string>();
-  const collectIds = (nodes: PlayerInput[]) =>
-    nodes.forEach((node) => {
-      previousIds.add(node.id);
-      if (node.player.mix) collectIds(node.player.mix.inputs);
-    });
-  if (rendered) collectIds(rendered.project.inputs);
-  const displayResult =
-    auditionResult ??
-    (sharesNode(history.project.inputs, previousIds) ? rendered?.result : null);
+  const beforeAudio = comparison?.project === history.project && comparison.target === compareTarget
+    ? comparison.audio : undefined;
+  const listeningBefore = !!result && originalAudition && !!beforeAudio;
+  const auditionResult = listeningBefore ? beforeAudio : result;
+  // Only retain an old waveform when it belongs to the same work and time scale.
+  // Stale buffers are never available for playback or export.
+  const displayResult = useMemo(() => {
+    if (auditionResult || !rendered || rendered.project.duration !== history.project.duration)
+      return auditionResult;
+    const previousIds = new Set<string>();
+    const collect = (nodes: PlayerInput[]) => {
+      for (const { id, player } of nodes) {
+        previousIds.add(id);
+        if (player.mix) collect(player.mix.inputs);
+      }
+    };
+    const sharesNode = (nodes: PlayerInput[]): boolean =>
+      nodes.some(({ id, player }) => previousIds.has(id) || !!player.mix && sharesNode(player.mix.inputs));
+    collect(rendered.project.inputs);
+    return sharesNode(history.project.inputs) ? rendered.result : null;
+  }, [auditionResult, rendered, history.project]);
   const phrasePlaybackStart = useRef(0);
   const transportCue = playing?.startsWith("phrase-preview-")
     ? phrasePlaybackStart.current + progress * playbackDuration.current : cue;
@@ -872,21 +874,36 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const layerTimelineDuration = timelineScope.project.duration;
   const layerTimelineCue = timeAtPath(history.project, timelineScope.path, transportCue) ?? -1;
   const selectedScopeCue = timeAtPath(history.project, context.path, cue) ?? 0;
-  const comparePolish = (original: boolean) => {
-    if (
-      !result ||
-      !rendered ||
-      !comparisonReady ||
-      original === originalAudition
-    )
-      return;
+  const comparePolish = async (original: boolean) => {
+    if (!result || comparing.current || original === listeningBefore) return;
+    let originalMix = beforeAudio;
+    if (original && !originalMix) {
+      const controller = new AbortController();
+      comparing.current = controller;
+      setPreparingComparison(true);
+      try {
+        const before = beforeSoundPolish(history.project, { path: context.path, id: selected });
+        const audio = await renderer.current!.render(before, controller.signal);
+        if (controller.signal.aborted) return;
+        originalMix = padAudition(audio, result.left.length);
+        setComparison({ project: history.project, target: compareTarget, audio: originalMix });
+      } catch (error) {
+        if (!controller.signal.aborted) flash(renderErrorKey(error));
+        return;
+      } finally {
+        if (comparing.current === controller) {
+          comparing.current = null;
+          setPreparingComparison(false);
+        }
+      }
+    }
     setOriginalAudition(original);
     // Both buffers are ready: replace playback at the current cursor, without changing the project.
     if (
       activePlaybackRef.current === "main" ||
       pendingPlaybackRef.current === "main"
     )
-      void play(original ? rendered.original : result, "main", true);
+      void play(original ? originalMix! : result, "main", true);
     else if (activePlaybackRef.current?.startsWith("node-")) {
       const address = { path: context.path, id: selected };
       if (activePlaybackRef.current === `node-${nodeKey(address)}`) {
@@ -957,7 +974,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     const listener = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement,
         typing =
-          target instanceof HTMLInputElement ||
+          (target instanceof HTMLInputElement && target.type !== 'range') ||
           target instanceof HTMLTextAreaElement ||
           target instanceof HTMLSelectElement ||
           target.isContentEditable;
@@ -1001,6 +1018,20 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const expandedTrack = selectedLayer?.player.score && gridLocation.key === nodeKey({path:context.path,id:selected}) ? gridLocation.key : "";
   const inspectingNote = !!expandedTrack && !!selectedLayer?.player.score?.notes.some(n => n.id === selectedNote);
   const tempo = projectTempo(history.project);
+  const arrangement = !!expandedTrack || (tempo !== undefined && history.project.inputs.length > 1);
+  const trackHeight = heightPreference ?? (arrangement ? "compact" : "normal");
+  function changeTempo(value: number) {
+    if (value === tempo) return;
+    try {
+      const next = setProjectTempo(history.project, value);
+      assertRenderBudget(next);
+      editRoot(p => p === history.project ? next : p, "work-tempo");
+      auditionAfterEdit();
+    } catch (error) {
+      if (renderErrorKey(error) === "error.renderBudget") setRejectedTempo(value);
+      else flash("score.invalid");
+    }
+  }
   const navigate = (path: string[]) => {
     stop();
     scopeEpoch.current++;
@@ -1078,7 +1109,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const previewNode = (address: NodeAddress) => {
     const isolated = isolatedNode(rootCurrent.current, address);
     if (
-      originalAudition &&
+      listeningBefore &&
       nodeKey(address) === nodeKey({ path: context.path, id: selected })
     )
       isolated.inputs[0].player.effects = bypassEffects(isolated.inputs[0].player.effects);
@@ -1216,35 +1247,28 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     treeSelect(address);
     const layer = nodeParent(rootCurrent.current,address.path).inputs.find(l=>l.id===address.id);
     const localTime = timeAtPath(rootCurrent.current,address.path,cue);
-    let target = beat ?? (layer?.player.score && localTime !== undefined && localTime !== null &&
-      localTime >= layer.start && localTime < layer.start + layer.duration ? scoreBeatAtTime(layer,localTime) : 0);
-    if (beat === undefined && layer?.player.score) {
-      const score = layer.player.score;
-      const firstBeat = layer.sourceStart * score.bpm / 60;
-      const lastBeat = layer.sourceEnd * score.bpm / 60;
-      const notes = score.notes.filter(n => n.start < lastBeat && n.start + n.duration > firstBeat);
-      if (notes.length && !notes.some(n => n.start + n.duration > target && n.start < target + PHRASE_BEATS)) {
-        const nearest = notes.reduce((a,b) => Math.abs(a.start - target) <= Math.abs(b.start - target) ? a : b);
-        target = Math.max(firstBeat, nearest.start);
-      }
-    }
-    expandTrack(address,Math.max(0,target));
+    const target = beat ?? (layer && phraseAtCue(layer, localTime)?.start) ?? 0;
+    expandTrack(address, Math.max(0, target));
   }
-  function chooseNoteVoice(address: NodeAddress,voiceId?:string,editInitial = false, phrase?: {start: number; cycleOffset: number}) {
+  function chooseNoteVoice(address: NodeAddress, voiceId?: string, editInitial = false, phrase?: PhrasePosition) {
     treeSelect(address);
     const base=rootCurrent.current, parent=nodeParent(base,address.path);
     const layer = parent.inputs.find(l=>l.id===address.id);
     const voices = layer?.player.score?.instruments;
-    const instrument=voices?.find(i=>i.id===voiceId)??voices?.[0];
+    const preferred = voiceId ?? trackPitchViews.current.get(nodeKey(address))?.voiceId;
+    const instrument = voices?.find(i => i.id === preferred) ?? voices?.[0];
     const dependencies=new Set(instrument ? instrumentAssets(instrument) : []);
     const initial=instrument?parseDefinition({schema:'momo.instrument/v1',instrument,assets:Object.fromEntries(Object.entries(parent.assets).filter(([id])=>dependencies.has(id)))}):undefined;
     let phraseRange;
-    if (phrase && layer?.player.score) {
-      const edge = (beat: number) => timeFromPath(base, address.path,
-        clamp(scoreTimeAtBeat(layer, beat) + phrase.cycleOffset, layer.start, layer.start + layer.duration), cue);
-      const a = edge(phrase.start), b = edge(phrase.start + PHRASE_BEATS);
-      const start = Math.max(0, Math.min(a, b)), end = Math.min(base.duration, Math.max(a, b));
-      if (end > start) phraseRange = { start, end };
+    if (layer?.player.score && instrument && !editInitial) {
+      const position = phrase ?? phraseAtCue(layer, timeAtPath(base, address.path, cue), instrument.id);
+      if (position) {
+        const local = phraseTimes(layer, position);
+        const a = timeFromPath(base, address.path, local.start, cue);
+        const b = timeFromPath(base, address.path, local.end, cue);
+        const start = Math.max(0, Math.min(a, b)), end = Math.min(base.duration, Math.max(a, b));
+        if (end - start >= 2 / SAMPLE_RATE) phraseRange = { start, end };
+      }
     }
     setDefinitionEditor({base,path:[...address.path],id:address.id,type:'instrument',instrumentId:instrument?.id,initial,editInitial,phraseRange});
   }
@@ -1408,6 +1432,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         selectionAnchor.current = null;
     }
   };
+  function openExport() {
+    setExportSettings(previous => settingsForExportDialog(previous, history.project, loop));
+    setExportOpen(true);
+  }
   function finalOutput(
     p: Project,
     settings = exportSettings,
@@ -1422,7 +1450,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     )
       return cached.promise;
     const promise = renderExport(p, settings, (project) =>
-      renderer.current!.render(project, signal),
+      rendered?.project === project ? Promise.resolve(rendered.result) : renderer.current!.render(project, signal),
     );
     exportRenderCache.current = { project: p, settings: key, signal, promise };
     promise.catch(() => {
@@ -1518,12 +1546,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     }, "export-preview");
   };
   const auditionLoop = (seam = false) => {
-    if (!result || !history.project.loopRegion) return;
-    const audio = makeLoop(result, history.project.loopRegion);
-    void play(
-      seam ? seamPreview(audio) : audio,
-      seam ? "loop-seam" : "loop-region",
-    );
+    const id = seam ? "loop-seam" : "loop-region";
+    if (playing === id || pendingPlayback === id) return stop();
+    if (!auditionResult || !history.project.loopRegion) return;
+    const audio = makeLoop(auditionResult, history.project.loopRegion);
+    void play(seam ? seamPreview(audio) : audio, id);
   };
   async function openProject(file?: File) {
     if (!file) return;
@@ -1741,9 +1768,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setIoBusy(false);
     }
   }
-  const fullContentEnd = result
-    ? contentRange(history.project, result).tailEnd
-    : history.project.duration;
+  const fullContent = useMemo(() => result ? contentRange(history.project, result) : undefined, [history.project, result]);
+  const fullContentEnd = fullContent?.tailEnd ?? history.project.duration;
   const extendedDuration = Math.max(
     0.1,
     Math.ceil(fullContentEnd * 1000) / 1000,
@@ -1751,6 +1777,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const truncated =
     !!result &&
     fullContentEnd > history.project.duration + 1 / result.sampleRate;
+  const waveStatus = t(renderError ? displayResult ? "editor.lastWaveform" : "editor.renderStopped" : "tree.waveUpdating");
   const compareName = project.inputs.find((l) => l.id === selected)?.name ?? "";
   async function openResourceProject(next: Project, origin?: ResourceOrigin) {
     if (switchingWork.current) return;
@@ -1796,8 +1823,25 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   };
   const library = <SoundLibrary {...resourceProps} saveHost={librarySaveHost}/>;
   const autoPreviewing = playing === parameterPreviewId || pendingPlayback === parameterPreviewId;
+  const inlineArrangement = arrangement && !timelineScope.path.length;
+  const waveformHelp = !auditionResult ? waveStatus : listeningBefore ? t("tree.waveBefore", compareName) : t("tree.waveAfter");
+  const trackTitle = (
+    <div className="layer-title-status">
+      <h2>{timelineScope.path.length
+        ? t("player.localTimeline", timelineScope.breadcrumbs[timelineScope.breadcrumbs.length - 1].name)
+        : t(arrangement ? "editor.arrangement" : "tree.title")}</h2>
+      {arrangement && <span className="track-count">{t("editor.trackCount", timelineScope.project.inputs.length)}</span>}
+      <span className="field-help" role="status" title={waveformHelp}>
+        {!auditionResult ? waveStatus : t(listeningBefore ? "tree.waveBeforeShort" : "tree.waveAfterShort")}
+      </span>
+    </div>
+  );
+  const addMenu = (
+    <AddSoundMenu disabled={ioBusy || !ready || timelineScope.project.inputs.length >= 16}
+      onAdd={action => addSound(action, timelineScope.path)} />
+  );
   const editor = (
-    <div className={expandedTrack ? "editor-content note-focus" : "editor-content"}>
+    <div className={`editor-content${arrangement ? " arrangement" : ""}${expandedTrack ? " note-focus" : ""}`}>
       {timelineScope.path.length > 0 && (
         <div className="composition-navigation">
           <nav aria-label={t("composition.breadcrumbs")}>
@@ -1829,7 +1873,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         </div>
       )}
       <div className="project-heading">
-        <div>
+        <div className="project-identity">
           <span className="eyebrow">
             Momo Sound Forge <span className="version">/ 0.1</span>
           </span>
@@ -1842,6 +1886,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
               onCommit={(v) => editRoot((p) => ({ ...p, name: v }))}
             />
           </h1>
+          {inlineArrangement && trackTitle}
         </div>
         <div className="project-actions">
           <span className="format-label">
@@ -1855,6 +1900,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           <div className="project-action-buttons">
             <Button
               variant="outline"
+              aria-label={t("video.title")}
+              title={t("video.title")}
               onClick={() => {
                 const dock = manager.current;
                 if (!dock) return;
@@ -1862,7 +1909,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 else dock.control([{ action: "preset", preset: "video" }]);
               }}
             >
-              {t("video.title")}
+              <Film size={15} aria-hidden="true" /><span>{t("video.title")}</span>
             </Button>
             <div ref={setLibrarySaveHost} />
           </div>
@@ -1904,13 +1951,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         <span className="transport-spacer" />
         {tempo !== undefined && <label className="work-tempo">
           <span>{t("music.tempo")} <small>BPM</small></span>
-          <WorkbenchNumberInput className="work-tempo-value" label={t("music.tempo")} value={tempo} min={20} max={300} step={1}
-            onValueCommit={value => {
-              if (value === tempo) return;
-              editRoot(p => setProjectTempo(p, value), "work-tempo");
-              auditionAfterEdit();
-            }} />
-          <small>{t("music.bars", barCount(history.project.duration, tempo))}</small>
+          <WorkbenchNumberInput key={rejectedTempo} className="work-tempo-value" label={t("music.tempo")} value={tempo} min={20} max={300} step={1}
+            onValueCommit={changeTempo} />
+          {!history.project.loopRegion && <small>{t("music.bars", barCount(history.project.duration, tempo))}</small>}
         </label>}
         <label className="monitor" title={t("editor.gain")}>
           <Volume2 size={15} />
@@ -1931,16 +1974,25 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           <span>/ {timelineDuration.toFixed(2)} s</span>
         </span>
       </div>
+      {rejectedTempo !== undefined && <div className="render-notice" role="alert">
+        <span>{t("music.tempoBudget", rejectedTempo, tempo)}</span>
+        <Button size="icon-sm" variant="ghost" aria-label={t("action.close")} onClick={() => setRejectedTempo(undefined)}><X size={14} /></Button>
+      </div>}
+      {renderError && <div className="render-notice" role="alert">
+        <span>{t(renderError)}</span>
+        {history.past.length > 0 && <Button size="sm" variant="outline" onClick={undo}><Undo2 size={14} />{t("editor.revertEdit")}</Button>}
+        <Button size="sm" variant="outline" onClick={() => setRenderAttempt(n => n + 1)}>{t("editor.retryRender")}</Button>
+      </div>}
       <div className="mix-area">
         <div className="section-line">
           <span>
             {t("editor.mix")}
-            {originalAudition && ` · ${t("polish.original")}`}
+            {listeningBefore && ` · ${t("polish.original")}`}
           </span>
           <span>
             {auditionResult
               ? `${t("editor.peak")} ${db(auditionResult.peak)} dBFS`
-              : t(renderFailed ? "error.render" : "editor.rendering")}
+              : t(renderError ? "editor.renderStopped" : "editor.rendering")}
           </span>
         </div>
         <PlayheadTimeline
@@ -1979,7 +2031,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                     "editor.headroom",
                     (-20 * Math.log10(auditionResult.gainReduction)).toFixed(1),
                   )
-                : t(auditionResult ? "editor.ready" : "editor.rendering")}
+                : t(auditionResult ? "editor.ready" : renderError ? "editor.renderStopped" : "editor.rendering")}
           </span>
         </div>
         <WaveformTools
@@ -1988,6 +2040,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           ready={!!result}
           busy={!result || ioBusy}
           truncated={truncated}
+          tailOnly={!!fullContent && fullContent.contentEnd <= history.project.duration + 1 / SAMPLE_RATE}
+          renderError={renderError}
+          seamPlaying={playing === "loop-seam" || pendingPlayback === "loop-seam"}
           extendedDuration={extendedDuration}
           tailLimited={!!result?.tailLimited}
           onChange={next => {
@@ -1998,38 +2053,18 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           onSeam={() => auditionLoop(true)}
         />
       </div>
-      <div className="layers-heading">
-        <div className="layer-title-status">
-          <h2>{timelineScope.path.length ? t("player.localTimeline", timelineScope.breadcrumbs[timelineScope.breadcrumbs.length - 1].name) : t("tree.title")}</h2>
-          <span
-            className="field-help"
-            role="status"
-            title={
-              !auditionResult
-                ? t("tree.waveUpdating")
-                : originalAudition && comparisonReady
-                  ? t("tree.waveBefore", compareName)
-                  : t("tree.waveAfter")
-            }
-          >
-            {!auditionResult
-              ? t("tree.waveUpdating")
-              : t(
-                  originalAudition && comparisonReady
-                    ? "tree.waveBeforeShort"
-                    : "tree.waveAfterShort",
-                )}
-          </span>
-        </div>
-        <AddSoundMenu disabled={ioBusy || !ready || nodeParent(history.project, timelineScope.path).inputs.length >= 16}
-          onAdd={action => addSound(action, timelineScope.path)} />
-      </div>
+      {!inlineArrangement && <div className="layers-heading">{trackTitle}{addMenu}</div>}
       <TreeTimeline
+        trackHeight={trackHeight}
+        bpm={projectTempo(timelineScope.project)}
         renderAdd={(path, name) => <AddSoundMenu groupName={name} disabled={ioBusy || !ready || nodeParent(history.project, path).inputs.length >= 16} onAdd={action => addSound(action, path)} />}
         onChooseNoteVoice={chooseNoteVoice}
         renderToolbar={(tools) => (
           <LayerToolbar
             {...tools}
+            trackHeight={trackHeight}
+            onTrackHeight={setTrackHeight}
+            arrangementTools={inlineArrangement ? addMenu : undefined}
             path={context.path}
             ids={selectedIds}
             canResetCrop={
@@ -2058,13 +2093,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             onGroup={wrapCurrent}
             onDelete={() => removeLayers(selectedIds)}
             onMove={(target) => treeMove(context.path, selectedIds, target)}
-            waveformHelp={
-              !auditionResult
-                ? t("tree.waveUpdating")
-                : originalAudition && comparisonReady
-                  ? t("tree.waveBefore", compareName)
-                  : t("tree.waveAfter")
-            }
+            waveformHelp={waveformHelp}
             tailLimited={!!result?.tailLimited}
           >
             <button
@@ -2156,7 +2185,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         ids={selectedIds}
         result={displayResult ?? null}
         beforeKey={
-          originalAudition && comparisonReady
+          listeningBefore
             ? nodeKey({ path: context.path, id: selected })
             : undefined
         }
@@ -2176,8 +2205,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onDeleteSelection={() => removeLayers(selectedIds)}
         onDeleteNode={removeNode}
         onPatch={(address, patch) => {
-          editRoot((root) => editNode(root, address, patch));
-          if (patch.muted !== undefined || patch.solo !== undefined) auditionAfterEdit();
+          editRoot(root => editNode(root, address, patch), patch.gain === undefined ? "" : `track-gain:${nodeKey(address)}`);
+          if (patch.gain !== undefined || patch.muted !== undefined || patch.solo !== undefined) auditionAfterEdit();
         }}
         onTiming={(address, patch, editDuration) =>
           editRoot((root) => {
@@ -2275,7 +2304,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           <button
             className="icon-button"
             disabled={!variations.length || ioBusy}
-            onClick={() => setExportOpen(true)}
+            onClick={openExport}
             aria-label={t("variants.export")}
             title={t("variants.export")}
           >
@@ -2400,7 +2429,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           <button
             className="secondary export-button"
             disabled={!result || ioBusy}
-            onClick={() => setExportOpen(true)}
+            onClick={openExport}
             aria-haspopup="dialog"
           >
             <Download size={16} />
@@ -2500,9 +2529,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                       embedded
                       node={selectedLayer}
                       onChange={(effects) => changeLayer("effects", effects)}
-                      original={originalAudition}
+                      original={listeningBefore}
                       onCompare={comparePolish}
-                      busy={!comparisonReady || ioBusy}
+                      preparing={preparingComparison}
+                      busy={!result || preparingComparison || ioBusy}
                     />
                   )
                 }
@@ -2531,7 +2561,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           }}
           menuHost={menu}
           managerRef={manager}
-          noteFocus={!!expandedTrack}
+          noteFocus={arrangement}
           onInspectorVisibility={setInspectorVisible}
           onMessage={(message) => flash(message)}
         />
@@ -2672,9 +2702,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         initialDefinition={definitionEditor.initial} editInitial={definitionEditor.editInitial}
         partNotes={nodeParent(definitionEditor.base,definitionEditor.path).inputs.find(l=>l.id===definitionEditor.id)?.player.score?.notes.filter(n=>n.instrumentId===definitionEditor.instrumentId)}
         stale={history.project !== definitionEditor.base}
+        phraseRange={definitionEditor.phraseRange}
         onRenderPhrase={definitionEditor.phraseRange && (async candidate => {
           const next = projectWithBinding(candidate);
-          const audition = originalAudition ? beforeSoundPolish(next, { path: definitionEditor.path, id: definitionEditor.id! }) : next;
+          const audition = listeningBefore ? beforeSoundPolish(next, { path: definitionEditor.path, id: definitionEditor.id! }) : next;
           const range = definitionEditor.phraseRange!;
           phrasePlaybackStart.current = range.start;
           return makeLoop(await renderer.current!.render(audition), { ...range, crossfade: 0 });

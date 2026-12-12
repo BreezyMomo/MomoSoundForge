@@ -1,4 +1,4 @@
-import type { Project, RenderResult } from "./model";
+import { SAMPLE_RATE, type Project, type RenderResult } from "./model";
 import { resolveControls, type LoopRegion } from "./advanced";
 import { effectTail, MAX_EFFECT_TAIL, MAX_RENDER_SAMPLES } from "./nodeEffects";
 export const EXPORT_FORMATS = ["wav", "ogg", "mp3", "flac"] as const;
@@ -28,6 +28,15 @@ export const DEFAULT_EXPORT: ExportSettings = {
   loopOnly: false,
   prefix: "",
 };
+/** Choose a range when opening the dialog. Subsequent user choices stay in effect until it closes. */
+export function settingsForExportDialog(
+  settings: ExportSettings,
+  project: Pick<Project, "loopRegion">,
+  loopPlayback: boolean,
+): ExportSettings {
+  const loopOnly = loopPlayback && !!project.loopRegion;
+  return settings.loopOnly === loopOnly ? settings : { ...settings, loopOnly };
+}
 export function parseExportSettings(raw: unknown): ExportSettings {
   const value =
     raw && typeof raw === "object" ? (raw as Partial<ExportSettings>) : {};
@@ -83,29 +92,43 @@ export function audioResult(
     inputs: {},
   };
 }
+export function loopFrames(region: LoopRegion, sampleRate: number, limit = Infinity) {
+  const start = Math.max(0, Math.round(region.start * sampleRate));
+  const end = Math.min(limit, Math.round(region.end * sampleRate));
+  const n = end - start;
+  const cross = Math.min(
+    Math.floor(n / 2),
+    Math.max(0, Math.round(region.crossfade * sampleRate)),
+  );
+  return { start, end, cross, length: n - cross };
+}
+/** Write only the overlap at the start of a loop, leaving any preceding audio intact. */
+export function applyLoopCrossfade(
+  input: Float32Array,
+  output: Float32Array,
+  { start, end, cross }: ReturnType<typeof loopFrames>,
+  offset = 0,
+) {
+  for (let i = 0; i < cross; i++) {
+    const u = cross > 1 ? i / (cross - 1) : 0.5;
+    output[offset + i] = input[end - cross + i] * (1 - u) + input[start + i] * u;
+  }
+}
+/** Use the same frame rounding and overlap as audition and export, without rendering another buffer. */
+export function loopDurationSeconds(region: LoopRegion, sampleRate = SAMPLE_RATE) {
+  return loopFrames(region, sampleRate).length / sampleRate;
+}
 export function makeLoop(
   result: RenderResult,
   region: LoopRegion,
 ): RenderResult {
-  const start = Math.max(0, Math.round(region.start * result.sampleRate)),
-    end = Math.min(
-      result.left.length,
-      Math.round(region.end * result.sampleRate),
-    );
-  const n = end - start;
-  if (n < 2) throw Error("error.project");
-  const cross = Math.min(
-    Math.floor(n / 2),
-    Math.max(0, Math.round(region.crossfade * result.sampleRate)),
-  );
+  const frames = loopFrames(region, result.sampleRate, result.left.length);
+  const { start, end, cross, length } = frames;
+  if (end - start < 2) throw Error("error.project");
   const process = (input: Float32Array) => {
-    const output = new Float32Array(n - cross);
-    for (let i = 0; i < output.length; i++) {
-      if (i < cross) {
-        const u = cross > 1 ? i / (cross - 1) : 0.5;
-        output[i] = input[end - cross + i] * (1 - u) + input[start + i] * u;
-      } else output[i] = input[start + i];
-    }
+    const output = new Float32Array(length);
+    applyLoopCrossfade(input, output, frames);
+    output.set(input.subarray(start + cross, end - cross), cross);
     return output;
   };
   return audioResult(
@@ -114,7 +137,6 @@ export function makeLoop(
     result.sampleRate,
   );
 }
-// Shared by the work-range warning and export; muted branches do not extend the range.
 // Shared by the work-range warning and export; muted branches do not extend the range.
 export function contentRange(project: Project, result: Pick<RenderResult, "tails">) {
   const resolved = resolveControls(project);

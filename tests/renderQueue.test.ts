@@ -31,12 +31,14 @@ it("cancels an obsolete preview while keeping a queued export runnable", async (
   expect(await output).toBe(audio);
   renderer.dispose();
 });
-it("reuses audio for renamed/video-only edits but preserves asset dictionary identities", async () => {
+it("reuses the full mix across labels, video and loop edits but preserves asset dictionary identities", async () => {
   vi.stubGlobal("Worker", WorkerStub);
   const renderer = createRenderer(), p = makeProject("first"), audio = result();
   const first = renderer.render(p); WorkerStub.instances[0].finish({ result: audio }); await first;
   expect(await renderer.render({ ...p, name: "second", videoReference: { name: "clip", size: 20, start: 0, end: 20, duration: 20, markers: [] } })).toBe(audio);
+  const looped = renderer.render({ ...p, loopRegion: { start: 0.1, end: 0.8, crossfade: 0.1 } });
   expect(WorkerStub.instances[0].messages).toHaveLength(1);
+  expect(await looped).toBe(audio);
   const changed = renderer.render({ ...p, assets: { name: { id: "name", name: "valid asset id", sampleRate: 8000, channels: ["AAAA"] } } });
   expect(WorkerStub.instances[0].messages).toHaveLength(2);
   WorkerStub.instances[0].finish({ error: "error.renderBudget" });

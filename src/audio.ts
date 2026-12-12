@@ -1,12 +1,15 @@
 import type { Project, RenderResult } from "./model";
 import { clamp, encodeSamples, MAX_ASSET_BYTES, MAX_SAMPLE_FRAMES, uid } from "./model";
 import { playbackPosition } from "./playback";
+import { applyLoopCrossfade, loopFrames } from "./exportAudio";
 import { prepareProjectSamples, projectHasReferences } from './prepareSamples';
 function audioIdentity(project: Project): unknown {
   return {
     ...project,
     name: undefined,
     videoReference: undefined,
+    // Region boundaries and the seam are applied to the full mix at playback/export.
+    loopRegion: undefined,
     inputs: project.inputs.map((layer) => ({
       ...layer,
       name: undefined,
@@ -176,7 +179,7 @@ export class AudioPlayer {
     onEnd: () => void,
     isCurrent: () => boolean = () => true,
     offset = 0,
-    region?: { start: number; end: number },
+    region?: { start: number; end: number; crossfade?: number },
   ) {
     const context = await this.prepare();
     // A cancelled render/resume must never replace a newer audition.
@@ -187,8 +190,18 @@ export class AudioPlayer {
       result.left.length,
       result.sampleRate,
     );
-    buffer.copyToChannel(new Float32Array(result.left), 0);
-    buffer.copyToChannel(new Float32Array(result.right), 1);
+    const frames = loop && region ? loopFrames(
+      { ...region, crossfade: region.crossfade ?? 0 }, result.sampleRate, result.left.length,
+    ) : undefined;
+    // Keep the playhead in project time. Overlay just the export seam on the
+    // playback copy, leaving the cached full-length render intact.
+    const copyChannel = (input: Float32Array, channel: number) => {
+      const copy = new Float32Array(input);
+      if (frames && frames.cross > 0) applyLoopCrossfade(input, copy, frames, frames.start);
+      buffer.copyToChannel(copy, channel);
+    };
+    copyChannel(result.left, 0);
+    copyChannel(result.right, 1);
     const gain = context.createGain();
     gain.gain.value = volume;
     gain.connect(context.destination);
@@ -210,15 +223,9 @@ export class AudioPlayer {
     this.gain = gain;
     this.startTime = context.currentTime;
     this.duration = result.left.length / result.sampleRate;
-    const start = clamp(region?.start ?? 0, 0, this.duration);
-    const end = clamp(region?.end ?? this.duration, 0, this.duration);
-    this.loopRegion =
-      loop &&
-      Number.isFinite(start) &&
-      Number.isFinite(end) &&
-      end - start >= 1 / result.sampleRate
-        ? { start, end }
-        : undefined;
+    this.loopRegion = frames && frames.length >= 1
+      ? { start: frames.start / result.sampleRate, end: (frames.start + frames.length) / result.sampleRate }
+      : undefined;
     source.loopStart = this.loopRegion?.start ?? 0;
     source.loopEnd = this.loopRegion?.end ?? this.duration;
     this.startOffset = clamp(
@@ -228,9 +235,9 @@ export class AudioPlayer {
     );
     if (
       this.loopRegion &&
-      (this.startOffset < start || this.startOffset >= end)
+      (this.startOffset < this.loopRegion.start || this.startOffset >= this.loopRegion.end)
     )
-      this.startOffset = start;
+      this.startOffset = this.loopRegion.start;
     source.start(0, this.startOffset);
     return true;
   }

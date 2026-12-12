@@ -1,0 +1,49 @@
+@layer utilities {
+  .library-tuning .trial-compare {
+    flex: none;
+    display: grid;
+    gap: 6px;
+    background: var(--ui-panel);
+    border-bottom: 1px solid var(--ui-line);
+    padding-block: 8px;
+  }
+  .library-tuning .trial-compare .button-group {
+    align-items: center;
+  }
+  .library-tuning .trial-compare .check-field {
+    margin-inline-start: auto;
+  }
+  .library-tuning .trial-compare [data-slot="button"][aria-pressed="true"] {
+    border-color: var(--ui-control);
+  }
+  .trial-change-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .trial-changes, .trial-use-hint {
+    color: var(--ui-muted);
+    font-size: 12px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .trial-changes {
+    flex: 1;
+    min-width: 0;
+    max-height: 3em;
+    overflow-y: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .trial-changes strong { color: var(--ui-text); }
+  @media (min-height: 480px) {
+    .library-tuning .trial-compare {
+      position: sticky;
+      top: -20px;
+      z-index: 2;
+    }
+  }
+  @media (max-width: 600px) {
+    .library-tuning .trial-compare { top: -12px; }
+    .library-tuning .trial-compare .check-field { margin-inline-start: 0; }
+  }
+}

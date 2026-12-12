@@ -1,8 +1,43 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AudioPlayer } from "../src/audio";
+import { audioResult, makeLoop } from "../src/exportAudio";
 import type { RenderResult } from "../src/model";
 afterEach(() => vi.unstubAllGlobals());
 describe("audition cancellation", () => {
+  it("plays the exported loop samples and period in project coordinates without changing the full mix", async () => {
+    const channels: Float32Array[] = [];
+    const context = {
+      state: "running",
+      currentTime: 0,
+      destination: {},
+      createBuffer: () => ({
+        copyToChannel(input: Float32Array, channel: number) { channels[channel] = input; },
+      }),
+      createGain: () => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() }),
+      createBufferSource: () => ({ start: vi.fn(), stop: vi.fn(), connect: vi.fn(), disconnect: vi.fn() }),
+    };
+    vi.stubGlobal("AudioContext", class { constructor() { return context; } });
+    const player = new AudioPlayer();
+    const left = Float32Array.from({ length: 3500 }, (_, i) => i / 3500);
+    const right = left.map(x => -x);
+    const result = audioResult(left.slice(), right.slice(), 100);
+    const region = { start: 2.001, end: 34.25, crossfade: 0.25 };
+    const exported = makeLoop(result, region);
+    await player.play(result, true, 1, () => {}, () => true, 34.1, region);
+    expect(player.source?.loopStart).toBe(2);
+    expect(player.source?.loopEnd).toBe(34);
+    expect(player.position()).toBe(2);
+    expect(channels[0].subarray(200, 3400)).toEqual(exported.left);
+    expect(channels[1].subarray(200, 3400)).toEqual(exported.right);
+    expect(channels[0].subarray(0, 200)).toEqual(left.subarray(0, 200));
+    expect(channels[1].subarray(3400)).toEqual(right.subarray(3400));
+    context.currentTime = 32.5;
+    expect(player.position()).toBe(2.5);
+    await player.play(result, false, 1, () => {}, () => true, 0, region);
+    expect(channels[0]).toEqual(left);
+    expect(channels[1]).toEqual(right);
+    player.stop();
+  });
   it("resumes an interrupted output on the next user audition", async () => {
     const context = { state: "interrupted", resume: vi.fn(async () => {}) };
     vi.stubGlobal("AudioContext", class { constructor() { return context; } });

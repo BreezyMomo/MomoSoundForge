@@ -1,11 +1,13 @@
 import {
   beatsToSeconds,
+  secondsToBeats,
   MAX_SCORE_NOTES,
   type Instrument,
   type NoteEvent,
   type SampleRegion,
 } from "./instruments";
-import { uid, type Project } from "./model";
+import { rng, stableHash, uid, type PlayerInput, type Project } from "./model";
+import { canExtendScore } from "./trackGridTime";
 import {
   noteTrackDefinition,
   type InstrumentDefinition,
@@ -17,6 +19,76 @@ import type { ChordAction } from "./instrumentActions";
 
 export const PHRASE_BEATS = 8;
 export type StarterVoice = "drum" | "flute";
+
+/** Keep the same playable regions and apply one seeded velocity change per chord. */
+function phraseVelocityChanges(notes: NoteEvent[], voice: Instrument | undefined, seed: number) {
+  const limits = new Map<number, { down: number; up: number }>();
+  const changes = new Map<number, number>();
+  if (!voice) return changes;
+  for (const { start, midi, velocity, articulation } of notes) {
+    const amount = Math.floor(velocity * 0.05);
+    let low = velocity - amount, high = velocity + amount, playable = false;
+    // A narrower velocity assignment can override an otherwise valid broad region.
+    for (const region of voice.regions) {
+      if (region.articulation !== articulation || midi < region.keyLow || midi > region.keyHigh) continue;
+      if (region.velocityLow > velocity) high = Math.min(high, region.velocityLow - 1);
+      else if (region.velocityHigh < velocity) low = Math.max(low, region.velocityHigh + 1);
+      else {
+        playable = true;
+        low = Math.max(low, region.velocityLow);
+        high = Math.min(high, region.velocityHigh);
+      }
+    }
+    const chord = limits.get(start) ?? { down: amount, up: amount };
+    limits.set(start, {
+      down: playable ? Math.min(chord.down, velocity - low) : 0,
+      up: playable ? Math.min(chord.up, high - velocity) : 0,
+    });
+  }
+  for (const [start, { down, up }] of limits) {
+    if (!down && !up) continue;
+    const random = rng(stableHash(String(start)) ^ seed);
+    const louder = !down || (up > 0 && random() < 0.5);
+    const amount = Math.ceil((louder ? up : down) * (0.5 + random() * 0.5));
+    changes.set(start, louder ? amount : -amount);
+  }
+  return changes;
+}
+
+/** Copy attacks in the grid's current eight beats. Never merge into an occupied part. */
+export function planPhraseCopy(
+  layer: PlayerInput,
+  instrumentId: string,
+  start: number,
+  regions: ReadonlyMap<string, SampleRegion | undefined>,
+  projectDuration: number,
+) {
+  const score = layer.player.score!;
+  if (layer.loop || layer.reverse) return { issue: "grid.copyPlayback" } as const;
+  const next = start + PHRASE_BEATS, end = next + PHRASE_BEATS;
+  const last = Math.min(layer.player.duration, layer.sourceEnd, layer.sourceStart + layer.duration * layer.speed);
+  if (start < secondsToBeats(layer.sourceStart, score.bpm) - 1e-7 ||
+      layer.start + layer.duration > projectDuration + 1e-6 ||
+      (!canExtendScore(layer) && end > secondsToBeats(last, score.bpm) + 1e-7))
+    return { issue: "grid.copyTrimmed" } as const;
+  const part = score.notes.filter(note => note.instrumentId === instrumentId);
+  const phrase = part.filter(note => note.start >= start && note.start < next);
+  if (!phrase.length) return { issue: "grid.copyEmpty" } as const;
+  if (part.some(note => note.start < end && (note.start >= next ||
+      (regions.get(note.id)?.playback !== "one-shot" && note.start + note.duration > next + 1e-7))))
+    return { issue: "grid.copyOccupied" } as const;
+  if (score.notes.length + phrase.length > MAX_SCORE_NOTES) return { issue: "grid.copyLimit" } as const;
+  const changes = phraseVelocityChanges(phrase, score.instruments.find(i => i.id === instrumentId), layer.player.noiseSeed);
+  return {
+    issue: null,
+    end,
+    canVary: changes.size > 0,
+    duplicate: (vary = false) => phrase.map(note => ({
+      ...structuredClone(note), id: uid(), start: note.start + PHRASE_BEATS,
+      velocity: note.velocity + (vary ? changes.get(note.start) ?? 0 : 0),
+    })),
+  } as const;
+}
 
 // Construct an editable instrument on demand, without populating or fetching a library.
 export function createStarterVoice(voice: StarterVoice, performance: NoteEvent[] = []): InstrumentDefinition {

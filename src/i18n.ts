@@ -16,7 +16,22 @@ import { REPLACEMENT_MESSAGES } from "./replacementMessages";
 import { STUDIO_MESSAGES } from "./studio/messages";
 import { PHRASE_MESSAGES } from './phraseMessages';
 import { IMPACT_MESSAGES } from './impactMessages';
+import { rangeMessages } from "./rangeMessages";
+import { trackMessages } from "./trackMessages";
 const words: Record<string, [string, string]> = {
+  ...rangeMessages,
+  ...trackMessages,
+  "editor.trackCount": ["{0} 轨", "{0} tracks"],
+  "editor.arrangement": ["编排", "Arrangement"],
+  "editor.renderStopped": ["生成失败", "Render failed"],
+  "editor.lastWaveform": ["显示上次成功的波形", "Showing the last rendered waveform"],
+  "editor.retryRender": ["重新生成", "Retry render"],
+  "editor.revertEdit": ["撤销上次修改", "Undo last edit"],
+  "music.tempoBudget": [
+    "{0} BPM 会超出渲染容量，已保留 {1} BPM。可以提高速度或缩短轨道后再试。",
+    "{0} BPM exceeds the render budget. Kept {1} BPM. Try a higher tempo or shorten the tracks."
+  ],
+  "polish.preparing": ["正在准备修饰前的声音…", "Preparing the unprocessed sound…"],
   ...IMPACT_MESSAGES,
   ...PHRASE_MESSAGES,
   ...STUDIO_MESSAGES,
@@ -254,7 +269,7 @@ const words: Record<string, [string, string]> = {
   ],
   "tree.title": ["声音层", "Sound layers"],
   "tree.snapShort": ["吸附", "Snap"],
-  "tree.selectionMenu": ["所选操作（{0} 层）", "Selection ({0} layers)"],
+  "tree.selectionMenu": ["所选操作（{0} 层）", "Selection ({0})"],
   "tree.deleteSelection": ["删除所选", "Delete selected"],
   "tree.deleteNode": ["删除声音层：{0}", "Delete layer: {0}"],
   "tree.moreActions": ["{0}的更多操作", "More actions for {0}"],
@@ -1151,8 +1166,8 @@ const words: Record<string, [string, string]> = {
     "Audio device unavailable. Check browser sound permissions.",
   ],
   "error.render": [
-    "声音生成失败，请重新打开工程。",
-    "Sound rendering failed. Try reopening the project.",
+    "未能生成声音。可以重试或调整作品后再听。",
+    "Could not render audio. Retry or adjust the work and listen again.",
   ],
   "help.label": ["使用说明", "User guide"],
   "help.details": ["详细说明", "Documentation"],

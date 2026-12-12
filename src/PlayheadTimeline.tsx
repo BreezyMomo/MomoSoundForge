@@ -11,6 +11,7 @@ import { adjustLoopBoundary, timeAtPointer } from "./playback";
 import { clamp } from "./model";
 import { t } from "./i18n";
 import { rulerTicks } from "./timeline";
+import { barRulerTicks, type BarTick } from "./trackLayout";
 
 export function PlayheadTimeline({
   duration,
@@ -23,6 +24,7 @@ export function PlayheadTimeline({
   onSeek,
   onSeekEnd,
   compact = false,
+  bpm,
   loopRegion,
   onLoopBegin,
   onLoopChange,
@@ -37,6 +39,7 @@ export function PlayheadTimeline({
   onSeek: (time: number) => void;
   onSeekEnd: (time: number) => void;
   compact?: boolean;
+  bpm?: number;
   loopRegion?: { start: number; end: number };
   onLoopBegin?: () => void;
   onLoopChange?: (region: { start: number; end: number }) => void;
@@ -79,7 +82,9 @@ export function PlayheadTimeline({
     observer.observe(host.current);
     return () => observer.disconnect();
   }, [compact]);
-  const ticks = useMemo(() => rulerTicks(duration, width), [duration, width]);
+  const ticks = useMemo<BarTick[]>(() => bpm
+    ? barRulerTicks(duration, width, bpm)
+    : rulerTicks(duration, width).map(time => ({ time })), [duration, width, bpm]);
   const clear = () => {
     const active = gesture.current;
     gesture.current = null;
@@ -210,9 +215,11 @@ export function PlayheadTimeline({
         </div>
       )}
       <div className={`time-ruler ${compact ? "adaptive" : ""}`}>
-        {compact ? ticks.map((time, i) => <span key={time} style={{ left: `${time / duration * 100}%`,
-          transform: i === 0 ? "none" : i === ticks.length - 1 ? "translateX(-100%)" : "translateX(-50%)" }}>
-          {time.toFixed(2)}{i === ticks.length - 1 ? " s" : ""}
+        {compact ? ticks.map(({ time, bar }, i) => <span key={time} style={{ left: `${time / duration * 100}%`,
+          transform: i === 0 ? "none" : i === ticks.length - 1 ? "translateX(-100%)" : "translateX(-50%)" }}
+          title={bar ? t("grid.barTime", bar, Number(time.toFixed(2))) : undefined}>
+          {bar && <b>{bar}</b>}
+          {bpm ? `${Number(time.toFixed(2))} s` : time.toFixed(2) + (i === ticks.length - 1 ? " s" : "")}
         </span>) : Array.from({ length: 5 }, (_, i) => (
           <span key={i}>
             {((duration * i) / 4).toFixed(2)}

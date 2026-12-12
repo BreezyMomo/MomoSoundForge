@@ -8,7 +8,7 @@ import {
   type CSSProperties,
 } from "react";
 import {
-  Button, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
+  Button, Checkbox, Field, FieldLabel, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup,
   DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger, Popover, PopoverContent,
   PopoverTrigger,
 } from "@momo/workbench/react";
@@ -37,6 +37,7 @@ import { SelectedNoteProperties } from "./BasicScoreEditor";
 import { ScoreTools } from "./ScoreEditor";
 import {
   PHRASE_BEATS,
+  planPhraseCopy,
   chordAtNote,
   chordSpacingMs,
   playableKeys,
@@ -172,6 +173,8 @@ function NoteGrid(props: PhraseGridProps) {
   const score = layer.player.score!;
   const [start, setStart] = useState(Math.floor(props.initialBeat / 4) * 4);
   const [step, setStep] = useState(0.5);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [varyVelocity, setVaryVelocity] = useState(false);
   const [octave, setOctave] = useState<TrackPitchView["octave"]>(() =>
     props.pitchView?.voiceId === instrument?.id ? props.pitchView?.octave ?? null : null);
   const pitchList = useRef<HTMLDivElement>(null);
@@ -221,6 +224,20 @@ function NoteGrid(props: PhraseGridProps) {
     () => scoreRegions(score, layer.player.noiseSeed),
     [score, layer.player.noiseSeed],
   );
+  const copy = useMemo(() => toolsOpen && instrument
+    ? planPhraseCopy(layer, instrument.id, start, regions, project.duration)
+    : undefined, [toolsOpen, instrument, layer, start, regions, project.duration]);
+  function copyToNextPhrase() {
+    if (!copy || copy.issue) return;
+    const added = copy.duplicate(varyVelocity);
+    const first = added.reduce((a, b) => a.start <= b.start ? a : b);
+    onWrite([...score.notes, ...added], copy.end);
+    setToolsOpen(false);
+    setStart(end);
+    pendingBeat.current = first.start;
+    pendingPitch.current = first.midi;
+    onSelectNote(first.id);
+  }
   function guideBeat(note: NoteEvent, mode: Gesture["mode"] = "move") {
     if (mode === "resize") return note.start + note.duration;
     if (!layer.reverse) return note.start;
@@ -596,11 +613,28 @@ function NoteGrid(props: PhraseGridProps) {
           </Popover>}
           {selected && <TrackNoteInspector view={props} note={selected} region={regions.get(selected.id)}
             onUpdate={update} onRemove={remove}/>}
-          <Popover>
+          <Popover open={toolsOpen} onOpenChange={open => {
+            setToolsOpen(open);
+            if (open) setVaryVelocity(false);
+          }}>
             <PopoverTrigger className="grid-tool-trigger" aria-label={t("grid.moreTools")} title={t("grid.moreTools")}>
               <Ellipsis size={16} aria-hidden="true" />
             </PopoverTrigger>
             <PopoverContent align="end" className="layer-tool-popover" aria-label={t("grid.moreTools")}>
+              {instrument && copy && <>
+                <Button variant="outline" disabled={!!copy.issue} onClick={copyToNextPhrase}>{t("grid.copyNext")}</Button>
+                {!copy.issue && <Field orientation="horizontal">
+                  <Checkbox id="copy-phrase-velocity" checked={copy.canVary && varyVelocity}
+                    disabled={!copy.canVary} onCheckedChange={setVaryVelocity} />
+                  <FieldLabel htmlFor="copy-phrase-velocity">{t("grid.copyVary")}</FieldLabel>
+                </Field>}
+                <p className="field-help">
+                  {t("grid.copyRange", instrument.name, start + 1, end, end + 1, end + PHRASE_BEATS)}
+                  {copy.issue ? <><br />{t(copy.issue, MAX_SCORE_NOTES)}</>
+                    : !copy.canVary ? <><br />{t("grid.copyFixed")}</>
+                    : varyVelocity && <><br />{t("grid.copyVaryHint")}</>}
+                </p>
+              </>}
               {instrument && canExtendScore(layer) && <Button variant="outline" onClick={() => {
                 const bars = Math.floor(secondsToBeats(layer.player.duration, score.bpm) / 4 + 1e-7);
                 onWrite(score.notes, (bars + 1) * 4);
