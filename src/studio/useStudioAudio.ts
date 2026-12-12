@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AudioPlayer, createRenderer } from "../audio";
 import type { Project, RenderResult } from "../model";
 
+export const StudioMonitor = createContext(0.7);
+
 export function useStudioAudio(report: (key: string) => void, trackPosition = true) {
+  const monitor = useContext(StudioMonitor);
   const [renderer] = useState(createRenderer),
     [player] = useState(() => new AudioPlayer());
   const [playing, setPlaying] = useState(""),
@@ -44,7 +47,7 @@ export function useStudioAudio(report: (key: string) => void, trackPosition = tr
         await player.play(
           result,
           loop,
-          1,
+          monitor,
           () => {
             setPlaying("");
             setPosition(0);

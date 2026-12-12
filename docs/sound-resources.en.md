@@ -4,10 +4,10 @@
 
 ## Make a coin pickup sound
 
-1. Open **Sound library** from the home page or **Sound resources** in the editor. Search for “pick up money” to find **Coin Pickup** in the bundled library. Click the card background or its play button to listen. Click again to stop. Some effects are grouped. Use the arrow next to the count to compare individual sounds.
+1. Choose **Make a sound** under **Start creating** or **New project**. To add a layer directly to your current work, open **Sound resources**. Search for “pick up money” to find **Coin Pickup** in the bundled library. Click the card background or its play button to listen. Click again to stop. Some effects are grouped. Use the arrow next to the count to compare individual sounds.
 2. Click **Adjust** to see the controls available for this sound. **Auto-preview** plays the sound once after an edit. The top of the panel shows which values changed. Switch between **Play original** and **Play adjusted** without losing your changes. **Reset to default** clears the adjustments.
 3. Try **Play 3 hits** to hear how the tails overlap when the player collects several coins. The three hits are 0.2 seconds apart. The preview reduces both channels together if the combined peak gets too high. This option is for short effects up to three seconds long. It excludes works with scores or loops. Click again to stop.
-4. For a game-ready file, click **Export WAV** on the card or in the adjustment panel. It exports a single hit with the current adjustments and rendered tail. To keep arranging, click **Add effect** in the editor or **Add to work** in the adjustment panel. When adding from the home page, choose a local draft or create a new work. If you have no drafts, the editor creates a work.
+4. For a game-ready file, click **Export WAV** on the card or in the adjustment panel. It exports a single hit with the current adjustments and rendered tail. In **Make a sound**, choose **Add to work** to select a local draft or start a new project. If you have no drafts, the editor creates a project. To layer the sound into your current work, click **Add effect** in **Sound resources**.
 
 An **Adjusted** badge means the card uses your current settings for playback, quick WAV export and insertion into a work. The tab remembers each sound’s adjustments until you reload. To keep a synthesizer setting, choose **Save as my version**, name it, then select **My versions (this browser)** under **All libraries**. These versions use this browser’s site storage.
 
@@ -23,6 +23,8 @@ Search by name or purpose, then narrow the results by category, sound generation
 | Write a melody or drum part | Choose an instrument and click **Add track**. Enter notes on the new track. The preview notes stay out of your score. |
 | Reuse an existing layered sound or passage | Under **Arrangement clip**, choose **Insert clip**. The clip brings its layers, notes and processing into your work. |
 
+To start with a melody before choosing instruments, try [Write by mood](user-guide.en.md#mood). Listen to the three suggested clips and choose **Use as reference**, or choose **Skip references**. Listener ratings for the clip influence the original sketch’s tempo and tone brightness. The recording stays out of the project. Creating music from A or B gives you a four-bar loop with separate melody, accompaniment and bass tracks.
+
 When replacing an instrument on an existing track, preview candidates with the current phrase. Choose **Track only** to hear detail or **In the mix** to hear how it sits with the other parts. If the track is muted or excluded by a solo, the preview temporarily isolates it and preserves your mix settings. Applying the choice changes the instrument. If notes are silent, check the pitch and velocity coverage for their playing style.
 
 ### What a resource contains
@@ -35,7 +37,7 @@ One instrument card can depend on a complete set of recordings. The browser show
 
 ## Create, import and edit
 
-In the editor, open **Sound resources → Manage resources → Create or import**. From the home page’s sound library, open **Create or import** directly.
+Open **Sound resources → Manage resources → Create or import**. In **Make a sound**, you can open **Create or import** directly.
 
 - **New sound source**. Choose **Use sound controls** for a basic oscillator or a custom expression. **Create with code** lets you write and preview supported SuperCollider sources.
 - **New instrument**. A pitched instrument lets you set the lowest and highest notes, assign individual sounds, paste a supported SynthDef or import a `.scd` file. In a drum kit, name each piece and assign its source. See the [instrument guide](instruments.md).
@@ -61,7 +63,7 @@ Lengthening a note cannot extend a short recording without a sustain loop. A par
 
 ## Library settings and backups
 
-In the editor, open **Manage resources → Library settings**. The home page’s sound library offers **Library settings** directly.
+Open **Manage resources → Library settings** to manage local libraries and subscriptions. In **Make a sound**, you can open **Library settings** directly.
 
 - **Local library folder**. In a browser that supports folder access, choose **Create / open local library…**, select a dedicated folder and grant read/write access. Use **Authorize connection** if access expires. For a catalog error, check the reported file and choose **Check again** after fixing it, or choose another library. **Close local library** disconnects the folder and leaves the files in place.
 - **External libraries**. Add a public HTTPS catalog URL. Enabled, loaded catalogs are searchable together. Identical remote entries may share a card listing several sources. Use **Download to local library** in the card menu to collect all dependencies. Identical content can be reused. Subscriptions live in the browser. Disabling or removing one keeps saved resources. The bundled library works independently. See the [remote library rules](remote-sound-libraries.md).

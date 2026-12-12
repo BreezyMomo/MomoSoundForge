@@ -4,7 +4,7 @@
 [简体中文](README.md) · [English](README.en.md)
 <!-- /doc-language -->
 
-Make game sound effects and music in your browser. Search for “pick up money” to find a sound you can adjust immediately, or arrange a melody, backing parts and drums on one timeline. Export a repeating loop and a full piece with an ending from the same project.
+Make game sound effects and music in your browser. Search for “pick up money” to find a sound you can adjust right away. For music, describe how the player should feel, listen to a few references and choose an original sketch to edit on the timeline.
 
 **[Open the editor](https://breezymomo.github.io/MomoSoundForge/) · [User guide](docs/user-guide.en.md) · [Sound resources](docs/sound-resources.en.md) · [AI authoring](docs/ai-authoring.en.md) · [Development and deployment](docs/development.md)**
 
@@ -12,17 +12,29 @@ Make game sound effects and music in your browser. Search for “pick up money�
 
 The screenshot shows a six-track example in Focus view. Durations depend on the project. The live site runs the last deployed build. To try the current source, [run it locally](#local).
 
+On your first visit, choose a starting point under **Start creating** in the center of the editor. Next time, the editor tries to resume your last local draft. Use **My projects** in the toolbar to switch projects or **New project** to see the starting points again.
+
 ## Make a sound for your game
 
-1. Choose **Make a sound effect**, search for “pick up money” and audition **Coin Pickup**. For an example with weight and surface controls, choose **Edit crate example**.
+1. Choose **Make a sound**, search for “pick up money” and audition **Coin Pickup**.
 2. In the library, choose **Adjust** and change one control. Compare **Play original** and **Play adjusted**. Try **Play 3 hits** to hear how repeated pickups will sound. The exported file contains one hit.
 3. Choose **Export WAV** to download the adjusted sound. To layer it with another sound, choose **Add to work**, then drag the clip to set its timing and adjust its volume.
+
+Try **New project → Falling crate** to hear how the landing surface and impact strength affect a sound. Use the controls above the timeline to change the surface, adjust the impact and add metal pieces. Open **Crate variations** to audition and export a set of landings.
 
 [Sound effects and variations](docs/user-guide.en.md#sfx) · [Import samples, create sources and save personal versions](docs/sound-resources.en.md)
 
 ## Write music that loops
 
-Choose **Write music** on the home page to open a four-bar sketch, or add instruments to a blank project. To explore a mood first, use **Choose music references** to audition examples and copy a brief with your picks.
+1. Click **Write by mood** and enter “Back in the village, the player finally feels safe” or choose **Calm**. The editor suggests three matching reference clips.
+2. Listen to the clips and click **Use as reference**. For more choices, click **More references** or open **Music emotion map**. If you’re offline, choose **Skip references**.
+3. Try **Local sketches A / B** for two four-bar loops. A leaves more space and B has a busier rhythm. Listener ratings guide their tempo and tone brightness.
+4. For new melodies, choose **AI composer** and specify the length, sounds and development. [Connect your model or MCP client](docs/ai-authoring.en.md#compose) to compare three takes and refine the one you like.
+5. Choose a take and click its create button, such as **Create music from A**. Edit individual notes and instruments in the new project. Your previous project stays intact.
+
+Changing the reference keeps your chosen mood. AI composer estimates rhythm, tone and dynamics on your device. Reference audio stays out of model requests and projects.
+
+You can also use **Village at night** to practice [expanding four bars to eight](docs/user-guide.en.md#music), or start from scratch. Set the loop region yourself when using the template.
 
 | Goal | What to do |
 | --- | --- |
@@ -32,7 +44,7 @@ Choose **Write music** on the home page to open a four-bar sketch, or add instru
 | Compare instruments | Preview the same phrase with **Track only** and **In the mix** before applying a replacement. |
 | See more of the arrangement | Choose **Focus** to hide other panels temporarily. Esc restores the layout. Switch to **Tracks** to move whole clips or drag an edge to trim the playback range without changing pitch. |
 
-[Phrase editing](docs/user-guide.en.md#phrases) · [Tracks and groups](docs/user-guide.en.md#tracks) · [Instruments and notes (Chinese)](docs/instruments.md) · [Video markers](docs/user-guide.en.md#video)
+[Write by mood](docs/user-guide.en.md#mood) · [Phrase editing](docs/user-guide.en.md#phrases) · [Tracks and groups](docs/user-guide.en.md#tracks) · [Instruments and notes (Chinese)](docs/instruments.md) · [Video markers](docs/user-guide.en.md#video)
 
 ## Listen, export and back up
 

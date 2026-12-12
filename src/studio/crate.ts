@@ -190,6 +190,14 @@ export function crateProject(c: Crate, name: string): Project {
   };
 }
 
+/** Track labels and the parent seed belong to the user's project, outside the recipe. */
+function withRecipe(project: Project, recipe: Crate): Project {
+  const next = crateProject(recipe, project.name);
+  next.seed = project.seed;
+  next.inputs.forEach((input, index) => { input.name = project.inputs[index].name; });
+  return next;
+}
+
 /** Recognize only an intact recipe. Preserve independently edited native projects in the full editor. */
 export function readCrate(p: Project): Crate | null {
   const [floor, body, parts] = p.inputs;
@@ -226,10 +234,23 @@ export function readCrate(p: Project): Crate | null {
     partsSeed: pieces.seed,
     levels: { contact: floor.gain, body: body.gain, parts: parts.gain },
   };
-  return canonical(parseProject(crateProject(c, p.name))) ===
-    canonical(parseProject(p))
-    ? c
-    : null;
+  try {
+    return canonical(parseProject(withRecipe(p, c))) === canonical(parseProject(p)) ? c : null;
+  } catch {
+    // A transient, incomplete edit must not take down the workbench.
+    return null;
+  }
+}
+
+export function isCrateProject(project: Project) {
+  return readCrate(project) !== null;
+}
+
+/** Apply one linked edit without overwriting hand-edited layers or adding no-op undo steps. */
+export function updateCrateProject(project: Project, next: Crate): Project {
+  const current = readCrate(project);
+  if (!current || canonical(current) === canonical(next)) return project;
+  return withRecipe(project, next);
 }
 
 export function variants(base: Crate, batch: number): Crate[] {

@@ -2,13 +2,15 @@
 
 [中文](user-guide.md) · [README](../README.en.md) · [Local setup and deployment](development.md)
 
-For a cue that sounds clear even when triggered rapidly, start with [sound effects](#sfx). For background music, [expand four bars to eight](#music), [check the loop seam](#loop) and [export both versions](#export).
+For a cue that sounds clear even when triggered rapidly, start with [sound effects](#sfx). For background music, [start with how the player should feel](#mood) or use a two-track template to [expand four bars to eight](#music), [check the loop seam](#loop) and [export both versions](#export).
 
 <a id="start"></a>
 
 ## Start and save
 
-On **Create**, choose **Make a sound effect** to open the sound library or **Write music** on the music example to open an editable score. You can also choose **Start blank**, **Import audio** or **Open project**. In the full editor, **New project** offers **Start blank** and **Start from audio**.
+On your first visit, look for **Start creating** in the center of the editor. Choose **Make a sound**, **Write by mood**, **Import audio**, **Start blank** or **Open project**. You can also preview a template and click its name to create an editable project.
+
+When you return to the site, the editor tries to resume your last local draft. Use **My projects** in the toolbar to switch drafts or **New project** to pick another starting point. If you're just browsing, close the panel to return to your editing position. Starting from a template or an original sketch creates a separate project.
 
 | Goal | Action |
 | --- | --- |
@@ -17,28 +19,57 @@ On **Create**, choose **Make a sound effect** to open the sound library or **Wri
 | Reuse a sound | Click **Save current work as resource** to add it to a [local library](#resources). |
 | Play a sound in a game | Choose **Export…** to create audio. Save the project separately for later changes to notes, mix or loop points. |
 
-Most steps below use the full editor. Ctrl/Cmd+Z undoes an edit and Ctrl/Cmd+Shift+Z redoes it. Up to 50 steps are available until reload. Press Enter or leave a numeric field to commit the value. Esc cancels pending input. Layout, language, appearance and monitor level stay out of project files.
+Ctrl/Cmd+Z undoes an edit and Ctrl/Cmd+Shift+Z redoes it. Up to 50 steps are available until reload. Press Enter or leave a numeric field to commit the value. Esc cancels pending input. Layout, language, appearance and monitor level stay out of project files.
 
 <a id="sfx"></a>
 
 ## Make a sound effect for repeated triggers
 
-1. On Create, choose **Make a sound effect**. Search by use, such as “pickup” or “wind”. Click a card to listen and again to stop. If results are empty, clear category and source filters.
+1. Choose **Make a sound** under **Start creating** or **New project**. Search by use, such as “pickup” or “wind”. Click a card to listen and again to stop. If results are empty, clear category and source filters.
 2. Choose a sound with **Adjust** and change one control. Under **Compare sounds**, switch between **Play original** and **Play adjusted**. Try shortening the decay and listen for a clearer start to each hit.
-3. Where available, use **Play 3 hits** to check for excessive overlap. The preview triggers three hits 0.2 seconds apart. **Export WAV** and **Add to work** keep a single hit. The latter lets you choose a new project or an existing draft.
+3. Where available, use **Play 3 hits** to check for excessive overlap. The preview triggers three hits 0.2 seconds apart. **Export WAV** and **Add to work** keep a single hit. If you have local drafts, **Add to work** lets you choose a new project or an existing draft.
 4. To add a second layer, open **Sound resources** in the editor and choose **Add effect** or **Insert clip**. Move the second layer slightly later, lower its volume and toggle mute to compare. Below the waveform, use **Work duration → Fit all sounds** and check for extra silence or a cut-off tail.
 
 **For ambience**, start with wind and add one or two quiet bird calls at different times. [Set up a loop](#loop) and listen twice. If the same call stands out on every pass, lengthen the loop or trigger the call separately in the game.
 
-You can also open the sound effect example on Create. Use **Repeat trigger** to compare impact strength, surfaces and crate contents. Choose **Edit layers** to hear the contact, crate and loose parts separately. Enable **Keep crate body** to vary the rattle, select the versions you like and choose **Export selected WAVs as ZIP**.
+**Drop the same crate several times.** Choose **New project → Falling crate**. In **Shape the crate impact** above the timeline, choose **Empty** and **Stone**, then click **Full sound**. Switch to **Metal pieces** and increase the impact strength. Listen for the bounce and rattle. The three tracks control contact, the crate body and the contents. Editing a property outside the template, such as pan, hides the linked controls to protect your changes. Undoing those edits restores the controls.
 
-For batches in the full editor, open **Variations**. Lock the layers you want to keep via their ⋯ menus, set the seed and variation amount, then click **Generate 5 variations**. Listen to each result and apply one or [export the entire set](#export). The same project, seed and amount reproduce the same results. Zero amount keeps the original sound.
+Open **Crate variations** and try **Repeat trigger**. With metal pieces inside, enable **Keep crate body** and choose **Change rattle**. Select the versions you like and click **Export selected WAVs as ZIP**. To bring a candidate back to the timeline, choose **Apply** on that candidate, then **Apply to this project**. Use **Cancel** to discard the changes made in the panel.
+
+For other batch work, open **Variations**. Lock the layers you want to keep via their ⋯ menus, set the seed and variation amount, then click **Generate 5 variations**. Listen to each result and apply one or [export the entire set](#export). The same project, seed and amount reproduce the same results. Zero amount keeps the original sound.
+
+<a id="mood"></a>
+
+## Write music for how the player should feel
+
+Imagine a player returning to the village after a battle to talk with friends. The player should feel safe, and the music needs to leave room for dialogue.
+
+1. Click **Write by mood**. On your first visit, no mood is preselected. Type “Back in the village, the player finally feels safe”. The editor uses keywords to suggest **Calm**. You can also choose a mood directly.
+2. Listen to the three suggested reference clips. Try **More references** for another set or open **Music emotion map** and click the dots to hear more clips.
+3. When a clip fits your scene, choose **Use as reference**. To hear the original Calm sketches without a reference, or if you’re offline, choose **Skip references**.
+4. Choose **Local sketches A / B** and click **Preview loop A**, then **Preview loop B**. Each click selects and plays an original four-bar loop. Click the same one again to stop. A leaves more space and B has a busier rhythm. Speak a line of dialogue over each one and listen for the melody competing with your voice. Click **Change reference** to try another clip.
+5. If A suits this scene better, select it again and click **Create music from A**. The new project has separate tracks for melody, accompaniment and bass, with a four-bar loop already set. Try lowering the melody or [changing its instrument](#instruments), then [check the seam](#loop).
+6. To try a different atmosphere, open **Direction** in the toolbar and select **Mysterious**. Creating a new sketch keeps your previous project intact. To keep editing the melody you already wrote, close the panel.
+
+**What changes with a reference?** If you picked Calm, the editor keeps that mood when you change clips. For local sketches, listener ratings of arousal and pleasantness guide tempo and tone brightness. The displayed BPM belongs to the sketch. To discuss clips with someone else, choose **Keep reference** on the map and then **Copy music brief**.
+
+### Compose three new takes for your scene
+
+Choose a reference or skip it, then click **AI composer**. Try “The rain just stopped in the village. Start playful, then settle down to leave room for dialogue.” Set a duration of 8–60 seconds and choose a loop or natural ending. Optionally describe the sounds you want. The composer starts with ten local synth instruments. You can change instruments in the editor later.
+
+1. [Connect the local service](ai-authoring.en.md#compose). Use **Compose three takes** with your own model or choose **Use external AI (MCP)** and give the instructions to your connected AI client.
+2. Play A, B and C. If you like B, select it and try “Keep B’s melody and use A’s instruments. Extend it to 40 seconds.” Set the duration to 40 seconds and submit. If none fits, choose **Start fresh** before generating again. Use **Previous takes** to compare rounds.
+3. Use the create button for the selected take to start a new project. Closing the dialog or changing the reference, mood or scene clears pending takes. You can switch to local sketches and back to compare them.
+
+AI composer estimates rhythm density, tone, dynamics and harmonic tendencies on your device. Tempo or harmony estimates are omitted when evidence is weak. Listener ratings still work if analysis fails. Submitting shares your scene, instructions, reference features, instrument list and score format with the AI. Revisions include the three current scores. The recording stays on your device.
+
+A saved `.soundforge` includes editable notes, tempo, instrument settings and any loop region. You can edit and export it on another device without reloading references or connecting AI again.
 
 <a id="music"></a>
 
 ## Expand four bars of music to eight
 
-1. Choose **Write music** on the music example. Play it once to identify the melody and accompaniment. Click **Notes** beside the track to close the open grid, then switch to **Phrases**.
+1. Choose **New project → Village at night**. This two-track template starts without a loop region. Play it once to identify the melody and accompaniment. Click **Notes** beside the track to close the open grid, then switch to **Phrases**.
 2. Set **Work tempo** to 120 BPM and choose **4 bars** per phrase. Each bar has four beats and takes two seconds at 120 BPM.
 3. Click the first melody block, then Ctrl/Cmd-click the first accompaniment block. Choose **Repeat next**. Bars 5–8 now hold independent copies. The first four bars stay intact.
 4. Double-click the melody in the second half. Drag the final note to a nearby playable pitch or lengthen it by its right edge. Return to Phrases, select the second half and listen for the new ending.
@@ -46,8 +77,6 @@ For batches in the full editor, open **Variations**. Lock the layers you want to
 6. In [Export](#export), choose WAV and enter `level` as the filename prefix. Keep the work at eight bars, leave silence trimming and padding off, and disable natural tails. Click **Export both (ZIP)**. Unzip the files and check that `level_loop.wav` lasts 8 seconds and `level_full.wav` lasts 16 seconds.
 
 **Starting from scratch?** Choose an instrument in Sound resources and click **Add track**. Open **Notes** or **Drum hits** beside the track, write a rhythm, then add a second instrument track for the melody. Choose **Layout → Music arrangement** for more timeline space. **Focus** temporarily hides other panels. Use **Exit focus** or Esc to restore them.
-
-For help describing a mood, open **Music emotion map**, listen to a few clips, choose **Keep reference** and then **Copy music brief**. Your selections describe the sound you want and leave the arrangement unchanged.
 
 **Before changing tempo**, save a version. Work tempo ranges from 20 to 300 BPM. Notes keep their timing in beats. Duration and loop range follow tempo in instrument-only projects. With recordings, other effects or video, check starts, endings and loop points in seconds. If slowing down would exceed rendering limits, the previous tempo stays in place.
 
@@ -159,7 +188,7 @@ Check sources and licenses before using materials. See [Sound resources and loca
 
 ## Time sounds to video
 
-In the full editor, open **Video reference → Import reference video**. Choose a local file, reference start and segment length. Project time zero aligns with the chosen video start. Step through frames, add named markers at the playhead and snap clips to them. The video soundtrack starts muted and stays out of exports. Projects keep the segment position and markers. When you reopen a project, use **Link / replace video** to locate the original file.
+Open **Video reference → Import reference video**. Choose a local file, reference start and segment length. Project time zero aligns with the chosen video start. Step through frames, add named markers at the playhead and snap clips to them. The video soundtrack starts muted and stays out of exports. Projects keep the segment position and markers. When you reopen a project, use **Link / replace video** to locate the original file.
 
 <a id="limits"></a>
 

@@ -24,7 +24,7 @@ const split = (
   first: LayoutNode,
   second: LayoutNode,
 ): LayoutNode => ({ kind: "split", id, axis, ratio, first, second });
-export function createSoundLayout(compact = false, noteFocus = false) {
+export function createSoundLayout(compact = false, noteFocus = false, starting = false) {
   const columns = (main: LayoutNode) =>
     split(
       "columns",
@@ -37,8 +37,15 @@ export function createSoundLayout(compact = false, noteFocus = false) {
     panels: SOUND_PANELS.map((panel) => ({ ...panel })),
     anchorPanel: "editor",
     storageKey: "momo-sound-forge:layout:v1",
-    defaultPreset: noteFocus ? "notes" : "default",
+    defaultPreset: starting ? "start" : noteFocus ? "notes" : "default",
     presets: {
+      ...(starting ? {
+        start: () => ({
+          root: compact ? stack("start", ["editor","library"])
+            : split("start","x",0.25,stack("library",["library"]),stack("editor",["editor"])),
+          floats: [],
+        }),
+      } : {}),
       default: () => ({
         root: compact
           ? stack("compact", ["editor", "library", "inspector", "variants"])

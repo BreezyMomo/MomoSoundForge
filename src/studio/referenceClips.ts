@@ -31,34 +31,34 @@ export const affectAxes = [
 
 // Original listener labels also serve as the stable vocabulary used by the composition skill.
 export const feelings = [
-  ["Amusing", "amusing", "滑稽 搞笑 逗趣 funny playful"],
+  ["Amusing", "amusing", "滑稽 搞笑 逗趣 俏皮 诙谐 funny playful whimsical"],
   ["Annoying", "annoying", "烦人 恼人 厌烦 irritating"],
-  ["Anxious, tense", "tense", "紧张 焦虑 不安 追赶 suspense tense anxious"],
+  ["Anxious, tense", "tense", "紧张 紧迫 紧绷 压迫 焦虑 不安 追赶 追逐 悬疑 危机 危险 suspense suspenseful tense tension anxious urgent chase danger"],
   ["Beautiful", "beautiful", "优美 美丽 唯美 beautiful"],
   [
     "Calm, relaxing, serene",
     "calm",
-    "平静 安宁 安静 安心 安全 放松 宁静 松口气 松一口气 夜归 calm peaceful quiet relaxing relief relieved safe",
+    "平静 安宁 安静 安心 安全 放松 轻松 舒缓 舒适 治愈 宁静 平和 温馨 温暖 松口气 松一口气 夜归 calm peaceful quiet relaxing relaxed serene cozy cosy soothing relief relieved safe",
   ],
-  ["Dreamy", "dreamy", "梦幻 梦境 空灵 dreamy dreamlike"],
+  ["Dreamy", "dreamy", "梦幻 梦境 空灵 仙境 缥缈 奇幻 dreamy dreamlike ethereal magical"],
   [
     "Energizing, pump-up",
     "energy",
-    "振奋 热血 活力 激昂 energizing energetic pumped",
+    "振奋 热血 活力 激昂 激烈 战斗 燃起来 动感 energizing energetic energized pumped intense battle combat",
   ],
   ["Erotic, desirous", "desire", "欲望 情欲 sensual desire"],
   ["Indignant, defiant", "defiant", "不屈 反抗 愤慨 defiant indignant"],
   [
     "Joyful, cheerful",
     "joy",
-    "欢乐 开心 愉快 高兴 欢呼 快乐 cheerful happy joyful",
+    "欢乐 开心 愉快 高兴 欢呼 快乐 欢快 轻快 喜悦 愉悦 明快 轻盈 cheerful happy joyful joyous upbeat bouncy lively lighthearted",
   ],
-  ["Sad, depressing", "sad", "忧伤 悲伤 难过 哀伤 沮丧 sad sorrowful"],
-  ["Scary, fearful", "fear", "吓人 恐惧 恐怖 害怕 惊悚 scary fearful horror"],
+  ["Sad, depressing", "sad", "忧伤 悲伤 难过 哀伤 沮丧 感伤 伤感 悲凉 凄凉 失落 孤独 sad sorrowful wistful melancholy melancholic lonely"],
+  ["Scary, fearful", "fear", "吓人 恐惧 恐怖 害怕 惊悚 恐慌 阴森 可怕 scary fearful horror creepy spooky frightening"],
   [
     "Triumphant, heroic",
     "victory",
-    "胜利 凯旋 英雄 战胜 triumphant victory heroic win",
+    "胜利 凯旋 英雄 战胜 通关 triumphant victory heroic win triumph glorious",
   ],
   ["Angry", "angry", "生气 愤怒 angry furious"],
   ["Awe-inspiring, amazing", "awe", "敬畏 壮丽 震撼 宏伟 awe majestic"],
@@ -71,7 +71,7 @@ export const feelings = [
   [
     "Eerie, mysterious",
     "mystery",
-    "神秘 诡异 遗迹 好奇 探索 mysterious eerie curious explore exploration",
+    "神秘 诡异 遗迹 好奇 探索 未知 mysterious mystery eerie curious explore exploration",
   ],
   ["Entrancing", "entrancing", "着迷 入迷 hypnotic entrancing"],
   ["Euphoric, ecstatic", "euphoria", "狂喜 欣喜若狂 euphoric ecstatic"],
@@ -84,7 +84,7 @@ export const feelings = [
   [
     "Tender, longing",
     "longing",
-    "想家 温柔 思念 怀念 眷恋 tender longing homesick nostalgic",
+    "想家 温柔 思念 怀念 眷恋 怀旧 不舍 告别 tender longing homesick nostalgic farewell",
   ],
   [
     "Transcendent, mystical",
@@ -96,9 +96,15 @@ export const feelingName = (label: string) => {
   const item = feelings.find(([original]) => original === label);
   return item ? t("mood.label." + item[1]) : label;
 };
+// Scene nouns help when the player has not named a feeling. In “relief after
+// battle” or “战斗结束后安心休息”, the intended feeling should come first.
+const contextWords = new Set([
+  "战斗", "通关", "追赶", "追逐", "遗迹", "探索", "未知", "夜归",
+  "battle", "combat", "chase", "explore", "exploration",
+]);
 export function sceneFeelings(scene: string) {
   const text = scene.toLowerCase();
-  const found: { label: string; at: number; excluded: boolean }[] = [];
+  const found: { label: string; at: number; excluded: boolean; context: boolean }[] = [];
   for (const [label, , words] of feelings) {
     for (const word of words.split(" ")) {
       const regex = new RegExp(
@@ -107,16 +113,16 @@ export function sceneFeelings(scene: string) {
       );
       for (const match of text.matchAll(regex)) {
         const at = match.index!;
-        const prefix = text.slice(Math.max(0, at - 20), at);
+        const prefix = text.slice(Math.max(0, at - 32), at);
         const excluded =
-          /(?:不要|避免|不想要?|不希望|别|没有|不带|不|别让人|没有那么|not|without|avoid|no)\s*(?:太|过于|那么|很|有|让人|感到|too\s+|very\s+)?\s*$/i.test(
+          /(?:不要|避免|不想要?|不希望|别|没有|不带|不|\b(?:not|without|avoid|no)\b)\s*(?:让(?:玩家|人)?(?:觉得|感到)?|感到)?\s*(?:太|过于|那么|很|有|too\s+|very\s+)?\s*$/i.test(
             prefix,
           );
-        found.push({ label, at, excluded });
+        found.push({ label, at, excluded, context: contextWords.has(word) });
       }
     }
   }
-  found.sort((a, b) => a.at - b.at);
+  found.sort((a, b) => Number(a.context) - Number(b.context) || a.at - b.at);
   const excluded = new Set(found.filter((x) => x.excluded).map((x) => x.label));
   const wanted = [
     ...new Set(found.filter((x) => !excluded.has(x.label)).map((x) => x.label)),

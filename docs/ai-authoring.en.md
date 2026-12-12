@@ -1,13 +1,14 @@
-# Create sounds with your AI client
+# Create sounds with your own AI
 
 [简体中文](ai-authoring.md) · [User guide](user-guide.en.md) · [Sound resources](sound-resources.en.md) · [Skill instructions](../skills/momo-sound-forge/SKILL.md)
 
-Momo Sound Forge provides the audio engine, library, authoring skill and a local connection service. Your AI client supplies the model. The editor does not ask for a model API key.
+Momo Sound Forge provides the audio engine, library, authoring skill and a local connection service. For AI composition, you can configure a model or use an external AI client. To try two four-bar ideas without connecting AI, choose [Local sketches A / B](user-guide.en.md#mood).
 
 ## Choose a workflow
 
 | Goal | Where to start | Result |
 | --- | --- | --- |
+| Compose music for a scene | **Write by mood → Choose a reference or skip → [AI composer](#compose)** | Three original scores to audition. Choose one to create a project with editable tracks. |
 | Edit an open project | Open **AI tools** and connect the page | Undoable changes, previews, candidates and browser downloads |
 | Share a list of available sounds | **AI tools → Export sound catalog** | `sound-catalog.json` with IDs, names and descriptions from bundled sounds and loaded subscriptions. It contains no playable audio. |
 | Work with local files | Extract the skill and run its CLI with Node.js 22+ | Editable `.soundforge` projects, `.sfresource` packages or native WAV files without opening the editor |
@@ -15,12 +16,7 @@ Momo Sound Forge provides the audio engine, library, authoring skill and a local
 
 ## Connect an editor page
 
-1. Open the target project and choose **AI tools → Download skill ZIP**. Extract the `momo-sound-forge` folder into your client's skills directory and reload the skill. Browsers with directory access can also use **Choose skills directory and install…**. The installer backs up changed files.
-2. Choose **Copy instructions** and send them to the AI. The local service requires Node.js 22+ on the computer running the browser. The kit includes the scripts, engine and dependencies. No source checkout or npm install is required.
-3. Once the service is up, click **Connect this page**. Add the displayed **MCP configuration** to a client supporting Streamable HTTP with custom headers. Refresh its tools. The configuration includes credentials for this service session. Keep it out of public repositories, screenshots and projects.
-4. Have the client call `sound_pages` to confirm the project name, origin and pageId, then read `sound_schema` and `sound_capture`. Check the origin if several pages have the same name. Closing the panel keeps the page connected. Reconnect after a reload or disconnect. Copy a fresh MCP configuration after restarting the service.
-
-For a manual start, run the following in the extracted `momo-sound-forge/` directory. This example uses the default local development origin.
+Choose **AI tools → Download skill ZIP** and extract the kit. It includes the scripts, engine and dependencies. On the computer running your browser, use Node.js 22+ to run the command shown in the editor from the extracted `momo-sound-forge/` directory. This example uses the default local development origin.
 
 ```sh
 node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
@@ -28,7 +24,26 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 
 Use the editor's scheme, host and port as `--allow-origin`. Omit paths and project identifiers. For the hosted editor, use `https://breezymomo.github.io`. Repeat the option for additional origins. The browser treats `localhost` and `127.0.0.1` separately. The service listens on the local loopback address. Cloud-only clients can work with files when they cannot reach the local service.
 
+Choose **Connect this page** in **AI tools** or **Connect local service** in **AI composer**. Closing AI tools keeps the page connected. Reconnect after reloading or disconnecting. To use your own model, continue to [composition](#compose).
+
+**For an external AI client**, put the `momo-sound-forge` folder in the client's skills directory and reload the skill. Browsers with directory access can also use **Choose skills directory and install…**. The installer backs up changed files. You can use **Copy instructions** to have the client start the service. Add the displayed **MCP configuration** to a client supporting Streamable HTTP with custom headers and refresh its tools. The configuration includes service credentials. Share it only with trusted clients and copy a fresh configuration after restarting the service.
+
+<a id="compose"></a>
+## Compose three takes
+
+1. In **Write by mood**, describe the scene or choose a mood. Listen to the suggestions and choose **Use as reference** or **Skip references**. Open **AI composer · Three new takes** and connect the local service.
+2. Enter a whole number of seconds from 8 to 60 and choose **Loop** or **Natural ending**. Add preferred sounds and instructions if you like, such as “Leave room for dialogue and use plucked replies only at phrase endings.” Choose one of the methods below.
+3. Audition A, B and C. Each take has 2–4 tracks and a distinct melody. Select B and try a revision such as “Keep the first two bars and thin out the bass.” Use **Previous takes** to compare. Choose **Create music from B** when ready. Closing the panel or changing direction clears the temporary takes and leaves your original project intact.
+
+**Set up your model.** Enter a Chat Completions-compatible base URL, model name and API key. Remote services require HTTPS and often use a URL ending in `/v1`. Loopback services can use HTTP and an empty key. **Test and use** sends a short request to the model. Once the test succeeds, click **Compose three takes**. Both testing and generation may incur charges. The local service keeps your key in memory for this page connection. Clearing or replacing the settings or disconnecting removes it.
+
+**External client.** Choose **Use external AI (MCP)** and copy the instructions to your configured client. No model key is required in the editor. While the page is waiting, the client reads the brief with `sound_music_brief({pageId})`, follows `scoreFormat` and sends all three takes with `sound_music_submit({pageId, requestId, candidates})`. Closing the panel, cancelling, changing direction or disconnecting invalidates the request. See the [composition tool reference](../skills/momo-sound-forge/references/live-editor.md#music).
+
+**What gets shared?** Your selected model or external client receives the scene, mood, duration, playback choice, sound preferences, instructions, language, score format and available instrument IDs, names and pitch ranges. When you choose a reference, the brief includes listener tags, ratings and available local estimates such as tempo, onset density and tonal center. Ratings still work if analysis fails. A revision adds the selected letter, the three scores in that round and your feedback. The brief excludes reference audio, the open project and model credentials. Your API key authenticates requests to the model service you chose.
+
 ## Three requests to try
+
+These examples use an external client to edit a project. Close the composition panel, confirm the project name, origin and pageId with `sound_pages`, then read `sound_schema` and `sound_capture`. The editor pauses normal project reads and edits while the composition panel is open.
 
 > Find a coin pickup sound I can audition. Leave the current project unchanged.
 

@@ -3,13 +3,15 @@ import "@fontsource/inter/400.css";
 import "@fontsource/inter/500.css";
 import "@fontsource/inter/600.css";
 import "@momo/workbench/theme-tokens.css";
-import Studio from "./studio/Studio";
 import { WorkbenchProvider } from "@momo/workbench/react";
 import { appearance } from "./AppearancePreferences";
 import { language, t } from "./i18n";
 import "./style.css";
 import "./workbench-controls.css";
 import "./arrangement.css";
+import "@momo/workbench/react.css";
+import "@momo/workbench/tabs.css";
+import Studio from "./studio/Studio";
 createRoot(document.getElementById("root")!).render(
   <WorkbenchProvider
     appearance={appearance}
@@ -19,6 +21,3 @@ createRoot(document.getElementById("root")!).render(
     <Studio />
   </WorkbenchProvider>,
 );
-
-import "@momo/workbench/react.css";
-import "@momo/workbench/tabs.css";

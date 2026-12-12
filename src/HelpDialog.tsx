@@ -60,7 +60,7 @@ export function HelpDialog() {
             <DialogDescription>{t(section === "license" ? "help.licenseIntro" : "help.scope")}</DialogDescription>
           </DialogHeader>
           <div className="sound-help-sections">
-            {(section === "license" ? ["samples", "imports", "components"] : ["start", "phrases", "editing", "loop", "saving", "shortcuts"]).map(section => <section key={section}>
+            {(section === "license" ? ["samples", "imports", "components"] : ["start", "mood", "phrases", "editing", "loop", "saving", "shortcuts"]).map(section => <section key={section}>
               <h3>{t(`help.${section}.title`)}</h3>
               <p>{t(`help.${section}.body`)}</p>
             </section>)}

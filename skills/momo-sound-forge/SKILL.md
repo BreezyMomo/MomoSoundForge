@@ -1,6 +1,6 @@
 ---
 name: momo-sound-forge
-description: 在 Momo Sound Forge 中查找音源，创作或修改可编辑的游戏音效、旋律和多轨配乐，按视频标记配音，制作循环版与带结尾的整首，交付工程和试听文件。适用于已连接的编辑器、.soundforge 工程和 .sfresource 资源创作，不用于修改应用源码。
+description: 在 Momo Sound Forge 中查找音源，创作或修改可编辑的游戏音效、旋律和多轨配乐，响应 AI 作曲面板的三份乐谱请求，按视频标记配音，制作循环版与带结尾的整首，交付工程和试听文件。适用于已连接的编辑器、.soundforge 工程和 .sfresource 资源创作，不用于修改应用源码。
 ---
 
 # Momo Sound Forge 创作
@@ -9,7 +9,8 @@ description: 在 Momo Sound Forge 中查找音源，创作或修改可编辑的�
 
 ## 先确认工作对象
 
-- 用户说「当前作品」「用我们的乐器」或指定了某个编辑器页面时，读[连接与编辑](references/live-editor.md)。用 `sound_pages`、`sound_schema`、`sound_capture` 核对目标、接口与当前内容。同名页面用来源和 pageId 区分。排除不了歧义时再询问。
+- 用户从「AI 作曲」面板交给外部 AI 写或改写三个方案时，走[作曲请求](references/live-editor.md#music)。用指定 pageId 调 `sound_music_brief`，按本轮 `scoreFormat` 和可用乐器创作，用 `sound_music_submit` 一次暂存三个不同主旋律的多轨乐谱，交给用户试听。此时普通工程接口暂停，无需捕获快照或改动当前作品。
+- 直接编辑「当前作品」、使用「我们的乐器」或查询指定页面时，读[连接与编辑](references/live-editor.md)。用 `sound_pages`、`sound_schema`、`sound_capture` 核对目标、接口与当前内容。同名页面用来源和 pageId 区分。排除不了歧义时再询问。
 - 用户提供文件或需要离线交付时，读[离线工具](references/offline.md)。在解压后的 Skill 目录用 Node.js 22+ 运行 `node scripts/cli.mjs help` 和 `node scripts/cli.mjs schema`。修改已有工程先用 `inspect --input` 读取实际轨道和音符。保留原件，输出新文件。没有页面连接时，说明交付的是文件，不声称已改动浏览器中的作品。
 - 安装 Skill、启动服务、连接页面和配置 MCP 是不同步骤。关闭「AI 工具」面板会保持连接，刷新网页后需重新连接。源码目录不含构建后才有的脚本，使用编辑器「AI 工具」里的安装包。
 
@@ -20,7 +21,7 @@ description: 在 Momo Sound Forge 中查找音源，创作或修改可编辑的�
 - 写旋律、提示音或解释配器，读[旋律创作](references/melody.md)。完整背景音乐、多声部编曲和需要段落发展的作品，另读[完整音乐制作](references/music-production.md)。
 - 修改乐句、跨轨复制、调整音量曲线或交付循环版与整首，读[编排和交付](references/arrangement.md)。这里区分界面操作、MCP 参数与离线能力。
 
-## 边做边核对
+## 直接编辑工程时的核对步骤
 
 1. 连接页面用 `sound_catalog` 或 `sound_resources`，离线用 `catalog`。只使用实际返回的 ID。用户指定乐器时核对音域、力度层、奏法和录音依赖。缺少对应音色时说明差异，不把合成音色当成真实录音。
 2. 时间轴、读取区间用秒，音符用源乐谱的拍。保留未修改的声部、控件和尾音。实时编辑用最新 snapshotId，将同一次修改放进一个有效批次，调用后使用返回的新快照。超时、断线或版本冲突后先读回状态，避免重复插入、保存或导出。

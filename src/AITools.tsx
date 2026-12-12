@@ -12,6 +12,7 @@ import {
 } from "@momo/workbench/react";
 import JSZip from "jszip";
 import { t } from "./i18n";
+import { ModelSettings } from "./ModelSettings";
 import type { ConnectionStatus } from "./aiConnection";
 import { download } from "./storage";
 import type { Project } from "./model";
@@ -248,6 +249,7 @@ export function AITools({
             </span>
           </div>
           {status.error && <p role="alert">{t(status.error)}</p>}
+          <ModelSettings />
           {status.configuration && (
             <>
               <label>

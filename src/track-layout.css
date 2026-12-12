@@ -61,8 +61,11 @@
   padding-block: var(--track-padding);
   row-gap: 4px;
 }
-.node-tree[data-track-height] .layer-row {
+.node-tree[data-track-height] .layer-row,
+.sf-sketch-score svg {
   --track-accent: color-mix(in srgb, hsl(var(--track-hue) 75% 61%) 80%, var(--ui-text));
+}
+.node-tree[data-track-height] .layer-row {
   min-height: 0;
 }
 .node-tree .layer-row > :is(.layer-lane, .empty-note-voice) {

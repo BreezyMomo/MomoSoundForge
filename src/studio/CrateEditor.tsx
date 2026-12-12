@@ -1,14 +1,12 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   AudioLines,
   Check,
-  ChevronRight,
   Download,
   Layers3,
   LockKeyhole,
   Play,
   Repeat2,
-  Save,
   Shuffle,
   SlidersHorizontal,
   Square,
@@ -19,13 +17,12 @@ import { Button } from "@momo/workbench/react";
 import { Waveform } from "../Waveform";
 import { encodeWav } from "../engine";
 import { t } from "../i18n";
-import { createLayerPreviewProject } from "../model";
-import { packProject } from "../resourcePackage";
+import { createLayerPreviewProject, type Project } from "../model";
 import { download, safeFilename } from "../storage";
 import {
   crateDuration,
-  crateProject,
   partIds,
+  updateCrateProject,
   variants,
   type Crate,
   type Ground,
@@ -38,20 +35,20 @@ type Props = {
   work: CrateWork;
   change: (work: CrateWork) => void;
   report: (key: string) => void;
+  baseProject: Project;
 };
-export default function CrateEditor({ work, change, report }: Props) {
+export default function CrateEditor({ work, change, report, baseProject }: Props) {
   const c = work.current;
-  const currentProject = useMemo(() => crateProject(c, "Crate"), [c]);
+  const currentProject = useMemo(
+    () => updateCrateProject(baseProject, c),
+    [baseProject, c],
+  );
   const candidates = useMemo(() => variants(c, work.batch), [c, work.batch]);
   const alternatives = useMemo(
-    () => candidates.map((v) => crateProject(v, "Crate")),
-    [candidates],
+    () => candidates.map((v) => updateCrateProject(baseProject, v)),
+    [baseProject, candidates],
   );
   const projects = [currentProject, ...alternatives];
-  const original = useMemo(
-    () => crateProject(work.original, work.name),
-    [work.original, work.name],
-  );
   const audio = useStudioAudio(report),
     canVary = c.filled || !c.locked;
   const main = useRendered(audio.renderer, projects[0], report);
@@ -86,22 +83,6 @@ export default function CrateEditor({ work, change, report }: Props) {
     }
     sliding.current = false;
   }
-  async function save() {
-    setBusy(true);
-    try {
-      const bytes = await packProject({ ...currentProject, name: work.name });
-      download(
-        new Uint8Array(bytes).buffer,
-        safeFilename(work.name) + ".soundforge",
-        "application/octet-stream",
-      );
-      report("studio.savedFile");
-    } catch {
-      report("error.project");
-    } finally {
-      setBusy(false);
-    }
-  }
   async function exportGroup() {
     setBusy(true);
     try {
@@ -128,27 +109,22 @@ export default function CrateEditor({ work, change, report }: Props) {
     if (main)
       void audio.audition(repeat ? "repeat" : "mix", main, repeat, retrigger);
   }
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      const target = e.target as HTMLElement;
-      if (
-        /INPUT|SELECT|TEXTAREA|BUTTON/.test(target.tagName) ||
-        target.isContentEditable ||
-        e.altKey
-      )
-        return;
-      if (e.code === "Space") {
-        e.preventDefault();
-        if (!e.repeat) auditionCurrent(false, true);
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        undo(e.shiftKey);
-      }
+  function key(e: KeyboardEvent<HTMLDivElement>) {
+    const target = e.target as HTMLElement;
+    if (
+      e.defaultPrevented || e.altKey ||
+      target.closest("input:not([type=range]),select,textarea,[hidden],[inert],[data-closed]") ||
+      target.isContentEditable
+    ) return;
+    if (e.code === "Space" && !target.closest("button, [role=button]")) {
+      e.preventDefault();
+      if (!e.repeat) auditionCurrent(false, true);
     }
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  });
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      undo(e.shiftKey);
+    }
+  }
   const auditionIndex =
     audio.playing === "v1" ? 1 : audio.playing === "v2" ? 2 : 0;
   const displayed = audio.playing ? audio.audible : main;
@@ -166,7 +142,7 @@ export default function CrateEditor({ work, change, report }: Props) {
     </button>
   );
   return (
-    <div className="sf-editor">
+    <div className="sf-editor" onKeyDown={key}>
       <div className="sf-tools">
         <button disabled={!past.current.length} onClick={() => undo()}>
           {t("action.undo")}
@@ -176,13 +152,9 @@ export default function CrateEditor({ work, change, report }: Props) {
         </button>
         <button
           aria-pressed={audio.playing === "original"}
-          onClick={() => void audio.audition("original", original)}
+          onClick={() => void audio.audition("original", baseProject)}
         >
           {t("studio.compare")}
-        </button>
-        <button disabled={busy} onClick={() => void save()}>
-          <Save />
-          {t("studio.save")}
         </button>
         <Button
           className="sf-primary"
@@ -201,33 +173,6 @@ export default function CrateEditor({ work, change, report }: Props) {
           <Download />
           {t("studio.export")}
         </Button>
-      </div>
-      <div className="sf-worktitle">
-        <div>
-          <small>
-            {t("studio.home")} <ChevronRight />
-            {t("studio.sfx")}
-          </small>
-          <input
-            className="sf-workname"
-            aria-label={t("studio.name")}
-            key={work.id + "-" + work.name}
-            defaultValue={work.name}
-            maxLength={100}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") e.currentTarget.blur();
-            }}
-            onBlur={(e) => {
-              const name = e.target.value.trim();
-              if (name && name !== work.name) commit({ ...work, name });
-              else e.target.value = work.name;
-            }}
-          />
-        </div>
-        <small>
-          <AudioLines />
-          {t("studio.single")} · 1.20 {t("studio.sec")}
-        </small>
       </div>
       <div className="sf-grid">
         <div className="sf-stack">

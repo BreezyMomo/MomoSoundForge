@@ -14,6 +14,11 @@ import { BUILTIN_MESSAGES } from "./builtinMessages";
 import { AI_MESSAGES } from "./aiMessages";
 import { REPLACEMENT_MESSAGES } from "./replacementMessages";
 import { STUDIO_MESSAGES } from "./studio/messages";
+import { WORKSPACE_MESSAGES } from "./studio/workspaceMessages";
+import { MOOD_FLOW_MESSAGES } from "./studio/moodFlowMessages";
+import { AI_MUSIC_MESSAGES } from "./studio/aiMusicMessages";
+import { MOOD_SCORE_MESSAGES } from "./studio/moodScoreMessages";
+import { CRATE_TOOLS_MESSAGES } from "./studio/crateToolsMessages";
 import { PHRASE_MESSAGES } from './phraseMessages';
 import { IMPACT_MESSAGES } from './impactMessages';
 import { rangeMessages } from "./rangeMessages";
@@ -74,6 +79,11 @@ const words: Record<string, [string, string]> = {
   ...IMPACT_MESSAGES,
   ...PHRASE_MESSAGES,
   ...STUDIO_MESSAGES,
+  ...WORKSPACE_MESSAGES,
+  ...MOOD_FLOW_MESSAGES,
+  ...AI_MUSIC_MESSAGES,
+  ...MOOD_SCORE_MESSAGES,
+  ...CRATE_TOOLS_MESSAGES,
   ...REMOTE_MESSAGES,
   ...INSPECTOR_MESSAGES,
   ...INSTRUMENT_EDITOR_MESSAGES,
@@ -184,8 +194,6 @@ const words: Record<string, [string, string]> = {
   "notes.pauseProject": ["暂停试听", "Pause project"],
   "roll.openWorkspace": ["展开轨道网格", "Expand track grid"],
   "file.new": ["新建工程", "New project"],
-  "file.startBlank": ["空白开始", "Start blank"],
-  "file.startAudio": ["从音频开始", "Start from audio"],
   "file.untitled": ["未命名音效", "Untitled sound"],
   "editor.extendToContent": ["适应全部声音", "Fit all sounds"],
   "editor.durationToCue": ["设为游标位置 · {0} 秒", "Set to playhead · {0} s"],
@@ -1165,9 +1173,6 @@ const words: Record<string, [string, string]> = {
   "status.draftVersion": ["草稿库已升级。请关闭本站的旧标签页，再重新打开。", "The draft database has been upgraded. Close older tabs for this site, then reopen it."],
   "status.draftClosed": ["与本机草稿库的连接已关闭。", "The connection to the local draft database has closed."],
   "status.draftQuota": ["浏览器分配给本站的存储空间不足。", "This site has run out of browser storage space."],
-  "draft.leaveTitle": ["草稿未能保存，要返回首页吗？", "Return home without saving the draft?"],
-  "draft.leaveConsequence": ["现在返回，可能会丢失上次自动保存之后的修改。", "Leaving now may lose changes since the last autosave."],
-  "draft.leaveWithoutSaving": ["不保存，返回首页", "Leave without saving"],
   "status.restored": ["已恢复本机草稿", "Local draft restored"],
   "status.saved": [
     "工程已保存，采样已包含在文件中",
@@ -1250,8 +1255,13 @@ const words: Record<string, [string, string]> = {
   ],
   "help.start.title": ["先听一个声音", "Start with a sound"],
   "help.start.body": [
-    "在声音库搜「捡钱」，点「金币拾取」试听。点「调节」对比原声和调整后的声音，用「连发试听 ×3」检查连续触发的效果。导出 WAV 或加入作品时只保留一声。",
-    "Search for “pick up money” and audition Coin Pickup. Choose Adjust to compare the original and edited sounds. Play 3 hits tests repeated triggers. Export WAV and Add to work keep one hit.",
+    "在「开始创作」或「新建工程」中选「做音效」。搜「捡钱」，点「金币拾取」试听。点「调节」对比原声和调整后的声音，用「连发试听 ×3」检查连续触发的效果。导出 WAV 或加入作品时只保留一声。",
+    "Choose Make a sound under Start creating or New project. Search for “pick up money” and audition Coin Pickup. Choose Adjust to compare the original and edited sounds. Use Play 3 hits to test repeated triggers. Export WAV and Add to work keep one hit.",
+  ],
+  "help.mood.title": ["从感受写配乐", "Write by mood"],
+  "help.mood.body": [
+    "描述场景或选一种感受，试听三段推荐音乐。点「用这段作参考」，听众评分会影响原创乐句的速度和音色明暗。离线时可选「跳过参考，直接试写」。循环试听 A 和 B，选喜欢的版本新建四小节、三轨配乐。",
+    "Describe the scene or pick a mood. Listen to three suggested clips. Choose Use as reference to let listener ratings shape the sketch’s tempo and tone brightness, or Skip references to work offline. Preview loops A and B, then create a four-bar project with three tracks from your pick.",
   ],
   "help.phrases.title": ["写音符与重复乐句", "Write notes and repeat phrases"],
   "help.phrases.body": [
@@ -1270,8 +1280,8 @@ const words: Record<string, [string, string]> = {
   ],
   "help.saving.title": ["保存与导出", "Save and export"],
   "help.saving.body": [
-    "草稿保存在当前浏览器。点「保存工程」下载含依赖的 .soundforge，或将作品保存到个人文件夹库。「导出…」支持 WAV、OGG、MP3、FLAC 和变体 ZIP。",
-    "Drafts stay in this browser. Save project downloads a .soundforge file with its dependencies. You can also save the work to a folder library. Export… supports WAV, OGG, MP3, FLAC and variation ZIPs.",
+    "在「我的作品」中继续编辑本机草稿。点「保存工程」下载含依赖的 .soundforge，或将作品保存到个人文件夹库。「导出…」支持 WAV、OGG、MP3、FLAC 和变体 ZIP。",
+    "Open My projects to resume drafts saved in this browser. Save project downloads a .soundforge file with its dependencies. You can also save the work to a folder library. Export… supports WAV, OGG, MP3, FLAC and variation ZIPs.",
   ],
   "help.shortcuts.title": ["常用快捷键", "Keyboard shortcuts"],
   "help.shortcuts.body": [

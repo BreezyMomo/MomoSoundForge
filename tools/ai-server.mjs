@@ -6,6 +6,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv';
 import { createSourceSearch } from './ai-sources.mjs';
+import { createModelSession, modelErrorCode, MODEL_REQUEST_BYTES } from './ai-model.mjs';
 
 const string = { type: 'string' }, number = { type: 'number' };
 const page = { pageId: string }, snap = { ...page, snapshotId: string };
@@ -20,6 +21,11 @@ export const AI_TOOLS = [
   tool('sound_pages', 'List only pages explicitly connected by the user. Select the correct page by name and ID.', {}),
   tool('sound_schema', 'Read native editing operations, units, defaults and constraints.', page, ['pageId']),
   tool('sound_capture', 'Capture the current project, instrument mappings and video markers. Returns a fresh snapshotId; excludes PCM. Invalidates prior snapshot on this page.', page, ['pageId']),
+  tool('sound_music_brief', 'Read the active composition request, desired player feeling, available instruments, feedback and scoreFormat. Use its requestId to submit three original scores for preview.', page, ['pageId']),
+  tool('sound_music_submit', 'Stage exactly three distinct editable multitrack scores for the current music request. Follow scoreFormat and use instrument IDs from sound_music_brief. The user previews and chooses a candidate. The open project is unchanged.', {
+    ...page, requestId: { type: 'string', minLength: 1, maxLength: 128 },
+    candidates: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'object' } },
+  }, ['pageId', 'requestId', 'candidates'], false),
   tool('sound_catalog', 'Search bundled offline sounds and enabled, loaded subscriptions by name, supported action phrases or description. Use returned IDs for insert. Personal scope searches saved works in the connected folder only on request. Paginated.', { ...page, query: string, scope: { enum: ['factory', 'personal'] }, offset: number }, ['pageId']),
   tool('sound_resources', 'Search bundled sounds and enabled, loaded subscriptions by default. Use kind synth for procedural effects or instrument for playable definitions. With resourceId, read the definition in the same scope. Only on request, local reads the connected folder and versions reads My versions in this browser. Results are paginated. Does not switch folders.', {...page,scope:{enum:['factory','local','versions']},kind:{enum:['recording','synth','instrument','sound']},query:string,resourceId:string,offset:{type:'integer',minimum:0}}, ['pageId']),
   tool('sound_import_resource', 'Import a validated resource as NEW into the user-connected local folder. Only when the user asks to save/import. Requires fresh work snapshot and the library destination from sound_resources; never changes the work, overwrites a resource or opens a folder permission prompt.', {...snap,resource:{type:'object'},destination:{type:'integer',minimum:0}}, ['pageId','snapshotId','resource','destination'], false),
@@ -44,13 +50,18 @@ export async function startAIServer({ port = 8799, origins = ['http://127.0.0.1:
   const validators = new Map(AI_TOOLS.map(t => [t.name, validator.getValidator(t.inputSchema)]));
   let base;
   const end = (res, code, data) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(data)); };
-  const read = async req => {
+  const read = async (req, limit = 40 * 1024 * 1024) => {
     const chunks = []; let size = 0;
-    for await (const chunk of req) { size += chunk.length; if (size > 40 * 1024 * 1024) throw Error('Request exceeds budget'); chunks.push(chunk); }
+    for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+      size += chunk.length;
+      if (size > limit) { req.resume(); throw Error('Request exceeds budget'); }
+      chunks.push(chunk);
+    }
     return JSON.parse(Buffer.concat(chunks).toString() || '{}');
   };
   const remove = id => {
     const p = pages.get(id); if (p?.poll) { clearTimeout(p.poll.timer); end(p.poll.res, 410, { error: 'Disconnected' }); }
+    p?.model.clear();
     pages.delete(id);
     for (const [key, job] of pending) if (job.pageId === id) { clearTimeout(job.timer); pending.delete(key); job.reject(Error('Page disconnected; capture actual state before retrying')); }
   };
@@ -73,6 +84,7 @@ export async function startAIServer({ port = 8799, origins = ['http://127.0.0.1:
     if (!validate) throw Error('Unknown tool');
     const validation = validate(args);
     if (!validation.valid) throw Error(`Invalid arguments: ${validation.errorMessage}`);
+    if (name === 'sound_music_submit' && Buffer.byteLength(JSON.stringify(args)) > MODEL_REQUEST_BYTES) throw Error('Music candidates exceed budget');
     if (name === 'sound_pages') return { pages: [...pages].map(([pageId, p]) => ({ pageId, name: p.name, origin: p.origin })) };
     if (name === 'sound_source_search') return sources.search(args.query);
     if (name === 'sound_source_import') {
@@ -101,7 +113,8 @@ export async function startAIServer({ port = 8799, origins = ['http://127.0.0.1:
       if (path === '/pages/connect' && req.method === 'POST') {
         if (!origin || !allowed.has(origin) || pages.size >= 8) return end(res, 403, { error: 'Explicit allowed editor origin required; maximum 8 pages' });
         const body = await read(req), pageId = randomUUID(), pageToken = randomBytes(32).toString('hex');
-        pages.set(pageId, { name: String(body.name || 'Untitled').slice(0, 160), token: pageToken, origin, queue: [], seen: Date.now() });
+        pages.set(pageId, { name: String(body.name || 'Untitled').slice(0, 160), token: pageToken, origin, queue: [], seen: Date.now(),
+          model: createModelSession(fetcher, taskTimeout) });
         return end(res, 200, { pageId, token: pageToken, configuration: { mcpServers: { 'momo-sound-forge': { url: `${base}/mcp`, headers: { Authorization: `Bearer ${token}` } } } } });
       }
       if (path.startsWith('/pages/')) {
@@ -109,6 +122,24 @@ export async function startAIServer({ port = 8799, origins = ['http://127.0.0.1:
         if (!p || req.headers.authorization !== `Bearer ${p.token}` || origin !== p.origin) return end(res, 401, { error: 'Invalid page session' });
         p.seen = Date.now();
         if (action === 'disconnect' && req.method === 'POST') { remove(pageId); return end(res, 200, { disconnected: true }); }
+        if (action === 'model' && req.method === 'POST') {
+          // This endpoint belongs only to the connected editor, never to the MCP client.
+          const controller = new AbortController();
+          const cancel = () => controller.abort();
+          res.once('close', cancel);
+          try {
+            const body = await read(req, MODEL_REQUEST_BYTES);
+            if (res.destroyed || pages.get(pageId) !== p) return end(res, 401, { error: 'Invalid page session' });
+            const result = await p.model.request(body, controller.signal);
+            return end(res, 200, result);
+          } catch (error) {
+            // JSON parser and provider exceptions can contain secrets or private prompts.
+            if (!res.destroyed) end(res, 400, { error: modelErrorCode(error) });
+            return;
+          } finally {
+            res.off('close', cancel);
+          }
+        }
         if (action === 'requests' && req.method === 'GET') {
           const name = new URL(req.url, base).searchParams.get('name');
           if (name) p.name = name.slice(0, 160);

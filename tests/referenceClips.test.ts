@@ -30,6 +30,13 @@ describe("reference selection", () => {
     expect([...result.excluded]).toEqual([fear]);
     expect(sceneFeelings("dreamy, not too scary").wanted).toEqual(["Dreamy"]);
   });
+  it("matches game descriptions and respects Chinese phrases and English word boundaries", () => {
+    const scene = sceneFeelings("不想让玩家感到太紧张，想要轻快流畅的配乐");
+    expect(scene.wanted).toEqual(["Joyful, cheerful"]);
+    expect([...scene.excluded]).toEqual(["Anxious, tense"]);
+    expect(sceneFeelings("A piano battle, not too spooky").wanted).toEqual(["Energizing, pump-up"]);
+    expect(sceneFeelings("winter scenery").wanted).toEqual([]);
+  });
   it("uses different recordings for different directions and downweights excluded ratings", () => {
     const tracks = [
       clip(1, "a", { [calm]: 90, [pride]: 90, [fear]: 70 }),

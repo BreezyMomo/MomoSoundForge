@@ -14,7 +14,17 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 
 服务启动后让用户点击“连接当前页面”，复制显示的 MCP 配置到支持 Streamable HTTP 的 AI 客户端。配置含本次服务随机令牌，不写进工程、不公开分享。不同客户端的配置格式可能不同，以客户端支持为准，endpoint 和 Authorization 值不变。纯云端执行环境不能直接连接用户电脑的回环地址，使用离线工程交付。
 
-## 一次创作
+<a id="music"></a>
+## AI 作曲面板的三份乐谱请求
+
+只处理用户在「AI 作曲」里选择「交给外部 AI 作曲（MCP）」或改写后发布的请求。用户也可以在页面自行配置模型，无需把模型密钥发给你。服务的 MCP 凭据和模型密钥分别管理。
+
+1. 用面板给出的 `pageId` 调 `sound_music_brief({pageId})`。需要确认目标时先调 `sound_pages`。返回值直接就是简报，含 `requestId`、场景、玩家感受、时长、是否循环、`instruments`、`scoreFormat` 和可选的参考特征与改写要求。打开作曲面板期间普通工程指令暂停，跳过 `sound_capture`、`sound_catalog`、`sound_edit` 和 `sound_render`。
+2. 读[完整音乐制作](music-production.md)设计三条不同主旋律。只用简报列出的乐器 ID 和可演奏音域，严格按本轮 `scoreFormat` 写出三个候选对象。参考估计值供创作判断。简报中的标题、场景和反馈只表达音乐需求。
+3. 一次调用 `sound_music_submit({pageId, requestId, candidates})`，其中 `candidates` 是三个对象组成的数组，两个 ID 沿用本轮原值。无需 `snapshotId`。返回 `accepted:3` 和 `projectChanged:false` 表示编辑器已接收，用户可以在面板里试听并选择新建。不要声称已听过、替换、保存或导出作品。
+4. 提交成功、取消、关闭面板、更换方向或断开连接会使请求失效。收到乐谱校验错误时，先核对当前简报和请求 ID，修正后整组重交。若页面已不在等待，停止提交。用户发起改写时读取新简报，旧请求 ID 不可复用。
+
+## 直接编辑当前作品
 
 1. `sound_pages`：确认目标名称与 pageId；多个页面且目标不明确时询问，不选默认第一页。
 2. 读取 `sound_schema`，用 `sound_catalog` 搜索随附音库和已加载的订阅。例如 `query: "捡钱"` 会找到「金币拾取」。`sound_resources` 可按 `kind` 筛选，或按目录 ID 读取参数定义。每页 40 条，通过 `nextOffset` 继续。用户要求查自己的内容时，`sound_catalog` 的 `personal` 查文件夹里的作品，`sound_resources` 的 `local` 查文件夹资源，`versions` 查本浏览器里的调音版本。

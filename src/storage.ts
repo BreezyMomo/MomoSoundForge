@@ -54,12 +54,22 @@ const completed = (tx: IDBTransaction) =>
     tx.oncomplete = () => resolve();
     tx.onabort = () => reject(tx.error ?? Error("Storage transaction aborted"));
   });
-export type EditorDraft = {id:string; name:string; updatedAt:number; revision?:string; snapshotKey?:string; conflictCopy?:boolean};
+export function draftSummary(project: Project) {
+  const region = project.loopRegion;
+  return {
+    count: project.inputs.length,
+    duration: project.duration,
+    music: project.inputs.some(layer => !!layer.player.score),
+    loop: region ? region.end - region.start - region.crossfade : undefined,
+  };
+}
+type DraftSummary = ReturnType<typeof draftSummary>;
+export type EditorDraft = {id:string; name:string; updatedAt:number; summary?: DraftSummary; revision?:string; snapshotKey?:string; conflictCopy?:boolean};
 export function isEditorDraftId(key: unknown): key is string {
   return typeof key === "string" && (key === "current" || /^studio-editor-[\w-]{1,70}$/.test(key));
 }
 type DraftEdit = {
-  key:string; parent?:string; revision:string; forkKey:string; name:string; updatedAt:number;
+  key:string; parent?:string; revision:string; forkKey:string; name:string; updatedAt:number; summary?:DraftSummary;
 };
 
 // Each edit already has its own durable snapshot. Advance the draft head only if
@@ -81,7 +91,7 @@ async function applyDraftEdits(db:IDBDatabase) {
       const conflict = head?.revision !== edit.parent;
       const id = conflict ? edit.forkKey : head?.id ?? edit.key;
       try {
-        heads.put({id, name:edit.name, updatedAt:edit.updatedAt, revision:edit.revision,
+        heads.put({id, name:edit.name, updatedAt:edit.updatedAt, revision:edit.revision, summary:edit.summary,
           snapshotKey:edit.revision, conflictCopy:conflict || !!head?.conflictCopy});
         if (head && !conflict) snapshots.delete(head.snapshotKey ?? head.id);
         row.delete();
@@ -111,7 +121,8 @@ export async function listEditorDrafts(): Promise<EditorDraft[]> {
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
     });
-    return drafts.filter(d => isEditorDraftId(d.id)).sort((a,b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
+    return drafts.filter(d => isEditorDraftId(d?.id) && typeof d.name === "string" && Number.isFinite(d.updatedAt))
+      .sort((a,b) => b.updatedAt - a.updatedAt || a.name.localeCompare(b.name));
   } finally { db.close(); }
 }
 export async function readDraft(key = "current"): Promise<Project | null> {
@@ -147,7 +158,7 @@ export async function openDraftWriter(initialKey: string, possibleForks: string[
     save(project:Project) {
       const revision = "rev-" + uid();
       const forkKey = "studio-editor-" + uid();
-      const edit:DraftEdit = {key,parent,revision,forkKey,name:project.name,updatedAt:Date.now()};
+      const edit:DraftEdit = {key,parent,revision,forkKey,name:project.name,updatedAt:Date.now(),summary:draftSummary(project)};
       const document = projectDocument(project);
       // No IDB read or callback before commit. Even if pagehide tears down JS,
       // the next tab can finish this already-recorded edit and detect conflicts.

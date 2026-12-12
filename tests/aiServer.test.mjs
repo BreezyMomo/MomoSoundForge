@@ -5,6 +5,37 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 describe('AI bridge', () => {
+  it('forwards a music brief and exactly three staged scores through MCP without a project snapshot', async () => {
+    const origin = 'http://127.0.0.1:5188', service = await startAIServer({ port: 0, origins: [origin] });
+    const client = new Client({ name: 'test', version: '1' });
+    try {
+      const { pageId, token } = await (await fetch(service.base + '/pages/connect', {
+        method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: '{}',
+      })).json();
+      const url = service.base + '/pages/' + pageId;
+      const headers = { Origin: origin, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+      await client.connect(new StreamableHTTPClientTransport(new URL(service.base + '/mcp'), {
+        requestInit: { headers: { Authorization: 'Bearer ' + service.token } },
+      }));
+      const requestId = 'revision-1', candidates = [{ name: 'One' }, { name: 'Two' }, { name: 'Three' }];
+      for (const invalid of [candidates.slice(1), [...candidates, {}], [{}, 1, {}]]) {
+        const result = await client.callTool({ name: 'sound_music_submit', arguments: { pageId, requestId, candidates: invalid } });
+        expect(result.isError).toBe(true);
+        expect(result.content[0].text).toContain('Invalid arguments');
+      }
+      for (const [operation, args, result] of [
+        ['music_brief', { pageId }, { requestId, scene: 'Village', scoreFormat: {} }],
+        ['music_submit', { pageId, requestId, candidates }, { staged: true, workChanged: false }],
+      ]) {
+        const call = client.callTool({ name: 'sound_' + operation, arguments: args });
+        const { requests } = await (await fetch(url + '/requests', { headers })).json();
+        expect(requests).toHaveLength(1);
+        expect(requests[0]).toMatchObject({ operation, args });
+        await fetch(url + '/response', { method: 'POST', headers, body: JSON.stringify({ id: requests[0].id, result }) });
+        expect(JSON.parse((await call).content[0].text)).toEqual(result);
+      }
+    } finally { await client.close(); await service.close(); }
+  });
   it('isolates page sessions, enforces origins and bearer credentials, and supports the real SDK client', async () => {
     const origin = 'http://127.0.0.1:5188', service = await startAIServer({ port: 0, origins: [origin] });
     const client = new Client({ name: 'test', version: '1' });

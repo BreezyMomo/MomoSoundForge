@@ -4,7 +4,8 @@ import { packProject } from './resourcePackage';
 import { prepareProjectSamples } from './prepareSamples';
 import { projectDocument } from './model';
 import { useEffect, useRef, useState } from 'react';
-import { createAIConnection, type ConnectionStatus } from './aiConnection';
+import { createAIConnection, type ConnectionStatus, type ModelRequest } from './aiConnection';
+import { MusicExchange, type MusicBridge } from './studio/musicExchange';
 import { applyEdits, AUTHORING_SCHEMA, describeProject, projectScoreIssues, type EditOperation } from './aiAuthoring';
 import { createRenderer } from './audio';
 import { encodeWav } from './engine';
@@ -37,6 +38,15 @@ export function useAIEditor(props: Props) {
   const version = useRef({ project: props.project, revision: 0 });
   if (version.current.project !== props.project) version.current = { project: props.project, revision: version.current.revision + 1 };
   const [status, setStatus] = useState<ConnectionStatus>({ state: 'disconnected' });
+  const [exchange] = useState(() => new MusicExchange());
+  const [settings, setSettings] = useState<MusicBridge['settings']>();
+  async function model(body: ModelRequest, signal?: AbortSignal) {
+    if (body.action === 'configure') setSettings(undefined);
+    const response = await connection.current!.model(body, signal);
+    if (body.action === 'configure') setSettings({ baseUrl: body.baseUrl.trim(), model: body.model.trim() });
+    if (body.action === 'clear') setSettings(undefined);
+    return response;
+  }
   const snapshots = useRef(new Map<string, { project: Project; revision: number }>());
   const render = useRef<ReturnType<typeof createRenderer> | null>(null);
   const decode = useRef<AudioContext | null>(null);
@@ -47,6 +57,8 @@ export function useAIEditor(props: Props) {
   useEffect(() => {
     render.current = createRenderer();
     connection.current = createAIConnection(async (op, args, active) => {
+      // Only the explicit offer works while the music dialog blocks editor operations.
+      if (op === 'music_brief' || op === 'music_submit') return exchange.handle(op, args, active);
       if (!latest.current.ready || !active()) throw Error('ai.notReady');
       const capture = () => {
         const id = uid();
@@ -255,8 +267,11 @@ export function useAIEditor(props: Props) {
         fresh(); latest.current.commit(old, next); return capture();
       }
       throw Error('ai.invalidEdit');
-    }, setStatus, () => latest.current.project.name);
+    }, next => {
+      if (next.state !== 'connected') { exchange.clear(); setSettings(undefined); }
+      setStatus(next);
+    }, () => latest.current.project.name);
     return () => { void connection.current?.disconnect(); render.current?.dispose(); void decode.current?.close(); snapshots.current.clear(); };
   }, []);
-  return { status, invalidateVariants, connect: (origin: string) => connection.current!.connect(origin, latest.current.project.name), disconnect: () => connection.current!.disconnect() };
+  return { status, exchange, model, settings, invalidateVariants, connect: (origin: string) => connection.current!.connect(origin, latest.current.project.name), disconnect: () => connection.current!.disconnect() };
 }

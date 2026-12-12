@@ -44,6 +44,7 @@ export function Workbench({
   onInspectorVisibility,
   noteFocus,
   focused = false,
+  starting = false,
   onMessage,
 }: {
   contents: Record<(typeof panels)[number]["id"], ReactNode>;
@@ -52,6 +53,7 @@ export function Workbench({
   onInspectorVisibility: (visible: boolean) => void;
   noteFocus: boolean;
   focused?: boolean;
+  starting?: boolean;
   onMessage: (message: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
@@ -95,8 +97,8 @@ export function Workbench({
         containers.editor.remove();
       };
     }
-    const storageKey = `momo-sound-forge:layout:v1${compact ? ":compact" : ""}${noteFocus ? ":notes" : ""}`;
-    const model = createSoundLayout(compact, noteFocus);
+    const storageKey = `momo-sound-forge:layout:v1${compact ? ":compact" : ""}${starting ? ":start" : noteFocus ? ":notes" : ""}`;
+    const model = createSoundLayout(compact, noteFocus, starting);
     const manager = createDockWorkspace({
       host: host.current,
       menuHost: menuHost.current,
@@ -128,7 +130,7 @@ export function Workbench({
       manager.dispose();
       managerRef.current = null;
     };
-  }, [containers, menuHost, managerRef, compact, noteFocus, focused, onInspectorVisibility]);
+  }, [containers, menuHost, managerRef, compact, noteFocus, starting, focused, onInspectorVisibility]);
   return (
     <>
       <div ref={host} className="workbench" aria-label="Momo Sound Forge" />

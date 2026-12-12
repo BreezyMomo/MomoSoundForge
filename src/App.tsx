@@ -1,3 +1,7 @@
+import { WorkspaceDialog, StartPanel } from "./studio/WorkspacePanels";
+import { rememberEditor, toolForHash, type MusicDirection, type WorkspaceTarget, type WorkspaceTool } from "./studio/workspace";
+import { moodOptions } from "./studio/moodScore";
+import CrateTools from "./studio/CrateTools";
 import { AddSoundMenu, type AddSoundAction } from './AddSoundMenu';
 import { followSourceLength } from './model';
 import { createTrack, isNativeEffect } from './createTrack';
@@ -25,11 +29,12 @@ import { exportFilename, packExportPair } from "./exportPair";
 import type { EmptyPhraseDraft } from "./phraseBlocks";
 import { usePhraseArrangement } from "./PhraseArrangement";
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
-import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
+import { Button, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
 import { HelpDialog } from "./HelpDialog";
 import { SupportDialog } from "./SupportDialog";
 import { AITools } from "./AITools";
+import { MusicContext } from "./studio/musicExchange";
 import { useAIEditor } from "./useAIEditor";
 import { ContentReplacementDialog } from "./ContentReplacementDialog";
 import { ResourceManager } from "./SoundLibrary";
@@ -69,9 +74,9 @@ import {
   selectRegion,
   type NoteEvent,
 } from "./instruments";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import {
-  AudioLines,
+  AudioLines, FolderClosed, Music2,
   Maximize2,
   Minimize2,
   Film,
@@ -184,15 +189,20 @@ function draftFailureStatus(error: unknown, fallback = "status.draftUnsaved") {
   return fallback;
 }
 const db = (v: number) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : "−∞");
-export default function App({ initialProject, draftKey = "current", initialPanel, initialOrigin, initialInsert, onNewWork, onHome, offline = false }: {
+export default function App({ initialProject, draftKey = "current", initialPanel, initialOrigin, initialInsert, onSwitch, initialTool, direction, welcome = false, restoreError, offline = false, monitor, setMonitor }: {
   offline?: boolean;
   initialProject?: Project;
   initialOrigin?: ResourceOrigin;
   initialInsert?: {project:Project;kind?:import("./soundResources").ResourceKind};
-  onNewWork: (next: Project, origin?: ResourceOrigin) => Promise<void>;
+  onSwitch: (target: WorkspaceTarget, replace?: boolean) => Promise<void>;
+  monitor: number;
+  setMonitor: (value: number) => void;
+  initialTool?: WorkspaceTool;
+  direction?: MusicDirection;
+  welcome?: boolean;
+  restoreError?: boolean;
   draftKey?: string;
   initialPanel?: "notes" | "library";
-  onHome?: (project:Project) => void;
 }) {
   const lang = useLanguage();
   const [replacement, setReplacement] = useState<{
@@ -206,12 +216,15 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const pendingInsert = useRef(initialInsert);
   const switchingWork = useRef(false);
   const pendingDraft = useRef<Project | null>(null);
-  const returningHome = useRef(false);
-  const homeButton = useRef<HTMLButtonElement>(null);
-  const keepEditingButton = useRef<HTMLButtonElement>(null);
-  const [leaveFailure, setLeaveFailure] = useState("");
+  const [tool,setTool] = useState<WorkspaceTool | undefined>(initialTool);
+  const [toolError,setToolError] = useState("");
+  const [crateBase,setCrateBase] = useState<Project>();
+  const [started,setStarted] = useState(!welcome);
+  const emptySnapshot = useRef<Project | null>(null);
   const projectTitleInput = useRef<HTMLInputElement>(null);
   const savedSnapshot = useRef<Project | null>(null);
+  const downloaded = useRef(new WeakSet<Project>());
+  const hasDraft = useRef(false);
   const savingDraft = useRef<{snapshot:Project; promise:Promise<void>} | null>(null);
   const resourceOrigins=useRef(new ProjectResourceOrigins());
   const [history, setHistory] = useState<{
@@ -264,8 +277,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   };
   const [playing, setPlaying] = useState<string | null>(null),
     [pendingPlayback, setPendingPlayback] = useState<string | null>(null),
-    [loop, setLoop] = useState(false),
-    [monitor, setMonitor] = useState(0.7),
+    [loop, setLoop] = useState(!!direction),
     [progress, setProgress] = useState(0);
   const [cue, setCue] = useState(0);
   const autoAudition = useAutoAuditionPreference();
@@ -523,7 +535,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   }
   const ai = useAIEditor({
     project: history.project,
-    ready,
+    ready: ready && !tool && !ioBusy,
     exportSettings,
     publishVariants: (base, items, path) => {
       stop();
@@ -562,20 +574,24 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         `${safeFilename(snapshot.name)}.soundforge`,
         "application/zip",
       );
+      downloaded.current.add(snapshot);
       flash("status.saved");
     } catch (error) { flash(error instanceof Error ? error.message : 'error.project'); }
     finally {savingPackage.current=false;setIoBusy(false);}
   }, [flash]);
   const persistDraft = useCallback(async (snapshot:Project) => {
     const writer = draftWriter.current;
-    if (!writer) throw new DOMException("Draft writer unavailable", "InvalidStateError");
     if (savingDraft.current?.snapshot === snapshot) return savingDraft.current.promise;
     if (!savingDraft.current && savedSnapshot.current === snapshot) return;
+    if (!writer) throw new DOMException("Draft writer unavailable", "InvalidStateError");
     const previousKey = writer.key;
     const promise = writer.save(snapshot).then(key => {
       if (draftWriter.current !== writer) return;
+      hasDraft.current = true;
       savedSnapshot.current = snapshot;
       if (pendingDraft.current === snapshot) pendingDraft.current = null;
+      rememberEditor(key, direction);
+      if (window.location.hash === "#editor") window.history.replaceState(null, "", "#editor/" + key);
       if (key !== previousKey && window.location.hash === "#editor/" + previousKey) {
         window.history.replaceState(null, "", "#editor/" + key);
         flash("studio.conflictSaved");
@@ -585,34 +601,78 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     });
     savingDraft.current = {snapshot,promise};
     return promise;
-  }, [flash]);
-  async function returnHome() {
-    if (!onHome || returningHome.current) return;
+  }, [flash, direction]);
+  function browse(next?:WorkspaceTool) {
     stop();
-    returningHome.current = true;
+    setNotice(null);
+    setToolError("");
+    setCrateBase(next==="crate"?rootCurrent.current:undefined);
+    setTool(next);
+  }
+  async function switchTo(target: WorkspaceTarget, replace = false) {
+    if (switchingWork.current) return;
+    switchingWork.current = true;
+    setToolError("");
+    setIoBusy(true);
+    stop();
+    let failure="workspace.unsaved";
     try {
-      if (ready) {
-        let snapshot: Project;
-        do {
-          snapshot = rootCurrent.current;
-          await persistDraft(snapshot);
-          if (!alive.current) return;
-        } while (snapshot !== rootCurrent.current);
+      if (target.key && target.key === draftWriter.current?.key) {
+        if (target.insert) insertSound(target.insert.project,target.insert.kind,[]);
+        browse();
+        return;
       }
+      let snapshot: Project;
+      do {
+        snapshot = rootCurrent.current;
+        try { await persistDraft(snapshot); }
+        catch (error) { if (!downloaded.current.has(snapshot)) throw error; }
+        if (!alive.current) return;
+      } while (snapshot !== rootCurrent.current);
+      failure="studio.draftError";
+      await onSwitch(target, replace);
     } catch (error) {
       if (alive.current) {
-        const reason = draftFailureStatus(error);
-        setSaveState(reason);
-        setLeaveFailure(reason);
+        const message = error instanceof Error && error.message.startsWith("error.") ? error.message : failure;
+        setToolError(message);
+        if (!tool) flash(message);
       }
-      return;
+      throw error;
+    } finally {
+      switchingWork.current = false;
+      if (alive.current) setIoBusy(false);
     }
-    onHome(rootCurrent.current);
   }
-  function keepEditing() {
-    returningHome.current = false;
-    setLeaveFailure("");
-  }
+  const navigateFromHash = useEffectEvent(() => {
+    const hash = window.location.hash;
+    const key = draftWriter.current?.key ?? draftKey;
+    // Keep the current URL valid until saving and destination checks succeed.
+    window.history.replaceState(null, "", hasDraft.current ? "#editor/" + key : "#editor");
+    if (!ready || ioBusy) return;
+    const [view, id] = hash.slice(1).split("/");
+    if (view === "editor" && id && id !== key) {
+      if (!isEditorDraftId(id)) { flash("studio.draftError"); return; }
+      void switchTo({key:id}, true).catch(() => { /* Reported by switchTo. */ });
+    } else {
+      browse(toolForHash(hash));
+    }
+  });
+  useEffect(() => {
+    const navigate = () => navigateFromHash();
+    window.addEventListener("hashchange", navigate);
+    return () => window.removeEventListener("hashchange", navigate);
+  }, []);
+  useEffect(() => {
+    if (!saveState.startsWith("status.draft")) return;
+    const warnIfUnsaved = (event: BeforeUnloadEvent) => {
+      if (pendingDraft.current && !downloaded.current.has(pendingDraft.current)) {
+        event.preventDefault();
+        event.returnValue = true;
+      }
+    };
+    window.addEventListener("beforeunload", warnIfUnsaved);
+    return () => window.removeEventListener("beforeunload", warnIfUnsaved);
+  }, [saveState]);
   useEffect(() => {
     alive.current = true;
     renderer.current = createRenderer();
@@ -620,7 +680,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     let cancelled = false;
     const flush = () => {
       const snapshot = pendingDraft.current;
-      if (snapshot && !returningHome.current) void persistDraft(snapshot).catch(error => {
+      if (snapshot) void persistDraft(snapshot).catch(error => {
         if (!cancelled) setSaveState(draftFailureStatus(error));
       });
     };
@@ -653,11 +713,20 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       try { sessionStorage.removeItem(resumeKey); } catch { /* Optional tab state. */ }
       return writer.project ?? initialProject;
     })
+      .catch(error => {
+        if (!initialProject) throw error;
+        // Keep a newly created or imported project usable without IndexedDB.
+        return initialProject;
+      })
       .then((p) => {
         if (cancelled) return;
         if (p) {
           const restored = nodeDocument(p);
-          if (draftWriter.current?.project) savedSnapshot.current = restored;
+          if (draftWriter.current?.project) {
+            hasDraft.current = true;
+            savedSnapshot.current = restored;
+            rememberEditor(draftWriter.current.key,direction);
+          }
           if (initialOrigin) resourceOrigins.current.saved(restored, initialOrigin);
           setHistory({ past: [], project: restored, future: [] });
           const first = initialPanel === "notes" ? p.inputs.find(l => l.player.score) ?? p.inputs[0] : p.inputs[0];
@@ -665,12 +734,26 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           if (initialPanel === "notes" && first?.player.score)
             setGridLocation({key: nodeKey({path:[], id:first.id}), beat:0, revision:0});
           if (!initialProject) flash(draftWriter.current?.key !== draftKey ? "studio.conflictSaved" : "status.restored");
-        }
-        setSaveState("status.local");
+        } else if (welcome) {
+          // A first visit or a preview must not create an empty recent project.
+          emptySnapshot.current = savedSnapshot.current = rootCurrent.current;
+        } else throw new Error("Missing draft");
+        setSaveState(p ? hasDraft.current ? "status.local" : "status.draftUnsaved" : "workspace.noDraft");
         setReady(true);
       })
       .catch(error => {
-        if (!cancelled) setSaveState(draftFailureStatus(error, "status.draftRestoreFailed"));
+        if (!cancelled) {
+          setSaveState(draftFailureStatus(error, "status.draftRestoreFailed"));
+          // Never autosave the empty shell over a damaged draft.
+          draftWriter.current?.close();
+          draftWriter.current = null;
+          pendingInsert.current = undefined;
+          hasDraft.current = false;
+          window.history.replaceState(null,"","#editor");
+          emptySnapshot.current = savedSnapshot.current = rootCurrent.current;
+          setStarted(false);
+          setReady(true);
+        }
       });
     if (initialPanel) manager.current?.show(initialPanel === "notes" ? "editor" : initialPanel);
     return () => {
@@ -686,7 +769,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       renderer.current?.dispose();
       player.current?.dispose();
     };
-  }, [flash, initialProject, initialOrigin, initialPanel, draftKey, persistDraft, cancelAudition]);
+  }, [flash, initialProject, initialOrigin, initialPanel, draftKey, persistDraft, cancelAudition, direction, welcome]);
   useEffect(() => {
     document.documentElement.lang = lang;
   }, [lang]);
@@ -707,11 +790,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       pendingDraft.current = null;
       return;
     }
+    setStarted(true);
     pendingDraft.current = history.project;
     setSaveState("status.saving");
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      if (returningHome.current) return;
       void persistDraft(history.project).then(() => {
         if (!cancelled) setSaveState("status.local");
       }).catch(error => {
@@ -1007,7 +1090,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     }
     player.current?.setLoop(shouldLoopPlayback(activePlaybackRef.current, loop));
   }, [loop]);
+  const starting = !started && (!ready || history.project === emptySnapshot.current);
   useEffect(() => {
+    if (tool) return;
     const listener = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement,
         typing =
@@ -1023,7 +1108,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        save();
+        if (ready && !starting && !ioBusy) void save();
         return;
       }
       if (typing) return;
@@ -1036,7 +1121,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         if (target.closest('button, [role="button"], summary')) return;
         e.preventDefault();
         if (playing || pendingPlayback) stop();
-        else if (result) void play(auditionResult!, "main");
+        else if (!starting && result) void play(auditionResult!, "main");
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
         e.preventDefault();
@@ -1047,6 +1132,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     return () => window.removeEventListener("keydown", listener);
   }, [
     focused,
+    tool,
+    starting,
+    ready,
+    ioBusy,
     save,
     result,
     auditionResult,
@@ -1847,20 +1936,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     fullContentEnd > history.project.duration + 1 / result.sampleRate;
   const waveStatus = t(renderError ? displayResult ? "editor.lastWaveform" : "editor.renderStopped" : "tree.waveUpdating");
   const compareName = project.inputs.find((l) => l.id === selected)?.name ?? "";
-  async function openResourceProject(next: Project, origin?: ResourceOrigin) {
-    if (switchingWork.current) return;
-    switchingWork.current = true;
-    setIoBusy(true);
-    stop();
-    try {
-      await persistDraft(rootCurrent.current);
-      await onNewWork(next, origin);
-    } catch {
-      flash("studio.draftError");
-    } finally {
-      switchingWork.current = false;
-      if (alive.current) setIoBusy(false);
-    }
+  async function openResourceProject(project: Project, origin?: ResourceOrigin) {
+    await switchTo({project,origin}).catch(()=>{ /* switchTo reports save failures. */ });
   }
   async function startFromAudio(file: File) {
     const base = rootCurrent.current, epoch = scopeEpoch.current;
@@ -1961,7 +2038,18 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     <AddSoundMenu disabled={ioBusy || !ready || timelineScope.project.inputs.length >= 16}
       onAdd={action => addSound(action, timelineScope.path)} />
   );
-  const editor = (
+  const workspaceActions = {
+    busy:ioBusy || !ready,
+    browse,
+    start:switchTo,
+    open:()=>{ browse(); projectInput.current?.click(); },
+    importAudio:()=>{ browse(); projectAudioInput.current?.click(); },
+    playing:playing ?? pendingPlayback,
+    preview:(p:Project,key:string)=>void play(()=>renderer.current!.render(p),key),
+  };
+  const mood = !starting && direction && moodOptions.find(m=>m.id===direction.moodId);
+  const directionName = mood && direction ? t("workspace.direction",t(mood.nameKey),direction.source === "ai" ? "AI" : direction.variation?"B":"A") : "";
+  const editor = starting ? <StartPanel embedded actions={workspaceActions}/> : (
     <div className={`editor-content${arrangement ? " arrangement" : ""}${expandedTrack ? " note-focus" : ""}`}>
       {timelineScope.path.length > 0 && (
         <div className="composition-navigation">
@@ -2032,6 +2120,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </div>
         </div>
       </div>
+      {!timelineScope.path.length && <CrateTools project={history.project}
+        onChange={next=>{editRoot(p=>p===history.project?next:p);auditionAfterEdit();}}
+        onAudition={result?()=>void play(result,"crate-audition"):undefined} onMore={()=>browse("crate")}/>}
       <div className="transport" role="group" aria-label={t("music.workPlayback")}>
         <button
           className="primary play-button momo-button"
@@ -2529,7 +2620,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     </div>
   );
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-starting={starting || undefined}>
       <header className="app-header">
         <div className="brand">
           <AudioLines size={25} />
@@ -2538,7 +2629,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </span>
         </div>
         <div className="header-actions">
-          {onHome && <button ref={homeButton} className="text-button" disabled={ioBusy} onClick={returnHome}>{t("studio.home")}</button>}
+          <button className="text-button work-switch" disabled={ioBusy || !ready} aria-label={t("studio.works")} aria-haspopup="dialog"
+            title={t("studio.works")} onClick={()=>browse("works")}>
+            <FolderClosed size={16}/><span>{t("studio.works")}</span>
+          </button>
+          <button className="text-button work-mood" disabled={ioBusy || !ready}
+            aria-haspopup="dialog" aria-description={directionName || undefined}
+            aria-label={t("workspace.music")} title={[t("workspace.music"),directionName,direction?.scene].filter(Boolean).join(" · ")}
+            onClick={()=>browse("music")}>
+            <Music2 size={16}/><span>{directionName || t("workspace.music")}</span>
+          </button>
           <button
             className="icon-button"
             disabled={!history.past.length}
@@ -2558,15 +2658,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             <Redo2 size={17} />
           </button>
           <span className="header-divider" />
-          <DropdownMenu>
-            <DropdownMenuTrigger className="text-button" title={t("file.new")} aria-label={t("file.new")} disabled={!ready || ioBusy}>
-              <FilePlus2 size={16} /><span>{t("file.new")}</span>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onClick={() => void openResourceProject(defaultProject())}>{t("file.startBlank")}</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => projectAudioInput.current?.click()}>{t("file.startAudio")}</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <button className="text-button" title={t("file.new")} aria-label={t("file.new")} disabled={ioBusy || !ready}
+            onClick={()=>browse("new")} aria-haspopup="dialog">
+            <FilePlus2 size={16} /><span>{t("file.new")}</span>
+          </button>
           <button
             className="text-button"
             aria-label={t("file.open")}
@@ -2581,7 +2676,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             className="text-button"
             aria-label={t("file.save")}
             title={t("file.save")}
-            disabled={!ready}
+            disabled={!ready || starting || ioBusy}
             onClick={save}
           >
             <Save size={16} />
@@ -2589,7 +2684,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </button>
           <button
             className="secondary export-button"
-            disabled={!result || ioBusy}
+            disabled={!result || ioBusy || starting}
             onClick={openExport}
             aria-haspopup="dialog"
           >
@@ -2602,7 +2697,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           {focused && focusToggle}
           <AppearancePreferences />
           <LanguagePreferences />
-          <AITools project={history.project} {...ai} />
+          <MusicContext.Provider value={ai}><AITools project={history.project} {...ai} /></MusicContext.Provider>
           <SupportDialog />
           <HelpDialog />
         </div>
@@ -2724,6 +2819,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           menuHost={menu}
           managerRef={manager}
           noteFocus={arrangement}
+          starting={starting}
           focused={focused}
           onInspectorVisibility={setInspectorVisible}
           onMessage={(message) => flash(message)}
@@ -2734,26 +2830,19 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           className={saveState.startsWith("status.draft") ? "error-status" : ""}
         >
           <Check size={12} />
-          {t(saveState)}
+          {t(restoreError && starting ? "workspace.fetchFailed" : saveState)}
         </span>
         <span>{t(offline?"studio.offline":"app.version")}</span>
       </footer>
-      {onHome && leaveFailure && <Dialog open onOpenChange={open => { if (!open) keepEditing(); }}>
-        <DialogContent className="resource-close-confirmation" role="alertdialog" showCloseButton={false}
-          initialFocus={keepEditingButton} finalFocus={homeButton}>
-          <DialogHeader>
-            <DialogTitle>{t("draft.leaveTitle")}</DialogTitle>
-            <DialogDescription>{t(leaveFailure)} {t("draft.leaveConsequence")}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="resource-close-actions">
-            <Button ref={keepEditingButton} variant="outline" onClick={keepEditing}>{t("resources.keep")}</Button>
-            <Button variant="destructive" onClick={() => {
-              pendingDraft.current = null;
-              onHome(rootCurrent.current);
-            }}>{t("draft.leaveWithoutSaving")}</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>}
+      {tool && <MusicContext.Provider value={ai}><WorkspaceDialog tool={tool} actions={workspaceActions} error={toolError}
+        current={starting?undefined:draftWriter.current?.key} direction={starting?undefined:direction}
+        project={crateBase??history.project} onClose={()=>browse()}
+        apply={next=>{
+          if (crateBase !== rootCurrent.current) { setToolError("error.scopeChanged");return; }
+          browse();
+          editRoot(p=>p===crateBase?next:p);
+          auditionAfterEdit();
+        }}/></MusicContext.Provider>}
       <input
         type="file"
         hidden
@@ -2801,7 +2890,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           });
         }}
       />
-      {notice && (
+      {notice && !tool && (
         <div className="toast" role="status">
           {t(notice.key, ...notice.values)}
           <button

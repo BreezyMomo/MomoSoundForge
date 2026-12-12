@@ -8,6 +8,12 @@
 .sound-ai-dialog textarea { width: 100%; resize: vertical; min-height: 72px; font-size: 12px; line-height: 1.5; padding: 8px; }
 .sound-ai-dialog input { width: 100%; }
 .sound-ai-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sf-model { min-width: 0; font-size: 13px; }
+.sf-model summary { cursor: pointer; overflow-wrap: anywhere; }
+.sf-model-body { display: grid; gap: 10px; padding-block: 10px; }
+.sf-model-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit,minmax(min(160px,100%),1fr)); }
+.sf-model-fields label { display: grid; gap: 5px; min-width: 0; }
+.sound-ai-dialog .sf-model input { min-width: 0; padding: 6px 8px; border-radius: 5px; border: 1px solid var(--border); }
 .sound-ai-dialog section > button { justify-self: start; }
 .sound-ai-dialog details { padding-block: 8px; }
 .sound-ai-dialog summary { cursor: pointer; margin-bottom: 8px; }

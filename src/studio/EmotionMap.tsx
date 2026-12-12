@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { StudioMonitor } from "./useStudioAudio";
 import { flushSync } from "react-dom";
 import {
+  ArrowLeft,
   AudioLines,
   Bookmark,
   Check,
   ChevronDown,
   Copy,
   Headphones,
+  Music2,
   Play,
   Pause,
   Search,
@@ -17,6 +20,12 @@ import {
 import { EmotionAtlas, clipNumber, colorStyle } from "./EmotionAtlas";
 import { Button } from "@momo/workbench/react";
 import { t } from "../i18n";
+import type { Project } from "../model";
+import { MoodComposer } from "./MoodComposer";
+import { useCompositionPlan } from "./AIComposer";
+import { moodFor, moodOptions, referenceProfile } from "./moodScore";
+import { referencePicks, targetLabel } from "./moodReferences";
+import { parseMusicDirection, type MusicDirection } from "./workspace";
 import {
   affectAxes,
   clipAudio,
@@ -36,19 +45,26 @@ import {
 import "./emotion-map.css";
 
 const memoryKey = "momo.emotion-map.cowen-2020.v1";
-function readBrief(): { scene: string; note: string; ids: number[] } {
+type Brief = { scene: string; note: string; ids: number[]; target?: string; direction?: MusicDirection };
+function readBrief(): Brief {
   try {
     const raw = localStorage.getItem(memoryKey);
     if (raw && raw.length < 8000) {
       const data = JSON.parse(raw);
-      if (typeof data.scene === "string" && Array.isArray(data.ids))
+      if (typeof data.scene === "string" && Array.isArray(data.ids)) {
+        const target = moodOptions.find((m) => m.id === data.target)?.id;
+        const direction = parseMusicDirection(data.direction);
         return {
           scene: data.scene.slice(0, 500),
+          target: target ?? direction?.moodId,
+          // Older listening sessions didn't separate a selected mood from a chosen sketch.
+          direction: direction && direction.scene === data.scene && direction.moodId === target ? direction : undefined,
           note: typeof data.note === "string" ? data.note.slice(0, 500) : "",
           ids: [
-            ...new Set<number>(data.ids.filter(Number.isSafeInteger)),
+            ...new Set<number>(data.ids.filter((id: number) => Number.isSafeInteger(id) && id > 0 && id <= 9999)),
           ].slice(0, 60),
         };
+      }
     }
   } catch {
     /* The listening session can also run without local storage. */
@@ -90,32 +106,70 @@ function Sources() {
   );
 }
 
-export default function EmotionMap() {
-  const [brief, setBrief] = useState(readBrief);
+export default function EmotionMap({
+  initialExplore = false,
+  initialDirection,
+  fresh = false,
+  onCreate,
+}: {
+  initialExplore?: boolean;
+  initialDirection?: MusicDirection;
+  fresh?: boolean;
+  onCreate: (project: Project, direction: MusicDirection) => Promise<void>;
+}) {
+  const [brief, setBrief] = useState(() => {
+    const saved = readBrief();
+    if (fresh) return { scene: "", note: saved.note, ids: saved.ids };
+    return initialDirection
+      ? { ...saved, scene: initialDirection.scene, target: initialDirection.moodId, direction: initialDirection }
+      : saved;
+  });
+  const goal = brief.direction?.moodId ?? brief.target ?? moodFor(brief.scene);
+  const plan = useCompositionPlan(brief.direction);
+  const target = moodOptions.find(m => m.id === goal);
+  const [group, setGroup] = useState(0);
+  const [explore, setExplore] = useState(initialExplore);
+  const panel = useRef<HTMLElement>(null);
+  const initialBrief = useRef(brief);
   const [tracks, setTracks] = useState<ReferenceClip[]>([]);
   const [failed, setFailed] = useState(false),
     [attempt, retry] = useState(0);
-  const [label, setLabel] = useState(""),
+  const [label, setLabel] = useState(() => goal ? targetLabel(goal, brief.scene) ?? "" : ""),
     [page, setPage] = useState(0);
   const [view, setView] = useState<View>("all"),
-    [active, setActive] = useState(0);
+    [active, setActive] = useState(brief.direction?.referenceId ?? 0);
   const [audioError, setAudioError] = useState(false),
     [copyState, setCopyState] = useState("");
   const [playing, setPlaying] = useState(false);
+  const [heardId, setHeardId] = useState(0);
   const [hoverNeedsClick, setHoverNeedsClick] = useState(false);
   const [clipQuery, setClipQuery] = useState("");
   const [numberError, setNumberError] = useState(false);
   const [similarId, setSimilarId] = useState(0);
   const audio = useRef<HTMLAudioElement>(null);
+  const monitor = useContext(StudioMonitor);
+  useEffect(() => {
+    if (audio.current) audio.current.volume = monitor;
+  }, [monitor, tracks, explore]);
   const hoverOwnsAudio = useRef(false);
   const playRequest = useRef(0);
   const lookup = useMemo(() => new Map(tracks.map((r) => [r.id, r])), [tracks]);
   const focused = lookup.get(active);
   const saved = brief.ids.flatMap((id) => lookup.get(id) ?? []);
   const directions = useMemo(() => sceneFeelings(brief.scene), [brief.scene]);
+  const goalLabel = useMemo(() => goal && targetLabel(goal, brief.scene), [goal, brief.scene]);
+  const finding = !!goal && !brief.direction;
+  const suggestions = useMemo(() => (
+    !explore && finding && goal && tracks.length
+      ? referencePicks(tracks, goal, brief.scene, group) : []
+  ), [brief.scene, explore, finding, goal, group, tracks]);
   const picks = useMemo(() => {
+    if (!explore || !tracks.length) return [];
     const reference = lookup.get(similarId);
     if (reference) return similarClips(tracks, reference, page);
+    if (goal && goalLabel && label === goalLabel) {
+      return referencePicks(tracks, goal, brief.scene, page).map(track => ({track, label: goalLabel}));
+    }
     let targets = label ? [label] : directions.wanted;
     if (!targets.length && !brief.scene.trim())
       targets = ["Calm, relaxing, serene", "Dreamy", "Triumphant, heroic"];
@@ -125,8 +179,10 @@ export default function EmotionMap() {
       label ? new Set() : directions.excluded,
       page,
     );
-  }, [tracks, label, directions, brief.scene, page, similarId, lookup]);
+  }, [explore, tracks, label, directions, brief.scene, page, similarId, lookup, goal, goalLabel]);
+  const needCatalog = explore || finding;
   useEffect(() => {
+    if (!needCatalog || tracks.length) return;
     const controller = new AbortController();
     setFailed(false);
     loadMap(controller.signal)
@@ -137,7 +193,7 @@ export default function EmotionMap() {
         if (!controller.signal.aborted) setFailed(true);
       });
     return () => controller.abort();
-  }, [attempt]);
+  }, [attempt, needCatalog, tracks.length]);
   useEffect(() => {
     const el = audio.current;
     return () => {
@@ -147,8 +203,10 @@ export default function EmotionMap() {
         el.load();
       }
     };
-  }, [tracks]);
+  }, [tracks, explore]);
   useEffect(() => {
+    // Just inspecting an existing project's direction must not replace a pending brief.
+    if (brief === initialBrief.current) return;
     try {
       localStorage.setItem(memoryKey, JSON.stringify(brief));
     } catch {
@@ -223,10 +281,61 @@ export default function EmotionMap() {
     .filter(Boolean)
     .join("\n");
   const preview = focused ?? picks[0]?.track;
+  function stopReference() {
+    hoverOwnsAudio.current = false;
+    playRequest.current++;
+    audio.current?.pause();
+    setPlaying(false);
+    setAudioError(false);
+  }
   function filter(value: string) {
+    stopReference();
+    setActive(0);
     setSimilarId(0);
     setPage(0);
     setLabel(value);
+  }
+  function changeScene(scene: string) {
+    // A scene detail should not erase a manually selected goal. A new feeling can replace it.
+    const keepGoal = !!scene.trim() && !moodFor(scene);
+    setBrief((prev) => ({ ...prev, scene, target: keepGoal ? prev.target : undefined, direction: undefined }));
+    setGroup(0);
+    filter("");
+  }
+  function changeTarget(id?: string) {
+    setBrief((prev) => ({ ...prev, target: id, direction: undefined }));
+    setGroup(0);
+    filter("");
+  }
+  function switchView(next: boolean) {
+    stopReference();
+    setExplore(next);
+    panel.current?.scrollIntoView({ block: "start" });
+    panel.current?.focus({ preventScroll: true });
+  }
+  function openMap(auditioned?: number) {
+    filter(goalLabel ?? "");
+    setPage(group);
+    if (auditioned) {
+      setActive(auditioned);
+      setHeardId(auditioned);
+    }
+    switchView(true);
+  }
+  function useReference(track: ReferenceClip) {
+    const [feeling, secondaryFeeling] = topFeelings(track).map(([name]) => name);
+    // Keep the player's intended feeling even when the track has a different top label.
+    const moodId = goal ?? moodFor("", feeling);
+    if (!moodId) return;
+    setBrief((prev) => ({
+      ...prev,
+      target: moodId,
+      direction: {
+        scene: prev.scene, moodId, variation: 0, referenceId: track.id,
+        feeling, secondaryFeeling, profile: referenceProfile(track),
+      },
+    }));
+    switchView(false);
   }
   function playNumber(e: React.FormEvent) {
     e.preventDefault();
@@ -237,25 +346,39 @@ export default function EmotionMap() {
     setNumberError(!found);
     if (found) listen(found);
   }
+  if (!explore) {
+    return (
+      <section className="sf-home sf-mood sf-compose" ref={panel} tabIndex={-1} aria-label={t("workspace.music")}>
+        <MoodComposer
+          plan={plan}
+          scene={brief.scene}
+          goal={goal}
+          direction={brief.direction}
+          onChoose={(direction) => setBrief((prev) => ({ ...prev, target: direction.moodId, direction }))}
+          onTarget={changeTarget}
+          onScene={changeScene}
+          onExplore={openMap}
+          suggestions={suggestions}
+          loading={!tracks.length && !failed}
+          failed={failed}
+          onRetry={() => retry(attempt + 1)}
+          onMore={() => setGroup((n) => n + 1)}
+          onReference={useReference}
+          onCreate={onCreate}
+        />
+      </section>
+    );
+  }
   return (
-    <section className="sf-home sf-mood">
+    <section className="sf-home sf-mood" ref={panel} tabIndex={-1} aria-label={t("mood.title")}>
       <header className="sf-mood-title">
         <div>
           <h1>{t("mood.title")}</h1>
-          <p>{t("mood.intro")}</p>
+          <p>{target ? t("moodFlow.mapGoal", t(target.nameKey)) : t("mood.intro")}</p>
         </div>
-        {tracks.length > 0 && (
-          <div className="sf-mood-stats">
-            <div>
-              <strong>{tracks.length.toLocaleString()}</strong>
-              <span>{t("mood.clipCount")}</span>
-            </div>
-            <div>
-              <strong>{feelings.slice(0, 13).length}</strong>
-              <span>{t("mood.regionCount")}</span>
-            </div>
-          </div>
-        )}
+        <Button variant="outline" className="sf-return-compose" onClick={() => switchView(false)}>
+          <ArrowLeft />{t("moodFlow.return")}
+        </Button>
       </header>
       {failed ? (
         <section className="sf-mood-card sf-mood-state" role="status">
@@ -280,6 +403,7 @@ export default function EmotionMap() {
                 hoverNeedsClick={hoverNeedsClick}
               />
               <form className="sf-mood-number" onSubmit={playNumber}>
+                <span>{tracks.length.toLocaleString()} {t("mood.clipCount")}</span>
                 <label htmlFor="sf-clip-number">{t("mood.number")}</label>
                 <div>
                   <span aria-hidden="true">#</span>
@@ -310,6 +434,130 @@ export default function EmotionMap() {
               </form>
             </div>
             <aside className="sf-mood-rail">
+              <section
+                className="sf-mood-card sf-mood-player"
+                hidden={!preview}
+                id="sf-mood-player"
+                tabIndex={-1}
+              >
+                <header className="sf-mood-cardhead">
+                  <h2>
+                    <Headphones />
+                    {t("mood.listen")}
+                  </h2>
+                </header>
+                {preview && (
+                  <div
+                    className="sf-mood-now"
+                    style={colorStyle(preview.views[view].letter)}
+                  >
+                    <span className="sf-mood-disc" aria-hidden="true">
+                      <i />
+                    </span>
+                    <div>
+                      <small>{clipNumber(preview.id)}</small>
+                      <h3>{feelingName(topFeelings(preview)[0][0])}</h3>
+                    </div>
+                    <button
+                      className="sf-mood-save"
+                      aria-label={t(
+                        brief.ids.includes(preview.id)
+                          ? "mood.kept"
+                          : "mood.keep",
+                      )}
+                      title={t(
+                        brief.ids.includes(preview.id)
+                          ? "mood.kept"
+                          : "mood.keep",
+                      )}
+                      aria-pressed={brief.ids.includes(preview.id)}
+                      disabled={
+                        !brief.ids.includes(preview.id) && saved.length >= 60
+                      }
+                      onClick={() => toggle(preview)}
+                    >
+                      {brief.ids.includes(preview.id) ? (
+                        <Check />
+                      ) : (
+                        <Bookmark />
+                      )}
+                    </button>
+                  </div>
+                )}
+                <audio
+                  ref={audio}
+                  controls
+                  preload="metadata"
+                  src={preview ? clipAudio(preview.id) : undefined}
+                  aria-label={t("mood.listen")}
+                  onPlay={() => {
+                    setPlaying(true);
+                    setHoverNeedsClick(false);
+                    if (preview) setActive(preview.id);
+                  }}
+                  onPlaying={() => { if (preview) setHeardId(preview.id); }}
+                  onPause={() => setPlaying(false)}
+                  onEnded={() => setPlaying(false)}
+                  onLoadedMetadata={() => setAudioError(false)}
+                  onError={() => setAudioError(true)}
+                />
+                {audioError && <p role="alert">{t("mood.audioError")}</p>}
+                {preview && (
+                  <div className="sf-use-reference">
+                    <Button className="sf-primary" disabled={heardId !== preview.id} onClick={() => useReference(preview)}>
+                      <Music2 />{t("moodFlow.use")}
+                    </Button>
+                    <small>{t(heardId === preview.id ? "moodFlow.useHint" : "moodFlow.mapListen")}</small>
+                  </div>
+                )}
+                {preview && (
+                  <div className="sf-mood-playerfoot">
+                    <button
+                      className="sf-mood-text-action"
+                      onClick={() => {
+                        setSimilarId(preview.id);
+                        setPage(0);
+                      }}
+                    >
+                      <AudioLines />
+                      {t("mood.similar")}
+                    </button>
+                    <details className="sf-map-ratings">
+                      <summary>{t("mood.ratings")}</summary>
+                      <div className="sf-mood-ratinglist">
+                        {Object.entries(preview.ratings)
+                          .sort((a, b) => b[1] - a[1])
+                          .map(([k, n]) => (
+                            <span key={k}>
+                              {feelingName(k)} <b>{n}%</b>
+                            </span>
+                          ))}
+                      </div>
+                      <p>
+                        {affectAxes
+                          .map(
+                            (key, i) =>
+                              t("mood.axis." + key) +
+                              " " +
+                              (preview.affect[i] ?? "—"),
+                          )
+                          .join(" · ")}
+                      </p>
+                      {preview.source ? (
+                        <a
+                          href={preview.source}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          {t("mood.trackOrigin")}
+                        </a>
+                      ) : (
+                        <p>{t("mood.noOrigin")}</p>
+                      )}
+                    </details>
+                  </div>
+                )}
+              </section>
               <section className="sf-mood-card sf-mood-discover">
                 <header className="sf-mood-cardhead">
                   <h2>
@@ -326,10 +574,7 @@ export default function EmotionMap() {
                         maxLength={500}
                         value={brief.scene}
                         placeholder={t("mood.placeholder")}
-                        onChange={(e) => {
-                          setBrief({ ...brief, scene: e.target.value });
-                          filter("");
-                        }}
+                        onChange={(e) => changeScene(e.target.value)}
                       />
                     </div>
                   </label>
@@ -398,121 +643,6 @@ export default function EmotionMap() {
                   </div>
                 ) : (
                   <p className="sf-mood-nomatch">{t("mood.noMatch")}</p>
-                )}
-              </section>
-              <section
-                className="sf-mood-card sf-mood-player"
-                hidden={!preview}
-                id="sf-mood-player"
-                tabIndex={-1}
-              >
-                <header className="sf-mood-cardhead">
-                  <h2>
-                    <Headphones />
-                    {t("mood.listen")}
-                  </h2>
-                </header>
-                {preview && (
-                  <div
-                    className="sf-mood-now"
-                    style={colorStyle(preview.views[view].letter)}
-                  >
-                    <span className="sf-mood-disc" aria-hidden="true">
-                      <i />
-                    </span>
-                    <div>
-                      <small>{clipNumber(preview.id)}</small>
-                      <h3>{feelingName(topFeelings(preview)[0][0])}</h3>
-                    </div>
-                    <button
-                      className="sf-mood-save"
-                      aria-label={t(
-                        brief.ids.includes(preview.id)
-                          ? "mood.kept"
-                          : "mood.keep",
-                      )}
-                      title={t(
-                        brief.ids.includes(preview.id)
-                          ? "mood.kept"
-                          : "mood.keep",
-                      )}
-                      aria-pressed={brief.ids.includes(preview.id)}
-                      disabled={
-                        !brief.ids.includes(preview.id) && saved.length >= 60
-                      }
-                      onClick={() => toggle(preview)}
-                    >
-                      {brief.ids.includes(preview.id) ? (
-                        <Check />
-                      ) : (
-                        <Bookmark />
-                      )}
-                    </button>
-                  </div>
-                )}
-                <audio
-                  ref={audio}
-                  controls
-                  preload="metadata"
-                  src={preview ? clipAudio(preview.id) : undefined}
-                  aria-label={t("mood.listen")}
-                  onPlay={() => {
-                    setPlaying(true);
-                    setHoverNeedsClick(false);
-                    if (preview) setActive(preview.id);
-                  }}
-                  onPause={() => setPlaying(false)}
-                  onEnded={() => setPlaying(false)}
-                  onLoadedMetadata={() => setAudioError(false)}
-                  onError={() => setAudioError(true)}
-                />
-                {audioError && <p role="alert">{t("mood.audioError")}</p>}
-                {preview && (
-                  <div className="sf-mood-playerfoot">
-                    <button
-                      className="sf-mood-text-action"
-                      onClick={() => {
-                        setSimilarId(preview.id);
-                        setPage(0);
-                      }}
-                    >
-                      <AudioLines />
-                      {t("mood.similar")}
-                    </button>
-                    <details className="sf-map-ratings">
-                      <summary>{t("mood.ratings")}</summary>
-                      <div className="sf-mood-ratinglist">
-                        {Object.entries(preview.ratings)
-                          .sort((a, b) => b[1] - a[1])
-                          .map(([k, n]) => (
-                            <span key={k}>
-                              {feelingName(k)} <b>{n}%</b>
-                            </span>
-                          ))}
-                      </div>
-                      <p>
-                        {affectAxes
-                          .map(
-                            (key, i) =>
-                              t("mood.axis." + key) +
-                              " " +
-                              (preview.affect[i] ?? "—"),
-                          )
-                          .join(" · ")}
-                      </p>
-                      {preview.source ? (
-                        <a
-                          href={preview.source}
-                          target="_blank"
-                          rel="noreferrer"
-                        >
-                          {t("mood.trackOrigin")}
-                        </a>
-                      ) : (
-                        <p>{t("mood.noOrigin")}</p>
-                      )}
-                    </details>
-                  </div>
                 )}
               </section>
             </aside>
