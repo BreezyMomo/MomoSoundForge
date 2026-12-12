@@ -19,12 +19,31 @@ import {
 import { t, language } from "./i18n";
 import "@momo/workbench/dock.css";
 import "@momo/workbench/motion.css";
+
+// Reparenting a portal resets native scroll offsets. Keep the same part of
+// the timeline in view even when the new layout has a different lane width.
+function captureEditorScroll(editor: HTMLElement) {
+  const positions = [editor, ...editor.querySelectorAll<HTMLElement>(".timeline-navigation, .grid-pitch-list")]
+    .map(element => ({
+      element, top: element.scrollTop,
+      fraction: element.scrollLeft / Math.max(1, element.scrollWidth - element.clientWidth),
+    }));
+  return () => {
+    for (const { element, top, fraction } of positions) {
+      if (!element.isConnected) continue;
+      element.scrollTop = top;
+      element.scrollLeft = fraction * (element.scrollWidth - element.clientWidth);
+    }
+  };
+}
+
 export function Workbench({
   contents,
   menuHost,
   managerRef,
   onInspectorVisibility,
   noteFocus,
+  focused = false,
   onMessage,
 }: {
   contents: Record<(typeof panels)[number]["id"], ReactNode>;
@@ -32,6 +51,7 @@ export function Workbench({
   managerRef: RefObject<DockWorkspace | null>;
   onInspectorVisibility: (visible: boolean) => void;
   noteFocus: boolean;
+  focused?: boolean;
   onMessage: (message: string) => void;
 }) {
   const host = useRef<HTMLDivElement>(null),
@@ -40,6 +60,8 @@ export function Workbench({
     () => matchMedia("(max-width:900px)").matches,
   );
   const previousPanel = useRef<string | null>(null);
+  const restoreScroll = useRef<(() => void) | null>(null);
+  const previousLayout = useRef<{ key: string; settings: ReturnType<DockWorkspace["state"]> } | null>(null);
   useEffect(() => {
     const query = matchMedia("(max-width:900px)");
     const change = () => setCompact(query.matches);
@@ -61,6 +83,19 @@ export function Workbench({
   );
   useLayoutEffect(() => {
     if (!host.current || !menuHost.current) return;
+    // Keep the same editor portal (including grid state and zoom) while the
+    // surrounding workspace is suspended. Focus never saves a dock preset.
+    if (focused) {
+      host.current.appendChild(containers.editor);
+      onInspectorVisibility(false);
+      restoreScroll.current?.();
+      restoreScroll.current = null;
+      return () => {
+        restoreScroll.current = captureEditorScroll(containers.editor);
+        containers.editor.remove();
+      };
+    }
+    const storageKey = `momo-sound-forge:layout:v1${compact ? ":compact" : ""}${noteFocus ? ":notes" : ""}`;
     const model = createSoundLayout(compact, noteFocus);
     const manager = createDockWorkspace({
       host: host.current,
@@ -69,25 +104,31 @@ export function Workbench({
       model,
       renderMenu: (options) =>
         mountDockMenu({ ...options, appearance, language }),
-      storageKey: `momo-sound-forge:layout:v1${compact ? ":compact" : ""}${noteFocus ? ":notes" : ""}`,
+      storageKey,
       ui: { text: t, format: t, onLanguageChange: language.onLanguageChange },
       menuPresets: [...SOUND_TASK_LAYOUTS],
       onMessage: (message) => notify.current(message),
       onVisibility: (id, visible) => { if (id === "inspector") onInspectorVisibility(visible); },
     });
     managerRef.current = manager;
-    if (previousPanel.current) {
+    if (previousLayout.current?.key === storageKey) {
+      manager.control([{ action: "restore", settings: previousLayout.current.settings }]);
+    } else if (previousPanel.current) {
       const panel = previousPanel.current;
       if (manager.has(panel)) manager.show(panel);
       else if (panel === "video")
         manager.control([{ action: "preset", preset: panel }]);
     }
+    restoreScroll.current?.();
+    restoreScroll.current = null;
     return () => {
+      restoreScroll.current = captureEditorScroll(containers.editor);
+      previousLayout.current = { key: storageKey, settings: manager.state() };
       previousPanel.current = manager.active("video") ? "video" : "editor";
       manager.dispose();
       managerRef.current = null;
     };
-  }, [containers, menuHost, managerRef, compact, noteFocus, onInspectorVisibility]);
+  }, [containers, menuHost, managerRef, compact, noteFocus, focused, onInspectorVisibility]);
   return (
     <>
       <div ref={host} className="workbench" aria-label="Momo Sound Forge" />

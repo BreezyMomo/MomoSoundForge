@@ -1,13 +1,17 @@
 import { beforeAll, afterAll, describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
+import JSZip from "jszip";
 import {
   audioResult,
   DEFAULT_EXPORT,
   exportWav,
   parseExportSettings,
+  prepareExport,
 } from "../src/exportAudio";
 import { codecArguments, encodeAudio } from "../src/encodeAudio";
+import { exportFilename, packExportPair } from "../src/exportPair";
+import { makeProject } from "../src/model";
 const require = createRequire(import.meta.url);
 let core: any;
 beforeAll(async () => {
@@ -36,6 +40,36 @@ it("exports WAV without loading the browser encoder", async () => {
 describe.each(["ogg", "mp3", "flac"] as const)(
   "%s real codec roundtrip",
   (format) => {
+    it("keeps each encoded range byte-for-byte in the two-file ZIP", async () => {
+      const project = {
+        ...makeProject("Theme"), duration: 0.5,
+        loopRegion: { start: 0, end: 0.22, crossfade: 0.02 },
+      };
+      const settings = { ...DEFAULT_EXPORT, format };
+      const samples = Float32Array.from({ length: 24000 }, (_, i) => 0.25 * Math.sin(i * 0.05));
+      const source = audioResult(samples, samples, 48000);
+      const expected = new Map<string, Uint8Array>();
+      const pair = await packExportPair(project, settings, async (p, range) => {
+        const audio = prepareExport(source, range, p.loopRegion);
+        const name = exportFilename(p, range);
+        core.FS.writeFile("pair.wav", new Uint8Array(exportWav(audio, range.mono)));
+        try {
+          expect(core.exec("-i", "pair.wav", ...codecArguments(format), name)).toBe(0);
+          const bytes = core.FS.readFile(name);
+          expected.set(name, bytes);
+          return { bytes };
+        } finally {
+          core.FS.unlink("pair.wav");
+          core.FS.unlink(name);
+          core.reset();
+        }
+      });
+      const zip = await JSZip.loadAsync(pair.bytes, { checkCRC32: true });
+      expect(Object.keys(zip.files).sort()).toEqual([`Theme_full.${format}`, `Theme_loop.${format}`]);
+      for (const [name, data] of expected)
+        expect(await zip.file(name)!.async("uint8array")).toEqual(data);
+    });
+
     for (const sampleRate of [22050, 44100, 48000])
       for (const mono of [true, false]) {
         it(`${sampleRate} Hz ${mono ? "mono" : "stereo"}`, () => {

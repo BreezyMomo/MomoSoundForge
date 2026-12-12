@@ -1,6 +1,8 @@
 # 离线原生工具
 
-Node.js 22+，无需 npm install 或源码仓库。脚本与编辑器来自同一引擎源码。输出文件必须不存在，防止覆盖用户作品；更新时使用新的输出名。
+进入解压后的 `momo-sound-forge/` 目录，确认同级有 `SKILL.md`、`scripts/` 和 `assets/`。需要 Node.js 22+，无需 npm install。脚本在打包时生成。若只有应用源码，在仓库根目录运行 `npm run ai:build` 后解压 `public/ai/momo-sound-forge.zip`。输出文件必须不存在，重新运行时换一组文件名。
+
+## 从音效目录到可编辑工程
 
 ```sh
 node scripts/cli.mjs help
@@ -13,7 +15,31 @@ node scripts/cli.mjs render --input pickup.soundforge --out pickup.wav
 
 `catalog` 的 `sounds` 列出可读取的资源。把实际返回的 ID 传给 `fetch-sound`，即可得到带声音层的工程。有了编辑方案后，把符合 `schema` 的操作数组保存为 `edits.json`，再运行 `node scripts/cli.mjs edit --input pickup.soundforge --operations edits.json --out pickup-v2.soundforge`。`render` 输出原生 WAV、峰值和 RMS。需要多格式成品时使用连接页面的导出工具。
 
-随附的 SuperCollider 音效和乐器可直接离线检索、取出和试听。点听一个乐器时先取资源，再生成临时试听乐句。
+## 修改已有工程
+
+1. 运行 `node scripts/cli.mjs inspect --input pickup.soundforge`。标准输出为 JSON，包含 `project` 与 `instrumentIssues`。从 `project.inputs` 读节点 ID、时长和自动化，从 `player.score` 读乐器和音符。进入 `player.mix.inputs` 时把父输入 ID 依次加入 `path`，根路径为 `[]`。先核对名称、路径和原值，同名轨不能仅凭名称选择。
+2. 快照只含样本元数据，缺少 PCM。保留原始工程包作为 `edit --input`，不要把 inspect 输出当成可回写的工程或 `insert.project`。大型作品只提取相关字段到对话中。已有工程涉及的用户命名、来源与编排也可能是私人信息。
+3. 例如将一条自动化轨调轻 10%，从 inspect 输出复制该轨完整 `automation`，仅将 `gain` 各点的 `value` 乘 0.9，保留各点时间与其他参数。用该轨实际 `path` 和 `id` 写入一条 `patch` 操作，用数组包住后保存成 UTF-8 JSON。
+4. 运行 `edit` 到新文件，再 `inspect` 和 `validate` 核对新旧工程，比较轨道、循环区和覆盖问题，最后 `render` 试听。若旧版工具的 `help` 没有 inspect，更新安装包或改用已连接页面读取。
+
+## 用操作数组创建两音确认声
+
+[confirmation.json](../assets/confirmation.json) 把 C5 和 G5 分成两层，第二声晚 0.12 秒进入，整段 0.5 秒。它会设置根作品时长，示例从空白开始。
+
+```sh
+node scripts/cli.mjs new --name Confirm --out blank.soundforge
+node scripts/cli.mjs edit --input blank.soundforge --operations assets/confirmation.json --out confirm.soundforge
+node scripts/cli.mjs validate --input confirm.soundforge
+node scripts/cli.mjs render --input confirm.soundforge --out confirm.wav
+```
+
+`--operations` 文件的顶层是数组，直接写 `op` 对象。不要套 MCP 的 pageId、snapshotId 或 operations 外壳。一次最多 64 个操作。创作参数使用 `layer.player`。CLI 的 `insert` 需要完整的 `project` 对象，不能只传 `soundId`。要从目录起步用 `fetch-sound`。若需在已有工程里按目录 ID 插入乐器，优先使用[连接页面的流程](live-editor.md)。
+
+`validate` 的 valid 表示工程校验通过，仍要看 `instrumentIssues`。检查 `render` 的 duration、peak、rms、tailLimited 等输出。它不会自动截取循环区或生成双版 ZIP。详见[编排和交付](arrangement.md)。
+
+## 乐器与采样依赖
+
+随附目录可离线检索。试听乐器时先取资源，再让引擎生成临时试听乐句。录音乐器缺少本地依赖时，获取资源包需要联网。
 
 ```sh
 node scripts/cli.mjs catalog --query 中音笛
@@ -25,11 +51,11 @@ node scripts/cli.mjs resource-render --input dizi.sfresource --out dizi.wav
 
 `.soundforge` 和 `.sfresource` 都是带依赖的 ZIP 包，用 CLI 打开。自写定义 JSON 可用 `resource-pack` 封存。
 
-若随附目录与网页版本不同，重新下载网页的 Skill。CLI 可离线检索随附目录和读取用户提供的资源包。录音乐器首次从目录导出资源包需要联网获取采样。浏览器内的「我的版本」需通过已连接页面查询，或先从网页导出。
+若随附目录与网页版本不同，重新下载网页的 Skill。CLI 可离线检索随附目录和读取用户提供的资源包。需要显式补取未内嵌录音时，按 CLI 提示传 `--site EDITOR_URL` 指定编辑器站点。它与外部目录的 `--url INDEX_URL` 用途不同。浏览器内的「我的版本」需通过已连接页面查询，或先从网页导出。
 
 ## 导入原始 WAV
 
-支持单/双声道 PCM16/24/32 与 float32 WAV，保留原采样率，不修改原文件。其他格式先通过明确的转换工具转换，原件单独保留。元数据 JSON：
+支持单/双声道 PCM16/24/32 与 float32 WAV，保留原采样率，不修改原文件。其他格式先通过明确的转换工具转换，原件单独保留。以下是元数据 JSON 的示例。
 
 ```json
 {"name":"Wood hit","source":{"provider":"Publisher","url":"https://example.org/sound","author":"Author","license":"CC0","licenseUrl":"https://creativecommons.org/publicdomain/zero/1.0/","quality":"original","retrievedAt":"2026-11-05T00:00:00Z"}}
@@ -45,7 +71,7 @@ node scripts/cli.mjs import-wav --audio original.wav --metadata source.json --ou
 
 ## 多采样乐器
 
-使用 `instrument --manifest instrument.json --out instrument.soundforge`，manifest 格式：
+使用 `instrument --manifest instrument.json --out instrument.soundforge`，下面的 manifest 演示一条映射。
 
 ```json
 {"schema":"momo.soundforge.instrument-input/v1","name":"Piano","instrumentId":"piano","duration":3,"bpm":120,

@@ -15,7 +15,7 @@ import { prepareScEngine } from '../src/supercollider/runtime';
 import { prepareSoundFontEngine, usesSoundFont } from '../src/soundfont/runtime';
 import { usesSuperCollider } from '../src/supercollider/program';
 import { renderProject, encodeWav } from '../src/engine';
-import { applyEdits, AUTHORING_SCHEMA, projectScoreIssues } from '../src/aiAuthoring';
+import { applyEdits, AUTHORING_SCHEMA, describeProject, projectScoreIssues } from '../src/aiAuthoring';
 import { fromPreset, PRESETS } from '../src/presets';
 import { validateSampleSource } from '../src/sampleSource';
 import { importResource, resourceProject, RESOURCE_BYTES } from '../src/soundResources';
@@ -93,7 +93,7 @@ async function run() {
     const resource=await createRemoteLoader(index,url)(entry);
     return write(need('--out'),await packResource(resource));
   }
-  if (!command || command === 'help' || command === '--help') return console.log('Commands: schema; catalog [--query TERM] [--url INDEX_URL]; fetch-resource --id bundled:ID --out RESOURCE; remote-catalog --url INDEX_URL; remote-fetch --url INDEX_URL --id ID --out RESOURCE; resource-validate --input RESOURCE; resource-pack --input DEFINITION_OR_PROJECT --out RESOURCE; resource-project --input RESOURCE --out PROJECT; resource-render --input RESOURCE --out WAV; new --name NAME [--preset ID] --out FILE; edit --input PROJECT --operations JSON --out FILE; validate --input PROJECT; render --input PROJECT --out WAV; fetch-sound --id ID [--url INDEX_URL] --out PROJECT; fetch-recording --id ID --url INDEX_URL --out RESOURCE; import-wav --audio WAV --metadata JSON --out PROJECT; instrument --manifest JSON --out PROJECT; lesson --id e01-a --out PROJECT. Outputs never overwrite files.');
+  if (!command || command === 'help' || command === '--help') return console.log('Commands: schema; catalog [--query TERM] [--url INDEX_URL]; fetch-resource --id bundled:ID --out RESOURCE; remote-catalog --url INDEX_URL; remote-fetch --url INDEX_URL --id ID --out RESOURCE; resource-validate --input RESOURCE; resource-pack --input DEFINITION_OR_PROJECT --out RESOURCE; resource-project --input RESOURCE --out PROJECT; resource-render --input RESOURCE --out WAV; new --name NAME [--preset ID] --out FILE; inspect --input PROJECT; edit --input PROJECT --operations JSON --out FILE; validate --input PROJECT; render --input PROJECT --out WAV; fetch-sound --id ID [--url INDEX_URL] --out PROJECT; fetch-recording --id ID --url INDEX_URL --out RESOURCE; import-wav --audio WAV --metadata JSON --out PROJECT; instrument --manifest JSON --out PROJECT; lesson --id e01-a --out PROJECT. Outputs never overwrite files.');
   if (command === 'schema') return console.log(JSON.stringify(AUTHORING_SCHEMA, null, 2));
   if (['resource-validate','resource-pack','resource-project','resource-render'].includes(command)) {
     const bytes=await readFile(need('--input'));if(bytes.length>PACKAGE_BYTES)throw Error('Resource exceeds budget');
@@ -120,9 +120,12 @@ async function run() {
     return save(options['--preset'] ? fromPreset(options['--preset'], options['--name'] || 'Sound', k => k) : makeProject(options['--name'] || 'Sound'));
   }
   if (command === 'edit') return save(applyEdits(await input(), await json(need('--operations'))));
-  if (command === 'validate') {
+  if (command === 'inspect' || command === 'validate') {
     const p = await input();
-    return console.log(JSON.stringify({ valid: true, name: p.name, duration: p.duration, instrumentIssues: projectScoreIssues(p) }));
+    const instrumentIssues = projectScoreIssues(p);
+    // Use the same editable view as sound_capture, without a live page or PCM payloads.
+    if (command === 'inspect') return console.log(JSON.stringify({ project: describeProject(p), instrumentIssues }));
+    return console.log(JSON.stringify({ valid: true, name: p.name, duration: p.duration, instrumentIssues }));
   }
   if (command === 'render') {
     const p = await input(), audio = renderProject(await prepare(p)), wav = new Uint8Array(encodeWav(audio));

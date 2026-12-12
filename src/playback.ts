@@ -1,6 +1,9 @@
 import { clamp } from "./model";
 export const parameterPreviewId = "parameter-preview";
+export const exportPreviewId = (loopOnly: boolean) => loopOnly ? "export-loop-preview" : "export-preview";
+export const isExportPreview = (id: string | null) => id === exportPreviewId(true) || id === exportPreviewId(false);
 export function shouldLoopPlayback(id: string | null, loopEnabled: boolean) {
+  if (isExportPreview(id)) return id === exportPreviewId(true);
   if (!id || id === parameterPreviewId || id.startsWith("note-") || id.startsWith("phrase-preview-") || id.startsWith("resource-preview-")) return false;
   return id === "loop-region" || id === "loop-seam" || loopEnabled;
 }

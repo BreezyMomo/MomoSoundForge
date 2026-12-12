@@ -1,23 +1,64 @@
-# AI 创作与素材检索
+# 用自己的 AI 创作声音
 
-顶部「AI 工具」用于连接你自己的 AI 客户端。它与 TextureForge 的入口方式一致：安装创作 Skill、启动本机连接服务、连接当前页面、把 MCP 配置交给客户端。应用不内置聊天模型，也不要求在网页里填写模型密钥。
+[English](ai-authoring.en.md) · [使用手册](user-guide.md) · [声音资源](sound-resources.md) · [Skill 入口](../skills/momo-sound-forge/SKILL.md)
 
-## 第一次使用
+Momo Sound Forge 提供声音引擎、音库、创作 Skill 和本机连接服务。模型由你自己的 AI 客户端提供。网页不要求填写模型密钥。
 
-1. 打开「AI 工具」，下载 ZIP，解压到 AI 客户端的 skills 目录；支持目录选择的浏览器也可以直接选择该目录安装。已有同名文件发生变化时会先备份。重新加载客户端中的 Skill。
-2. 点击「复制说明」，交给 AI。Skill 自带 Node.js 22+ 可运行的连接服务和离线原生引擎，不要求安装源码或 npm 依赖。AI 按说明启动服务；不同编辑器地址需分别传 `--allow-origin`。
-3. 点击「连接当前页面」。把面板生成的 MCP 配置添加到支持 Streamable HTTP 和请求头的客户端，刷新工具。配置含本次服务的连接凭据，不要公开分享。服务重启后需重新复制配置。
-4. 向 AI 描述想做的声音，例如「在当前拾取音效里增加轻巧的三音旋律，保留原来的音效，做完让我试听」。AI 可以查实际声音库、读取节点与真实乐器音域、修改音符和后处理、生成试听。
+## 选择工作方式
 
-AI 的每批编辑只占一次撤销。你手动编辑后，旧快照不能再用于写入；AI 必须重新读取。关闭面板保持连接；点击断开或刷新页面会结束连接。多页面通过页面 ID 区分，Skill 要求先选择目标作品。
+| 想做的事 | 从哪里开始 | 得到什么 |
+| --- | --- | --- |
+| 让 AI 调整打开的作品 | 编辑器顶部 **AI 工具**，连接当前页面 | 可撤销的工程修改、试听、候选和浏览器下载 |
+| 让 AI 只看可用音源 | **AI 工具 → 导出声音目录** | `sound-catalog.json` 含随附库和已加载订阅的资源 ID、名称和说明，不能直接播放 |
+| 只处理本地文件 | 下载并解压 Skill，用 Node.js 22+ 运行命令 | 可编辑的 `.soundforge`、`.sfresource` 或原生 WAV，无需打开网页 |
+| 从同一首作品导出循环版与整首 | 在编辑器设置循环区域后，用 **导出… → 导出两版（ZIP）** | 压缩包中有两份音频。MCP 也能分两次导出，详见[交付](#delivery) |
 
-## 让 AI 找到编辑器里的声音
+## 连接当前页面
 
-例如「找一个捡钱的声音，让我先听听」。连接页面后，AI 可用 `sound_catalog` 搜「捡钱」，取得「金币拾取」及其资源 ID。`sound_resources` 可以按同一 ID 读取具体源码和参数。搜「门」会匹配「尖轴吱响」的用途说明「门轴、旧轮和绳索受力」。目录结果会同时给出说明和可调参数，方便判断为什么命中。要加入作品，先读取当前快照，再把结果 ID 交给 `sound_edit`。
+1. 在要编辑的作品里点 **AI 工具 → 下载 Skill ZIP**。把解压出的 `momo-sound-forge` 文件夹放进客户端的技能目录，重新加载 Skill。支持文件夹选择的浏览器也可点 **选择技能目录并安装…**，安装器会备份有变更的已有文件。
+2. 点 **复制说明**，把说明发给 AI。它需要在运行浏览器的电脑上用 Node.js 22+ 启动本机服务。安装包已包含脚本、引擎和依赖，运行时无需安装源码或 npm 包。
+3. 服务启动后点 **连接当前页面**。将面板里的 **MCP 配置** 添加到支持 Streamable HTTP 和自定义请求头的客户端，刷新工具列表。配置含本次服务的凭据，勿放入截图、公开仓库或工程文件。
+4. 让 AI 用 `sound_pages` 确认页面名称、来源和 pageId，再读取 `sound_schema` 和 `sound_capture`。多页同名时先核对目标。关闭面板会保持连接，刷新或断开后需重新连接，服务重启后还要更新 MCP 配置。
 
-如果 AI 客户端不连接网页，也可在「AI 工具 → 导出声音目录」下载 JSON，里面带有资源 ID、名称和说明。
+也可以在解压后的 `momo-sound-forge/` 目录手动启动。以下示例适用于该本地开发地址。
 
-默认查询随附音库和已启用、已加载的订阅。用户明确要找自己的资源时，`sound_resources` 用 `scope: versions` 查此浏览器保存的调音版本，用 `scope: local` 查所选文件夹。离线 CLI 自带同一份 SuperCollider 音库，可以直接查找并导出试听。解压工具包后运行以下命令。
+```sh
+node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
+```
+
+`--allow-origin` 取编辑器地址的协议、主机和端口，不含路径或作品编号。比如正式站用 `https://breezymomo.github.io`。`localhost` 与 `127.0.0.1` 是不同来源，需同时使用时重复传入该选项。服务只监听本机回环地址。纯云端客户端无法直接访问本机服务，可改用文件交付。
+
+## 三个可以直接尝试的请求
+
+> 找一个捡钱的声音，先让我听。不要改当前作品。
+
+AI 可用 `sound_catalog` 搜「捡钱」，用返回的 ID 在 `sound_resources` 里核对「金币拾取」。查找结果提供名称、用途和控件。查找本身不会播放音频。想先试听时可在声音库点卡片，或在安装包中运行下方离线示例。
+
+> 让吉他整体轻一点，保留原来的强弱变化和其他声部。修改前后各给我听四小节。
+
+先核对轨道和组合控件。如果音量由自动化驱动，按比例缩放所有增益点，保留静音点、时间和其他曲线。连接页面时先渲染原版，再执行一批 `sound_edit`，使用返回的新快照渲染相同区间。一个有效批次占一次撤销。手动修改会让旧快照失去写入资格。
+
+> 用现有乐器做一段明快的村庄音乐。120 BPM，16 小节循环，另写自然结尾，整首 35 秒。旋律和伴奏分轨，保留可编辑工程。
+
+先查可用乐器的音域、力度和奏法。音符用拍，轨道位置和作品窗口用秒。四拍一小节时主体为 32 秒。若从零开始、首尾重叠 0.25 秒，选区到 32.25 秒。先听接缝，再听整首收尾。详细换算与参数见 [Skill 编排和交付](../skills/momo-sound-forge/references/arrangement.md)。
+
+<a id="delivery"></a>
+## 试听和交付
+
+| 入口 | 能力和限制 |
+| --- | --- |
+| `sound_render` | 默认返回原生 WAV。用 `node` 单听一层，或用 `start`、`end` 听指定秒数。原生模式下指标对应请求的整个作品或节点。 |
+| `sound_render` 加 `output:"export"` | 返回按设置处理和编码的成品，指标在编码前计算。不能同时要求区间或 `beforePolish`。超过 8 MiB 试听预算会报错，可改用短段原生试听或显式导出。 |
+| `sound_export` | 在连接页面中下载 WAV、OGG、MP3 或 FLAC。默认另存工程，只要音频时传 `includeProject:false`。一次性的设置不改变用户偏好。 |
+| `sound_variants` | 按种子生成 1–5 个候选，支持指定子组合。试听后用 `sound_apply_variant` 应用。向 `sound_export` 传 `variantSetId` 可批量导出候选音频、清单和可选工程。 |
+
+用 MCP 分别导出循环与整首时，显式传 `settings.loopOnly:true` 和 `false`，并用两个不同的 `prefix`。MCP 单次导出会追加 `_01`。网页的 **导出两版（ZIP）** 才会一次生成 `_loop` 和 `_full` 两份文件。循环版需要实际的工程循环区域，忽略保留自然尾音、裁静音和追加静音。详见[导出设置](user-guide.md#export)。
+
+编辑器的乐句选择、专注视图和整首速度联动属于界面操作。AI 修改乐句时按现有乐器映射改写音符，不能把界面名称当成命令。更多批次、嵌套控件、修饰对比及文件格式见[实时接口说明](../skills/momo-sound-forge/references/live-editor.md)。
+
+## 不连接页面也能试
+
+以下命令在解压后的 `momo-sound-forge/` 目录运行。输出文件必须尚不存在。先查实际 ID，再取出资源并生成试听。
 
 ```sh
 node scripts/cli.mjs catalog --query 捡钱
@@ -25,23 +66,26 @@ node scripts/cli.mjs fetch-resource --id bundled:sc-coin-pickup --out coin.sfres
 node scripts/cli.mjs resource-render --input coin.sfresource --out coin.wav
 ```
 
-## 内置能力
+也可以从零创建一个两音确认声。随包的 [confirmation.json](../skills/momo-sound-forge/assets/confirmation.json) 把两声分开，第二声晚 0.12 秒进入。
 
-- 原生创作：声音层、分组、时长、后处理、自动化、组合控件及乐器音符。试听与离线 WAV 使用同一引擎；采样随工程携带。
-- 候选比较：生成 1–5 个确定性变体，显示在原有变体工作区，试听后应用，一次撤销即可恢复。支持只为嵌套分组生成候选；用户手动改动后，旧候选不能通过 MCP 覆盖新版本。
-- 直觉修饰：使用与界面相同的厚重、明亮等控件换算，支持分组开关、重置及修饰前后渲染对比。各级组合控件可以通过 MCP 定义，并由父组绑定子控件。
-- 完整导出：WAV、OGG、MP3、FLAC，支持采样率、声道、响度、裁剪静音、尾音和循环区间，以及候选批量 ZIP。单次设置不更改用户的导出偏好；成品试听与文件导出共用处理、编码流程。
-- 旋律设计：适配 melody-design 的方法、知识索引和 31 组原创 A/B 配方，可生成可编辑工程。不会把基础振荡器冒充真实乐器。
-- 素材发现：优先查询已有声音库；联网工具检索 Freesound 的 CC0 候选，返回时长、来源、作者、许可及试听地址。下载量与评分只作筛选线索，不代表试听判断。
-- 素材入库：明确选择后可导入 Freesound 的 MP3 **试听版**；原始录音从原站获取后通过文件导入。采样属性显示质量和来源，工程保留元数据，「导出作品素材来源」生成来源清单。未记录来源的采样会明确标注，而不是推断许可。
-- 离线交付：CLI 支持新建、修改、校验、原生 WAV 渲染、获取指定内置声音、PCM WAV 导入、多采样乐器清单和原创旋律配方。详细用法在安装包 references/offline.md。
+```sh
+node scripts/cli.mjs new --name Confirm --out blank.soundforge
+node scripts/cli.mjs edit --input blank.soundforge --operations assets/confirmation.json --out confirm.soundforge
+node scripts/cli.mjs inspect --input confirm.soundforge
+node scripts/cli.mjs validate --input confirm.soundforge
+node scripts/cli.mjs render --input confirm.soundforge --out confirm.wav
+```
 
-Kenney、OpenGameArt 等来源的查找与许可核对写入 Skill 的工作流程；当前自动联网检索适配器只接 Freesound CC0，不宣称实现了这些站点的自动采集。外部网站页面结构或网络限制可能使检索失败，此时会说明失败原因，不能凭空补结果。该工作流参考 vibe-motion/sound 的用途，未复制其脚本、代理配置或推广内容。
+预期得到两层、0.5 秒的工程和一份 WAV。处理已有工程时，从 `inspect` 开始。它只读出混音结构、节点 ID、乐谱、自动化和采样元数据等信息，不包含 PCM。用原工程作为 `edit` 输入，写到新文件。`validate` 的 `valid` 表示结构校验通过，仍需检查 `instrumentIssues` 并实际试听。CLI 的 `render` 输出原生整曲 WAV，不自动裁出循环区。
 
-## 运行与验证
+更多命令见[离线创作](../skills/momo-sound-forge/references/offline.md)，包含多采样乐器、原始 WAV 导入和 31 组原创 A/B 练习。录音乐器首次收齐依赖可能需要联网。
 
-源码开发可运行 `npm run ai:serve -- --allow-origin http://127.0.0.1:5180`。`npm run ai:build` 生成 `public/ai/momo-sound-forge.zip`；开发与生产构建都会生成该包。包内含原生引擎源码摘要和所打包依赖的许可。更新应用后重新下载安装包。
+## 资源、隐私和故障排查
 
-服务只监听 127.0.0.1，校验 Host、Origin 和随机凭据；每个浏览器页面使用独立会话。工具不提供任意脚本执行或任意本机文件读取。个人库查询由客户端按用户需要调用。素材检索只发送搜索词，不上传工程。导入、渲染和工程格式均有资源预算。
+- **找不到音色**　先确认订阅已启用且加载成功。默认查随附库和已加载订阅。用户希望查询个人内容时，`sound_resources` 的 `versions` 查浏览器「我的版本」，`local` 查已连接文件夹。保存资源会写入个人库，工程撤销不会移除库条目。
+- **页面未出现**　确认本机服务、允许的来源、端口和页面连接。浏览器可能询问本地网络访问权限。更新包后重新加载 Skill，并重启对应服务。
+- **操作超时或快照失效**　重新读取当前状态和目录，核对是否已经写入，避免重复插入或保存。一次编辑最多 64 个操作。
+- **数据范围**　AI 客户端能收到所请求的工程信息、渲染音频或带采样的文档。按需分享。视频参考提供时间和标记，不提供画面理解。外部检索只向 Freesound 发送查询词，不上传工程。
+- **素材授权**　自动检索只支持 Freesound 的 CC0 候选。按需导入的是 MP3 试听版。需要原件时从来源站获取，再通过文件导入。用 **导出作品素材来源** 检查已记录的出处和质量。其他站点的检索流程见[素材来源](../skills/momo-sound-forge/references/sources.md)。
 
-音频指标与乐器覆盖检查用于发现问题，不等于 AI 已经听过声音。客户端不能处理音频时，应在编辑器里实际试听。视频参考目前提供时间范围和标记，不提供视频画面理解。MCP 多格式导出调用应用的统一处理流程；离线 CLI 目前只输出原生 WAV。工具格式、参数单位与操作示例见安装包的 references/live-editor.md，也可实时查询 sound_schema。
+从源码构建时，先在仓库根目录安装依赖。运行 `npm run ai:build` 生成 `public/ai/momo-sound-forge.zip`。开发时也可运行 `npm run ai:serve -- --allow-origin http://127.0.0.1:5180`。仓库内的 `skills/momo-sound-forge/` 是打包输入，CLI 和服务脚本在构建时加入。

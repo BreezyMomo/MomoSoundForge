@@ -1,201 +1,175 @@
 # MomoSoundForge user guide
 
-[简体中文](user-guide.md) · [English](user-guide.en.md) · [Home](../README.en.md)
+[中文](user-guide.md) · [README](../README.en.md) · [Local setup and deployment](development.md)
 
-Create layered game sound effects in your browser using procedural synthesis and remote sound libraries. Audio processing and project storage run on your device; no account or online inference service is required.
+For a cue that sounds clear even when triggered rapidly, start with [sound effects](#sfx). For background music, [expand four bars to eight](#music), [check the loop seam](#loop) and [export both versions](#export).
 
-## Track selection and compact notes
+<a id="start"></a>
 
-Double-click an instrument clip or click **Notes** to edit directly in the track. The melody and backing track share a time ruler, scroll and zoom. Drag a note to align it with the backing, or hold Shift to bypass snapping. Choose **Pitch range → Used pitches only** to find existing notes, then **Melody range** to write on adjacent pitches.
+## Start and save
 
-Ctrl / Cmd-click toggles selection and Shift-click selects a contiguous range of sibling tracks. A plain click selects one clip. Click empty timeline space or press Esc to clear selection; during a drag, Esc cancels that drag. Drag a selected clip to move the selection together, preserving spacing at project boundaries. Hold Shift while dragging to disable snapping temporarily.
+On **Create**, choose **Make a sound effect** to open the sound library or **Write music** on the music example to open an editable score. You can also choose **Start blank**, **Import audio** or **Open project**. In the full editor, **New project** offers **Start blank** and **Start from audio**.
 
-## Product goal
+| Goal | Action |
+| --- | --- |
+| Resume work | Open the autosaved draft in **My projects** on the same site in the same browser. Look for a **Parallel edit copy** if another tab saved first. Clearing site data can remove drafts. |
+| Back up a project or change devices | Click **Save project** or press Ctrl/Cmd+S to download a `.soundforge` file with groups, scores, sound settings and required samples. Stay online while any missing recordings download. Check your backup with **Open project**. |
+| Reuse a sound | Click **Save current work as resource** to add it to a [local library](#resources). |
+| Play a sound in a game | Choose **Export…** to create audio. Save the project separately for later changes to notes, mix or loop points. |
 
-Help game developers without audio expertise create good-sounding everyday effects they can use directly in their games. Learn from mature sound tools and adapt their capabilities through scenario presets, intuitive descriptions, macro controls and useful defaults, while preserving room for detailed editing. An optional professional mode is a future direction.
+Most steps below use the full editor. Ctrl/Cmd+Z undoes an edit and Ctrl/Cmd+Shift+Z redoes it. Up to 50 steps are available until reload. Press Enter or leave a numeric field to commit the value. Esc cancels pending input. Layout, language, appearance and monitor level stay out of project files.
 
-See [Product goals and design principles (Chinese)](product-vision.md) for the full direction and decision criteria for future AI work. This section describes the long-term goal; implemented features are listed below.
+<a id="sfx"></a>
 
-## Run locally
+## Make a sound effect for repeated triggers
 
-Requires Node.js 22 or later.
+1. On Create, choose **Make a sound effect**. Search by use, such as “pickup” or “wind”. Click a card to listen and again to stop. If results are empty, clear category and source filters.
+2. Choose a sound with **Adjust** and change one control. Under **Compare sounds**, switch between **Play original** and **Play adjusted**. Try shortening the decay and listen for a clearer start to each hit.
+3. Where available, use **Play 3 hits** to check for excessive overlap. The preview triggers three hits 0.2 seconds apart. **Export WAV** and **Add to work** keep a single hit. The latter lets you choose a new project or an existing draft.
+4. To add a second layer, open **Sound resources** in the editor and choose **Add effect** or **Insert clip**. Move the second layer slightly later, lower its volume and toggle mute to compare. Below the waveform, use **Work duration → Fit all sounds** and check for extra silence or a cut-off tail.
 
-```powershell
-npm ci
-npm run dev
-```
+**For ambience**, start with wind and add one or two quiet bird calls at different times. [Set up a loop](#loop) and listen twice. If the same call stands out on every pass, lengthen the loop or trigger the call separately in the game.
 
-Open the printed local URL, normally `http://127.0.0.1:5180/`, or double-click `start.bat` on Windows. The pinned `@momo/workbench` package is included in `vendor/`; sibling Momo repositories are not required.
+You can also open the sound effect example on Create. Use **Repeat trigger** to compare impact strength, surfaces and crate contents. Choose **Edit layers** to hear the contact, crate and loose parts separately. Enable **Keep crate body** to vary the rattle, select the versions you like and choose **Export selected WAVs as ZIP**.
 
-```powershell
-npm test
-npm run build
-npm run preview
-```
+For batches in the full editor, open **Variations**. Lock the layers you want to keep via their ⋯ menus, set the seed and variation amount, then click **Generate 5 variations**. Listen to each result and apply one or [export the entire set](#export). The same project, seed and amount reproduce the same results. Zero amount keeps the original sound.
 
-`dist/` is a static site. Serve it over HTTP/HTTPS rather than opening its HTML directly.
+<a id="music"></a>
 
-The official and supplemental libraries publish their own provenance, licenses, mappings and audio checks. The app validates the directory protocol, dependency closure, byte budgets and hashes, while keeping collection files and resource manifests outside the app repository.
+## Expand four bars of music to eight
 
-## Included in v0.1
+1. Choose **Write music** on the music example. Play it once to identify the melody and accompaniment. Click **Notes** beside the track to close the open grid, then switch to **Phrases**.
+2. Set **Work tempo** to 120 BPM and choose **4 bars** per phrase. Each bar has four beats and takes two seconds at 120 BPM.
+3. Click the first melody block, then Ctrl/Cmd-click the first accompaniment block. Choose **Repeat next**. Bars 5–8 now hold independent copies. The first four bars stay intact.
+4. Double-click the melody in the second half. Drag the final note to a nearby playable pitch or lengthen it by its right edge. Return to Phrases, select the second half and listen for the new ending.
+5. [Set up a loop](#loop) for the first four bars, lasting eight seconds. Keep the second half as an ending. Switch between **Loop** and **Full** to compare.
+6. In [Export](#export), choose WAV and enter `level` as the filename prefix. Keep the work at eight bars, leave silence trimming and padding off, and disable natural tails. Click **Export both (ZIP)**. Unzip the files and check that `level_loop.wav` lasts 8 seconds and `level_full.wav` lasts 16 seconds.
 
-- Eight editable presets: crystal impact, UI confirm, UI deny, sparkle pickup, laser shot, energy charge, air whoosh and deep explosion.
-- Up to 16 direct layers per sound, using synthesis, samples or editable nested sounds, with mute, solo, duplicate, delete and variation locks.
-- Group a tuned sound into one layer, or embed another saved project. Up to six nesting levels and 128 layers across the entire project.
-- Sine, triangle, sawtooth, square and white noise; exponential frequency sweeps, fades, decay, low-pass filtering, saturation, gain and pan.
-- Browser-supported audio import, source offset, speed/pitch adjustment, reverse and envelopes. The first two channels are retained. Up to 5.76 million samples per channel and 24 MiB of decoded sample data per project.
-- Projects default to 10 seconds with user-defined duration, layered timing, master gain, echo, loop playback and a separate monitor level.
-- Five seeded variations with audition and apply controls. ZIP exports include five WAVs, five editable projects and a seed manifest.
-- 48 kHz, 16-bit stereo PCM WAV. Playback, final waveform and export use the same render.
-- Editable `.soundforge` projects carry their dependencies, including instrument definitions and recordings. Browser drafts support undo and redo during editing.
-- A local folder library of editable sounds with previews, search, audition and insertion into a project. Export a resource package to share it.
-- Shared MomoWorkbench docking, saved layouts, themes and Chinese/English UI. Narrow screens use workspace tabs.
+**Starting from scratch?** Choose an instrument in Sound resources and click **Add track**. Open **Notes** or **Drum hits** beside the track, write a rhythm, then add a second instrument track for the melody. Choose **Layout → Music arrangement** for more timeline space. **Focus** temporarily hides other panels. Use **Exit focus** or Esc to restore them.
 
-## Layers and sound content
+For help describing a mood, open **Music emotion map**, listen to a few clips, choose **Keep reference** and then **Copy music brief**. Your selections describe the sound you want and leave the arrangement unchanged.
 
-Choose **Add → Add from sound library… → Material impact** in the timeline and click **Strike once** in the inspector. To hear the effect of mounting, keep the default steel plate, metal hammer and strike strength, then try **Simply supported edges**, **Clamped edges** and **Bonded backing**. The thickness and strike position stay fixed when you change the mounting. Select **Solid concrete wall** to start with a thick wall.
+**Before changing tempo**, save a version. Work tempo ranges from 20 to 300 BPM. Notes keep their timing in beats. Duration and loop range follow tempo in instrument-only projects. With recordings, other effects or video, check starts, endings and loop points in seconds. If slowing down would exceed rendering limits, the previous tempo stays in place.
 
-Choose **Add → Add from sound library… → Rod swing** to generate a swish. Leave the diameter at 27 mm and raise **Peak tip speed** to hear the pass get shorter along the same arc. Then hold speed fixed and reduce **Rod diameter** to hear the swish rise in pitch. **Swing once** plays the layer on its own.
+<a id="phrases"></a>
 
-Choose **Add → Add from sound library… → Water drop** or **Add → Bubbling water**. Adjust the bubble radius in Sound properties. Bubbling water also has a rate control in bubbles per second. Use **Audition** to hear the selected layer.
+## Arrange phrases
 
-A work contains layers. Each layer has outer settings and replaceable content: synthesized sound, an audio clip, an instrument performance, or an editable combination. Instruments currently use recordings; notes describe the performance.
+**Phrases** divides each score at bar lines on the current timeline. Blocks span two bars by default. Choose one or four to change the selection size. Each block includes every part on that track whose notes start inside it. Held notes stay with their starts. Switch to [Tracks](#tracks) to move or trim a whole clip.
 
-Open the **Sound** tab in layer properties to choose a synthesizer or instrument, fine-tune the note selected in the track grid, or **Replace content**. A combination's **Edit content** opens its internal timeline. Replacement accepts built-in recordings, combination examples, current group assets and local audio. A whole combination can become an audio clip, and an audio clip can become an editable combination. Synth and instrument layers can also receive those contents.
+| Goal | Action |
+| --- | --- |
+| Listen | Click a block, then **Play phrase**. With multiple blocks, **Play range** plays the mix from the first selected block to the end of the last, including gaps and other audible tracks. |
+| Select across tracks or along one track | Ctrl/Cmd-click to add or remove blocks across tracks. Shift-click a second block on the same track for a range. Gaps retain their spacing. |
+| Move or copy | Drag horizontally to move, or Ctrl/Cmd-drag to copy. Alternatively choose **Copy to…** or, for a multiple selection, **Move to…**. Click a destination on a selected track. Its leftmost selected block aligns with that position. All blocks shift the same distance on their own tracks. Esc cancels. |
+| Repeat a rhythm or section | Choose **Repeat next**. The repeat distance spans the earliest through the latest selected block. Edit the new notes independently. |
+| Fill a gap or edit notes | Double-click an empty slot. Adding the first note in the highlighted grid extends the clip earlier or later if needed. Double-click an existing block to edit it. Use the left and right arrows to move between slots and Enter to open one. |
 
-The property header shows the current layer's editable name, content type and containing mix. Four task tabs contain collapsible sections:
+A move may overlap its own starting position. If another note starts or sustains into a destination, the whole operation stops. Choose a free slot. One undo restores all tracks involved. Clip loops, reverse playback, group timing or trimmed edges may restrict block edits. Double-click an existing block to edit its source notes. Switch to **Full** to hear material placed outside the project loop.
 
-- **Sound**: source, synthesis or notes, sound shape and tone.
-- **Playback**: placement and playback length in the current mix, source range, speed, looping and reverse.
-- **Mix & FX**: the layer's level and position, plus effects belonging to its sound content.
-- **Automation**: changes to volume, pan or low-pass frequency over playback time.
+### Write or copy a single part
 
-Tab and section preferences stay on this device, outside projects and undo history. Switching tabs preserves the note editor's current state.
+- Click a pitch or drum name to try it, an empty cell to add a note or an existing note to hear it. Drag horizontally to change timing, vertically to change pitch or drum, or drag the end of a sustained note to resize it. Choose **Grid step** for spacing, hold Shift to bypass snapping and use Delete to remove a selected note. One-shot sounds have no length handle.
+- Select a note to edit pitch, strength, start beat and duration. Use **Find melody** to return to existing notes, **Used pitches only** to review them or **Melody range** to write nearby pitches. For instruments with chord actions, select notes that start together and try an available strum or arpeggio.
+- Click the starting bar, then open **Score tools** from the grid’s ⋯ menu. **Extend by one bar** makes more room. **Copy to next phrase** copies just the current instrument’s eight beats from that bar. Check the beat range first. The default is an exact copy. **Vary note strength slightly** changes only the new notes by up to 5%, in the same direction within each chord. The panel explains occupied destinations and range limits.
 
-Replacement retains name, placement, read range, speed, loop, playback length, volume, pan, mute/solo, variation lock and volume/pan curves. The new player replaces the old sound, children, notes and own effects; parent mix effects stay. Old content bindings and filter automation are removed. Out-of-range reads play silence without shortening the loop period. Fit to new sound length is an explicit action and preserves loop playback length. The work window stays fixed.
+<a id="tracks"></a>
 
-Audition in the full work before confirming. Cancel makes no document change; confirmation is one undoable edit. Group multiple layers before replacing them as a whole. Native documents use v4 with a root player; unpublished older formats are not supported. Remote catalog refreshes do not rewrite resources already added to a project.
+## Tracks, mixing and groups
 
-## Workflow
+**Navigate.** Right-drag to pan, Ctrl+wheel to zoom around the pointer and Shift+wheel to scroll horizontally. **Pan view** enables left-drag navigation. **Show all** restores the overview. **View → Track height** offers Compact, Normal and Detailed.
 
-**Auto-preview** is on by default in the playback bar. Select a hammerhead to hear one strike, or drag the strength slider and release it to hear the final setting. Turn it off for manual playback. The browser remembers your choice.
+**Edit a clip.** Click to select one track, Ctrl/Cmd-click to toggle siblings or Shift-click for a range. Drag a clip’s body to move it. Double-click an instrument clip to open its note grid at that position. Drag its edges to trim while preserving pitch and source material. Use the small upper handles for fades. Select a trimmed clip and choose **Restore full clip** in the selection menu. Changing speed under **Playback** also changes pitch.
 
-1. Search for “pick up money” in Sound resources. Click **Coin Pickup** to audition, choose **Adjust**, then **Add to work**. The library shows the destination above the search box.
-2. Select a layer and adjust its source, pitch, timing, envelope and processing. The play button between its name and waveform auditions that layer from its own start for its own duration, skipping the timeline lead-in. Click again to stop; loop mode repeats only that layer. Auditioning leaves project timing, mute and solo settings unchanged.
-3. Add sound resources or import recordings.
-4. Set variation seed and amount, then generate five variations. Locked layers preserve their parameters and noise seeds. A zero amount produces identical audio.
-5. Save the editable project or export a final WAV.
+**Align.** With a work tempo, enable **Bar snap** to align moves, trims and loop boundaries with bar lines. Arrow keys step by bar. Hold Alt to bypass snapping or Shift for fine adjustments. Esc cancels a drag. Phrases always move in whole blocks. In the note grid, notes can snap to starts on nearby tracks.
 
-Times are in seconds. Preview and default export use the work duration. Extend to content end to retain effect tails, or use the loop-authoring controls for crossfaded loops. Sample speed also changes pitch; independent time stretching is not implemented.
+**Batch actions.** Check the track count in the toolbar. The track toolbar duplicates or deletes whole tracks. Use phrase controls to copy just the selected blocks. Delete in a row’s ⋯ menu affects only that track.
 
-With a loop region set, the main Loop playback option repeats only the outlined range; without one it repeats the full work. Starting outside the range jumps to its start, and the playhead wraps there at the end. Turning looping off continues through the remaining work. Use the loop-authoring preview to hear the crossfaded seam.
+**Balance.** Use the track controls to audition, mute, solo or change volume. If the track shows **Curve**, open **Track volume** to scale the volume points together. At 100% they retain their current values. Silent points stay silent. Check the new maximum and click **Apply**. If every point is zero, raise one in **Automation** first. For volume driven by a macro, use that control.
 
-Drag the middle of a timeline clip to move it, or its edge handles to resize it. Moving preserves duration; the left handle preserves the end, and the right handle preserves the start. Adjustments use 0.01-second steps, or 0.001 seconds while holding Shift. Focus a clip or handle and use the left/right arrow keys for keyboard adjustment. Releasing updates the properties and audio with one undo step per drag. Escape or pointer cancellation discards the gesture. Resizing clip edges changes both playback speed and pitch; independent pitch-preserving time stretching is not implemented.
+| Properties tab | Common tasks |
+| --- | --- |
+| Sound | Choose a source and shape its tone and envelope. **Replace content** previews a recording or composition in context. Applying it replaces the old notes, child layers and content effects. Position, read range, mix settings and parent effects stay in place. For a shorter replacement, choose **Fit to sound length**. |
+| Playback | Set position, read range, speed, reverse playback and duration. **Loop this sound range** repeats only that track’s read range. |
+| Mix & FX | Adjust volume, pan and effects. Compare **Before** and **After** to bypass just this sound’s processing temporarily. Exports keep the effects. |
+| Automation | Change volume, pan or low-pass filtering over time. Click to add points, then drag or enter values. Each parameter can use automation or a macro, one at a time. |
 
-If the selected export range is entirely silent, check track mute and the export range. Choose **Export silent WAV anyway** when silence is intentional. The button shows the chosen format.
+**Group and reuse.** In Tracks, select sibling tracks and choose **Selection → Group selected**. Drag a row’s handle to reorder it or place it in a group. Hatching marks areas outside group playback. For a group with altered speed, looping or reverse playback, choose **Edit content** to open its internal timeline. Child effects run before mixing, then group effects apply. Deleting a group also removes its children. Undo restores them.
 
-If the mix exceeds full scale, both channels receive one shared gain reduction. Its amount is shown in the editor. Monitor level affects playback only. Layer thumbnails show audio before mixing; the main waveform represents the final output.
+To drive several layers with one slider, click **Expose** beside a property and set the name, range and mappings under **Composition controls**. You can map parameters in opposite directions or drive a child control from a parent group. Exported audio uses the current settings.
 
-Drafts stay in this browser for this site. If two tabs edit the same draft and one has already saved, the other saves its changes as a **Parallel edit copy**. Find both in **My projects**. Download a complete project for backup or transfer. Browser data deletion can remove drafts. Preset loads, project imports and layer deletion support undo. History holds up to 50 steps and does not survive a reload. Layout, language, theme and monitor level are not part of sound projects.
+<a id="instruments"></a>
 
-The mix waveform has a persistent playhead. Click the waveform or ruler, or drag the playhead, to seek. The current time shows milliseconds. Pause retains the position; playback resumes there. Seeking during playback resumes when released. Back to start jumps to zero. With the waveform focused, arrow keys adjust by 0.01 seconds, Shift by 0.001 seconds, and Home/End jump to the boundaries. The playhead is not part of project data or undo history; exports always include the whole project.
+## Compare instruments on the same melody
 
-Shortcuts: Space to play/pause; Ctrl/Cmd+Z to undo; Ctrl/Cmd+Shift+Z to redo; Ctrl/Cmd+S to save. Text fields retain normal editing shortcuts.
+1. Open a phrase with notes. In the score grid, click the instrument name and choose **Change instrument**. For multiple parts, select the one to change first.
+2. Check the preview times and choose **Preview current phrase** for a candidate. Start with **Track only** to hear the tone, then use **In the mix** to check the accompaniment. If the track is muted or excluded by another solo, the preview temporarily plays that track alone. Your mix stays intact.
+3. Choose **Apply to this part** to replace the instrument. The preview covers a short phrase, but the change affects the entire part. Check notes marked “!” for playable pitches, articulations and strength ranges. Try **Preview corrected note** before applying a suggested fix. You can undo the instrument change.
 
-## Use sound resources
+Use **Edit instrument** to adjust how notes map to recordings or synthesizers. Use **Change instrument** to keep the performance. **Replace content** replaces the whole sound inside the layer.
 
-Narrow the sidebar by type, category, source, favorites or recent use. Search checks names in both languages, descriptions, and control labels for bundled sounds. It also recognizes common action phrases. Try “pick up money” for **Coin Pickup**. Searching for `门` finds **Squeaky Axle** because its description mentions a door hinge (`门轴`).
+<a id="audition"></a>
 
-Click the card text or background to audition, then **Add to work** to use the sound. From **Adjust**, choose **Save as my version** to keep the tuned effect. Find it under **My versions (this browser)**.
+## What each preview plays
 
-**New instrument** starts with its name and note range, then source assignments. One assigned note is enough to compose; filling the range is optional. Audition or replace individual rows. Use **⋯** to add strength levels, styles or alternating takes, or fill other empty notes. Recording playback can follow note length or play through on trigger. Instrument edits have their own undo/redo history.
+| Control | What you hear |
+| --- | --- |
+| Main play control or Space | The mix from the playhead. Pause and resume, or click the waveform or ruler to seek. With a loop region, switch between **Full** and **Loop**. |
+| Play button beside a track | That track from its own beginning, with its processing and child layers. It skips the wait before the track starts and excludes parent effects. Click again to stop. |
+| Auto-preview | Enabled by default. After an edit it plays a short passage near the change. Tone edits may isolate a layer. Volume, mute and solo edits play the mix. Scores use nearby notes. Check the times in **Previewing edit**. Short effects may play in full. The edit playhead stays put. |
+| Export panel | The selected range with export processing. Compressed formats play back the decoded result of encoding. |
 
-Open a local folder in **Manage resources** before saving personal resources. Create synthesizers, define instruments, import resource files or upload audio. **Save current work as resource** captures the whole work; explicitly select an existing sound to publish a new version or save a new resource. Packages and indexes are read-verified after writing. Factory resources and work editing remain usable without a connected folder.
+Release a slider to hear the edit. To work quietly, turn off **Auto-preview**. Your browser remembers this choice. **Monitor level** affects speakers or headphones only. Use mix or export controls to change file loudness.
 
-Manage additional subscriptions in the library settings. Each subscription supplies its own catalog. See [Sound resources and local libraries](sound-resources.en.md) for creation steps, formats and backups.
+<a id="loop"></a>
 
-## Compose and reuse sounds
+## Make a seamless loop in bars
 
-The layer area is an expandable node tree. Select siblings with Ctrl / Shift and open **Selection** and choose **Group selected**. Drag the six-dot grip on the left: row edges reorder and group centers nest. An insertion line or group highlight shows the destination. Esc cancels, Alt + arrows on a focused grip reorder, and **Selection** also offers a destination selector with **Move to group**. Moving across groups preserves absolute timing. Unbind macro mappings before moving or grouping affected nodes.
+1. Open **Loop range** below the waveform. With an existing loop, look for **One loop** and its duration. Enable the loop region, then enter start and end times, set edges from the playhead or drag the waveform handles.
+2. With a tempo set, fill in **Start at bar** and **Bars per loop**, counting from 1. Choose **Apply loop**. At 120 BPM, four bars starting at bar 1 give an eight-second cycle.
+3. Use **Seam crossfade** to smooth the join. Click **Play seam** to repeat the transition, then switch to **Loop** to check the rhythm over a full cycle. After changing the overlap, check the duration again and reapply the bar settings if needed.
 
-Each sound and group has **Post-processing**. Children are processed first, mixed, then processed by their group. Group all nodes when you want a shared effect. The document root is neutral; final peak protection runs once. Before/after audition bypasses only the selected node, retaining child effects and leaving exports unchanged.
+**One cycle = selection length − overlap.** An eight-second loop with 0.02 seconds of overlap requires an 8.02-second selection. Applying bars accounts for this overlap. If there is too little room, start earlier, use fewer bars or follow the prompt to shorten or remove the overlap. Without a loop region, **Loop playback** repeats the whole work.
 
-Cropped groups expand on the main timeline. Hatching on child clips and note grids marks the time excluded by the parent crop. You can edit the material inside the hatching. Use Edit content for groups with speed changes, looping or reverse playback. A full read includes the child’s effect tail; an explicit crop may truncate it. Each effect tail is limited to four seconds with a fade and notice at the limit; overall rendering also has length and resource budgets.
+<a id="export"></a>
 
-Row playback starts at the node and includes its descendants and effects, excluding ancestors. Top playback and export always use the complete work. Playheads, snapping, multiselection movement, undo and variation locks remain available. Collapse and before/after states are not saved or recorded in undo.
+## Export a full work, loop or variations
 
-**Embed sound** inserts an editable copy with nested groups and samples. **Save project**, Ctrl/Cmd+S and **Save to library** save the complete work. Inside a group, **Save this sound** saves that group with its effects.
+1. Open **Export…**. With a loop region, the transport’s **Full** or **Loop** selection sets the initial export range. Switching **Full work** or **Loop** in the panel updates the transport too. Check the output waveform, duration and filename.
+2. Choose WAV, FLAC, OGG or MP3, a sample rate of 22.05, 44.1 or 48 kHz and mono or stereo. Prefer WAV or FLAC for precise loops. MP3 may introduce encoding delay. Formats other than WAV load extra encoders on first use.
+3. Use **Preview export** or **Preview on repeat**. Check peak, RMS and silence warnings. If the output is unexpectedly silent, check the range and track mute and solo states. Choose **Export silent … anyway** only when silence is intentional.
+4. Download the selected format. For both versions, click **Export both (ZIP)**. With the prefix `level` and WAV selected, `level_full_loop.zip` contains `level_full.wav` and `level_loop.wav`.
 
-Limits: 16 direct nodes per scope, six nesting levels, 128 total nodes and 24 MiB of decoded samples. During development, legacy processing and timing semantics are not guaranteed.
+**Full work** uses the work duration by default. **Include full content and natural tails** extends it through audible clips and decay. Cropped material stays cropped. You can trim leading and trailing silence before resampling and adjusting RMS, then add up to two seconds of pure silence. **Append silence** leaves instrument decay and reverberation unchanged. **Loop** skips tail extension, trimming and padding to preserve the period.
 
-## Current boundaries
+**Export all variations** creates a separate ZIP using the current settings. It contains audio and an editable project for each version plus a manifest with actual formats, durations and seeds. Export preferences stay on this device.
 
-This version supports multivoice notes and piano-roll editing for game effects and short melodies. Realtime MIDI input, speech generation, online AI models, MCP, plugin hosting and game engine runtime integration are not implemented.
+<a id="resources"></a>
 
-The synth is a lightweight procedural implementation. Sawtooth and square waves may alias at high pitches. Sound quality and suitability should be refined through listening in actual games. Imported material keeps its source licensing.
+## Manage sound resources
 
-## Source map
+- Filter by type, category, source, favorites or recent use. Subscribed resources download on demand. If a library is unavailable, open **Manage resources → Library settings** and check subscriptions and connectivity.
+- Where available, choose **Save as my version** to keep an adjusted sound in **My versions (this browser)**. For long-term reuse or sharing, save a resource in a local folder library and back up the folder or export a `.sfresource` file.
+- After opening a local resource, choose **Save new version** or **Save as new resource**. Library changes leave copies already in other works intact.
+- In **Sound resources → Manage resources → Create or import**, create a source or instrument, or import a file. **New sound source** offers **Use sound controls** and **Create with code**. You can create, preview and use resources before connecting a library. Assign a source to at least one note on a new instrument. Use the row’s ⋯ menu for velocity layers, articulations or alternate recordings. Test it on the keyboard before saving. Instrument definitions hold tones and mappings. The project score holds the melody.
 
-- `src/model.ts`: project format, validation, sample encoding and variation generation.
-- `src/engine.ts`: deterministic DSP and WAV encoding.
-- `src/render.worker.ts`: background audio rendering.
-- `src/App.tsx`: editing, playback, files and variation delivery.
-- `src/Workbench.tsx`: shared workbench integration.
-- `src/SoundLibrary.tsx`: presets, saved sounds and library interactions.
-- `src/storage.ts`: persistent local drafts and sound library.
-- `tests/engine.test.ts`: presets, reproducibility, mixing, sample round-trips and WAV checks.
-- `tests/compositions.test.ts`: nesting, independent edits, legacy migration, sample round-trips and recursive resource limits.
-- `tests/storage.test.ts`: draft migration, library snapshots, updates, restoration and failed-transaction rollback.
+Check sources and licenses before using materials. See [Sound resources and local libraries](sound-resources.en.md), [Instrument parts](instruments.md) and [Third-party notices](../THIRD_PARTY_NOTICES.md). To edit with your own AI client, connect to the current page through **AI tools**. See [AI authoring](ai-authoring.en.md).
 
-The unified sound list supports search, All / Favorites / Recent filters, collapsible categories, and list / waveform-grid views. Category buttons support multiple selections, showing sounds from any selected category. Click again to deselect; All clears the category filter. Collapse the category controls to save space; the heading still shows the selected categories. Favorites and the latest 24 played, added or opened sounds are local preferences outside project history. Choose a category when saving or renaming; older saved sounds start uncategorized.
+<a id="video"></a>
 
-Use **Display → Sound variants** to choose **Grouped** or **Expanded**. Grouped mode puts ranges or recordings of the same sound in one card; Expanded mode gives each option its own card for playback, favorites and insertion. This setting is saved in the current browser, outside the project and undo history.
+## Time sounds to video
 
-Outer clip edges change playback speed and pitch. Enable Crop to edit the read range and occupied time using the lower handles; the original source and other layers remain intact. Read from/to in properties use seconds. Restore full clip reads the entire child output. For loops, the right crop handle changes occupied playback length; properties define the repeated read interval. Both operations support undo and persist in projects and library snapshots.
+In the full editor, open **Video reference → Import reference video**. Choose a local file, reference start and segment length. Project time zero aligns with the chosen video start. Step through frames, add named markers at the playhead and snap clips to them. The video soundtrack starts muted and stays out of exports. Projects keep the segment position and markers. When you reopen a project, use **Link / replace video** to locate the original file.
 
-## Sample instruments and note parts
+<a id="limits"></a>
 
-Use **Add instrument part** to create a playable multi-sample part. Import a portable `.sfinstrument` package, then add notes or import a `momo.note-events/v1` / `melody-design/recipe-v1` JSON file. Notes expose MIDI pitch, beat position, duration, velocity, instrument and articulation; BPM converts beats to seconds. Sample mapping supports key/velocity zones, deterministic round robin, verified sustain loops and recorded release samples. Missing coverage is silent with an explicit notice.
+## Troubleshoot duration and rendering
 
-Open `examples/instruments/flute/phrase.soundforge` for an editable five-note example using 18 real VSCO 2 CE flute recordings (CC0). The matching WAV, portable instrument, event JSON and conversion provenance are included. See [instrument format and integration guide](instruments.md). The 10-second project window and 24 MiB decoded asset budget remain in force. This is a note-event editor, not a full MIDI sequencer or a general SFZ engine; pitch shifting uses ordinary resampling.
+| Symptom | What to check |
+| --- | --- |
+| The ending is missing or has extra silence | Blank projects start at 10 seconds. The minimum is 0.1 seconds. Enter seconds under **Work duration**. **Fit all sounds** lengthens or shortens the work to the end of audible content. **Set to playhead** sets an explicit end. Both preserve pitch. Restore the read range first if a clip was trimmed. |
+| An edit is inaudible | Switch to **Full**. Check mute, solo, volume curves, group playback bounds and unplayable notes. Check whether the waveform still shows the previous successful render. |
+| Rendering failed | Choose **Undo last edit** or **Retry render**. For a capacity error, shorten unused sections of clips and their sources, use fewer layers or simplify effects. A long source can still consume rendering resources after shortening the work window. |
+| A local file cannot be imported | Use audio your browser can decode. Each audio file is limited to 24 MiB. Import uses the first two channels, with up to 5,760,000 frames per channel and a 24 MiB budget for decoded samples. Reference videos are limited to 80 MiB. |
 
-Preview, add or open instruments from the sound library. Each is a regular instrument node with performance editing in the beat grid and mappings in Edit instrument; grouping, post-processing and saving to the library use the normal workflow.
-
-## Video reference
-
-Open Video reference beside Save to library in the work heading and import a local video. Select a start and segment length without a fixed seconds cap; sound time zero maps to the selected start. Frame steps use decoded presentation timestamps, including variable frame rates. Video shares the sound playhead, with synchronized and looping segment preview. Original audio defaults to muted and is excluded from exports. Named markers appear on the timeline and support clip snapping. Projects and drafts save alignment and markers; relink the original video after reopening (video bytes are not bundled). Videos must be playable by the browser and local decoder, up to 80 MB and 4K. Indexing is cancellable and time-bounded. The panel supports docking and floating.
-
-### Work duration and resources
-
-New project creates an empty 10-second work. Enter its duration below the timeline; Enter or blur applies the value. Clips, groups and notes can exceed 10 seconds. Zoom and horizontal scrolling support long timelines. Extend to content end includes rendered effect tails. Shortening the work preserves clips and notes outside the range and shows a notice. Preview, waveform and default export use the same work range; extra export tail time extends rendering explicitly.
-
-There is no fixed creative duration cap. Layer counts, nesting, decoded assets and rendering allocations remain budgeted; exceeding a resource budget reports an error instead of silently truncating content. Rendering still uses complete buffers, not unlimited streaming. Superseded previews are cancelled; identical audio uses a bounded cache, including when only video markers or names change.
-
-## Workspace layouts and shared controls
-
-The Layout menu provides Sound design, Video sound design and Music arrangement layouts. Music arrangement keeps the tracks together. Drag a clip header to move the whole part, or unfold Notes and drag one note against the backing track. Click the instrument name to change or edit it. Select a note to edit it in the inspector. The pitch range menu shows note counts by octave. Choose Find melody to return to the written pitches. Work tempo sets the tempo for instrument tracks. The grid’s Score tools (…) menu includes Extend by one bar. Layouts, docking, panel visibility, language and appearance are browser preferences and do not change the project, notes or undo history.
-
-Help and export use shared dialogs with contained Tab focus, Escape dismissal and focus restoration. Video and note toolbars use Workbench controls. Numeric fields allow incomplete text while editing and commit on Enter or blur; Escape cancels an uncommitted edit.
-
-The Work duration and Loop range buttons below the mix waveform open compact settings popovers. Work duration displays milliseconds and offers Keep full sound; a truncation notice stays visible beside the buttons. Loop range contains start/end values and cursor shortcuts, with crossfade and audition under Seam processing. Drag waveform range edges to preview a change and release to commit one undo step; Escape or pointer cancellation discards it. Arrow keys adjust by 0.01 seconds, or 0.001 with Shift. Popover visibility is a UI preference and does not enter project data or undo history.
-
-The Sound layers section has one compact toolbar for Crop, Snap, Duplicate selection, Delete selected, Selection, View and Editing help. Restore full clip appears only when the active layer is cropped; crop mode keeps a short instruction visible. Selection contains grouping, destination selection, alignment and numeric scaling. View contains timeline zoom and Fit width. Shortcut and waveform explanations live in Editing help, while the processing state remains beside the heading with a tooltip. Opening these panels or changing view/snap preferences does not alter the project or undo history.
-
-Selection (N layers) shows the selected count. Delete selected removes the selected sibling layers in one undo step, including nested contents of selected groups. Selection clears afterward. Delete is scoped to the sound layers area and ignores text fields, popovers and note editors. The inspector delete button still removes only the active layer.
-
-Use the controls below a track name to audition, mute or solo it. The **⋯** menu lets you lock its variation parameters or delete that track. Deletion applies to the track whose menu you opened and can be undone.
-
-## Nature ambience
-
-Wind, rain & thunder and Birds & nature are provided by the official remote library. Each entry carries its own source, license, conversion and source-format metadata; the app reads audio on demand without copying a collection directory into the main repository.
-
-
-## Create synthesizers and instruments
-
-Under **Manage resources → Create or import**, choose **New sound source** to use synthesis controls or SuperCollider code. In **New instrument → Create with code**, paste a SynthDef or import a `.scd`, then adjust the parameters and click the keys to audition. Add the instrument to a work and double-click its clip to write notes.
-
-Existing layers offer same-type resource selection. Timing and effects survive; instrument changes preserve notes. Cross-algorithm synth switches remove obsolete source-parameter macro mappings and cutoff automation, retaining start/gain/pan mappings. The work edit is undoable.
-
-See [Sound resources and local libraries](sound-resources.en.md) for folder storage, detailed steps and AI imports.
-
-Resource editors have independent undo/redo. Create, preview and use drafts without a library connection; choose a folder when saving. Instrument velocity layers and alternate takes have separate preview/replace rows. Works opened from a local resource default to saving a new version during the current session; Save as creates a new resource.
+Each level allows up to 16 direct layers. Projects allow six levels of nesting and up to 128 layers in total. A score can contain up to 256 notes, with 1,024 across the project. Rendering memory and processing costs constrain duration. Ten seconds is the starting length of a blank work.

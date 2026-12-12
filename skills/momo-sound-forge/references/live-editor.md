@@ -22,16 +22,33 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 4. `sound_edit`：传 pageId、snapshotId、operations。默认 edit 保留现有内容；create 清空再创建，只在用户要求新作品时使用。一个批次一个撤销记录；任何操作无效则全批不应用。
 5. 修改返回新 capture。用新 snapshotId 调 `sound_render` 获取原生 WAV 和数值。可给 node `{path:[],id:"..."}` 单独试听；完整作品响应过大时指定 start/end 区间，或者 `sound_export` 下载完整音频和工程。
 
-示例：
+### 新增声音和编辑已有声部
+
+下面是一次 `sound_edit` 请求的结构示例。把页面和快照占位值换成实际返回值，检查新 ID 未被使用，先确认作品开头适合叠加一声。已有作品不应因为添加提示音而缩短时长。
 
 ```json
-{"operations":[
-  {"op":"add","layer":{"id":"pickup-tone","name":"拾取亮点","content":{"wave":"sine","frequency":880,"endFrequency":1320},"duration":0.3,"gain":0.25}},
-  {"op":"project","patch":{"duration":1}}
-]}
+{
+  "pageId": "<pageId>",
+  "snapshotId": "<snapshotId>",
+  "operations": [
+    {
+      "op": "add",
+      "layer": {
+        "id": "pickup-tone",
+        "name": "拾取亮点",
+        "start": 0,
+        "duration": 0.3,
+        "gain": 0.25,
+        "player": {"type":"synth","wave":"sine","frequency":880,"endFrequency":1320}
+      }
+    }
+  ]
+}
 ```
 
-`insert` 使用目录返回的 `soundId`，或者完整 `project`。插入保留必要组合边界，中性单层根直接复用原使用记录；再次 capture 后按实际子节点路径调整，不能猜自动 ID。播放器有自身修饰 player.effects；修改 effects 或 player.score 是整体替换该字段，应保留未修改项。调整乐器音符时先读取原 player.score 的 instruments，然后替换 notes。修改分组内容会重新计算分组时长；作品时长需明确设置，超出作品范围的内容不会默认导出。
+- 一批 1–64 个操作。合成参数放在 `layer.player`。向已连接页面插入目录资源用 `{"op":"insert","soundId":"<目录返回的 id>","start":0}`。由页面解析 ID。插入可能保留分组，也可能复用单层根，按返回快照确定实际路径。
+- 修改已有声音用 `{"op":"patch","path":[],"id":"<节点 ID>","patch":{"player":{"frequency":880}}}`。输入的时间、速度、音量和声像与 `player` 同级。`player` 浅合并，`player.score`、`player.effects` 和 `automation` 在各自层级整体替换，保留未修改项。普通 patch 不能改变播放器类型、assetId 或 mix。
+- 根作品窗口由 `op:"project"` 的 `patch.duration` 决定。子组合时长由内容派生。需要跨轨修改、改速度、调音量曲线或做两种结尾时，见[编排和交付](arrangement.md)。如果只需音量起伏，不要覆盖其他自动化轨。
 
 导出前可以用 `sound_render` 的 `output: "export"` 检查所选范围处理后的 `metrics.peak`。值为零表示此次成品完全静音。如果本来要有声音，先检查静音、独奏、音符和导出范围。
 
@@ -55,17 +72,23 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 
 low/mid/high 为 -100–100；feedback/wet/reverb 为 0–100；delayTime 仍是秒（0.01–1）。`action:"reset"` 可重置全部，或指定 group 为 tone/delay/space；`action:"toggle",group:"space",enabled:false` 临时关闭该组并保留数值。adjust 不自动开启已关闭的效果组。没有独立的修饰预设库，不要声称某个预设已存在。`sound_render` 的 beforePolish `{path,id}` 只在本次渲染中旁路该节点效果，可与正常渲染对比，不修改工程。
 
-通过 `op:"project",path:["分组ID"],patch:{controls:[...]}` 定义任意一级子工程的组合控件。父控件绑定子控件时用 `{layerId:"分组ID",parameter:"control",controlId:"子控件ID",low:0,high:1}`；范围必须落在子控件范围内。先定义子控件，再绑定父控件。同批操作整体校验，错误不会部分提交；更改范围时，已有值和父绑定范围按编辑器规则同步收敛。显式传入的新值越界会报错。自动化点的 time 是源片段内的 0–1 归一化位置，不是秒；当前参数已由组合控件控制时不能再绑定自动化。
+通过 `op:"project",path:["分组ID"],patch:{controls:[...]}` 定义任意一级子工程的组合控件。父控件绑定子控件时用 `{layerId:"分组ID",parameter:"control",controlId:"子控件ID",low:0,high:1}`；范围必须落在子控件范围内。先定义子控件，再绑定父控件。同批操作整体校验，错误不会部分提交；更改范围时，已有值和父绑定范围按编辑器规则同步收敛。显式传入的新值越界会报错。增益和声像曲线的 time 按本次播放占用归一化，低通曲线按声源主体归一化。每条曲线最多 32 个点，time 取 0–1 且严格递增。当前参数已由组合控件控制时不能再绑定自动化。
 
+<a id="export"></a>
 ## 导出与成品试听
 
 `sound_schema` 返回 export 字段范围和 currentExportSettings。`sound_export` 支持 WAV、OGG、MP3、FLAC，settings 可覆盖 format、sampleRate（22050/44100/48000）、mono、normalize、targetRms、trimSilence、preserveTail、tail、loopOnly、prefix。未提供的值沿用当前导出面板；本次覆盖不会修改用户偏好。preserveTail 保留完整内容与自然尾音，不恢复片段内部裁切；tail 是处理完成后追加的纯静音秒数。loopOnly 要求目标有实际循环区间，忽略 preserveTail、trimSilence 和 tail。includeProject 默认 true。
 
-传 `variantSetId` 可批量下载候选 ZIP，包含音频、可编辑工程和 manifest；不能同时传 node 或 variant。单个导出可选 node 或 variant。与右上角导出共用尾音渲染、循环处理、静音裁剪、响度调整、重采样与编码流程。
+传 `variantSetId` 可批量下载候选 ZIP，包含音频、manifest 和可选的工程，不能同时传 node 或 variant。单次文件名追加 `_01`，一次只输出一个范围。需要循环版和整首时显式指定不同 prefix 与 loopOnly，详见[双版交付](arrangement.md)。单个导出可选 node 或 variant。与右上角导出共用尾音渲染、循环处理、静音裁剪、响度调整、重采样与编码流程。
 
-需要取得实际成品音频供客户端试听时，使用 `sound_render` 的 `output:"export",settings:{...}`；返回实际编码的文件，metrics 标注为编码前的处理结果。此模式不能同时使用 start/end 或 beforePolish。原生试听仍默认 WAV；成品响应上限 8 MiB，过大时直接下载。OGG/MP3/FLAC 首次使用会加载本地编码器。离线 CLI 的 render 目前仍只输出原生 WAV。
+`sound_render` 有两种用途。
 
-原生工程为 momo.soundforge/v4，文档持有 root 播放器；capture 返回根混音视图 inputs。输入的发声参数位于 player，例如 patch: {player: {frequency: 880}}。player 浅合并，score/effects 等字段整体传入。位置、读取起止（秒）、速度、循环、播放占用、音量、声像留在输入；effects 属于 player。嵌套组合为 input.player.mix.inputs，音符为 input.player.score，组合控件值为 input.player.controlValues。duration 是播放占用，player.duration 是源主体时长。普通 patch 不能改变 type、assetId 或 mix。替换时保留输入使用设置，超出新声音范围补静音。
+- 默认原生试听返回 WAV，可传 `start` 和 `end` 截取片段。指标对应本次请求的整个工程或节点。此模式不接受 settings。
+- `output:"export"` 使用 settings，返回成品编码后的字节，指标对应编码前的处理结果。不能同时传 start、end 或 beforePolish。
+
+试听有 8 MiB 预算，成品模式也检查编码前大小。超限会报错，不会自动下载。要听局部可改用原生片段，要取完整成品则用 `sound_export`。下载由连接的浏览器发起，返回清单不等于客户端已收到本地文件。
+
+`sound_capture` 读取展开的混音视图，包含 `inputs` 和样本元数据。`sound_project` 返回包含 root 播放器和采样的 `momo.soundforge/v4` 文档对象。编辑器「保存工程」或 `sound_export` 的 `includeProject` 才会下载可重开的 `.soundforge` 依赖包。不要将快照或文档 JSON 改后缀当作工程包。
 
 ## 统一声音资源与本地库
 

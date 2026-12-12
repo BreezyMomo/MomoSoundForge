@@ -60,6 +60,8 @@
 .grid-cell { top:0; border-inline-start:1px solid color-mix(in srgb,var(--ui-line) 50%,transparent); }
 .grid-cell.beat-start { border-inline-start-color:var(--ui-line); }
 .grid-cell.bar-start { border-inline-start-color:var(--ui-muted); }
+.grid-cell[data-empty-slot], .grid-tick[data-empty-slot] { background:color-mix(in srgb, var(--ui-accent) 13%, var(--ui-panel)); }
+.grid-cell[data-empty-slot].bar-start { border-inline-start-color:var(--ui-accent); }
 .grid-cell:hover:not(:disabled) { background:var(--ui-selected); }
 .grid-tick { font-size:10px; height:15px; }
 .phrase-key,.instrument-pads button { min-height:30px; border:1px solid var(--ui-line); background:var(--ui-panel); color:var(--ui-text); font-size:12px; }

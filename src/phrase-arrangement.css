@@ -43,7 +43,8 @@
   }
 }
 @container sound-editor (max-width: 770px) {
-  .phrase-actions button svg { display: none; }
+  .phrase-actions button svg:not(:only-child) { display: none; }
+  .phrase-actions button:not([aria-label]) svg { display: none; }
   .phrase-actions:lang(en) .phrase-hint { font-size: 11px; }
   .phrase-sizes { margin-right: 4px; }
   @layer utilities {
@@ -95,6 +96,12 @@
   background: color-mix(in srgb, currentColor 27%, transparent);
 }
 .phrase-block[data-place] { cursor: copy; }
+.phrase-block[data-empty]:not([data-protected]):is(:hover,:focus-visible)::after {
+  position: relative;
+  content: "+";
+  font-size: 18px;
+  line-height: 1;
+}
 .phrase-block[aria-pressed="true"]::before {
   border: 2px solid var(--ui-text);
   background: color-mix(in srgb, currentColor 38%, transparent);

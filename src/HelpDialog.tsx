@@ -27,7 +27,7 @@ export function HelpDialog() {
   const locale = useLanguage();
   const links = [
     { key: "help.manual", href: `${repository}/blob/main/docs/user-guide${locale === "en" ? ".en" : ""}.md` },
-    { key: "help.aiGuide", href: `${repository}/blob/main/docs/ai-authoring.md` },
+    { key: "help.aiGuide", href: `${repository}/blob/main/docs/ai-authoring${locale === "en" ? ".en" : ""}.md` },
     { key: "help.repository", href: repository },
     { key: "help.feedback", href: `${repository}/issues` },
   ];
@@ -60,7 +60,7 @@ export function HelpDialog() {
             <DialogDescription>{t(section === "license" ? "help.licenseIntro" : "help.scope")}</DialogDescription>
           </DialogHeader>
           <div className="sound-help-sections">
-            {(section === "license" ? ["samples", "imports", "components"] : ["start", "editing", "saving", "shortcuts"]).map(section => <section key={section}>
+            {(section === "license" ? ["samples", "imports", "components"] : ["start", "phrases", "editing", "loop", "saving", "shortcuts"]).map(section => <section key={section}>
               <h3>{t(`help.${section}.title`)}</h3>
               <p>{t(`help.${section}.body`)}</p>
             </section>)}

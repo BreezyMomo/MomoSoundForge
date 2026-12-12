@@ -12,7 +12,7 @@ import {
   Input,
   Checkbox,
 } from "@momo/workbench/react";
-import { AudioLines, Check, Repeat2 } from "lucide-react";
+import { AudioLines, Check, FileArchive, Play, Repeat2, Square } from "lucide-react";
 import { Range } from "./Inspector";
 import { t } from "./i18n";
 import type { Project } from "./model";
@@ -25,6 +25,7 @@ import {
   type ExportFormat,
   type ExportResult,
 } from "./exportAudio";
+import { exportFilename, exportPairFilename } from "./exportPair";
 import "./rangeControls.css";
 
 export function ExportDialog({
@@ -34,7 +35,9 @@ export function ExportDialog({
   settings,
   onSettings,
   onPreview,
+  previewing,
   onExport,
+  onExportPair,
   onExportPack,
   variationCount,
   busy,
@@ -49,7 +52,9 @@ export function ExportDialog({
   settings: ExportSettings;
   onSettings: (settings: ExportSettings) => void;
   onPreview: () => void;
+  previewing: boolean;
   onExport: () => void;
+  onExportPair: () => void;
   onExportPack: () => void;
   variationCount: number;
   busy: boolean;
@@ -61,6 +66,11 @@ export function ExportDialog({
   const region = project.loopRegion;
   const tempo = projectTempo(project);
   const loopOnly = settings.loopOnly && !!region;
+  const filename = exportFilename(project, settings);
+  const pairHint = region && t("range.pairHint",
+    exportFilename(project, { ...settings, loopOnly: false }),
+    exportFilename(project, { ...settings, loopOnly: true }));
+  const unavailable = busy || preparing || !!preparationError || !output;
   const rangeLabel = (seconds: number) => {
     const time = t("range.seconds", Number(seconds.toFixed(3)));
     return tempo ? time + " · " + t("music.bars", barCount(seconds, tempo)) : time;
@@ -162,9 +172,10 @@ export function ExportDialog({
               />
             </Field>
             <Field>
-              <FieldLabel htmlFor="export-prefix">{t("pro.prefix")}</FieldLabel>
+              <FieldLabel htmlFor="export-prefix">{t(region ? "range.prefix" : "pro.prefix")}</FieldLabel>
               <Input
                 id="export-prefix"
+                placeholder={project.name}
                 value={settings.prefix}
                 maxLength={80}
                 disabled={busy}
@@ -252,27 +263,43 @@ export function ExportDialog({
         <details className="export-range-help wb:text-muted-foreground">
           <summary>{t("range.exportDetails")}</summary>
           <p>{t(loopOnly ? "export.loopRangeHint" : "export.rangeHint")}</p>
+          {pairHint && <p>{pairHint}</p>}
           <p>{t("pro.exportHelp")}</p>
         </details>
         {encodingStatus && <p role="status">{t(encodingStatus)}</p>}
         {silent && <p id="export-silent-notice" role="status" className="export-silent-notice">
           {t("export.silentNotice")}
         </p>}
+        <div className="export-filenames">
+          <span id="export-filename">{t("range.file")} <bdi>{filename}</bdi></span>
+          {region && <span id="export-pair-filename" title={pairHint}>
+            ZIP <bdi>{exportPairFilename(project, settings)}</bdi>
+          </span>}
+        </div>
         <div className="wb:flex wb:flex-wrap wb:gap-2">
           <Button
-            variant="outline"
-            disabled={busy || preparing || !!preparationError || !output}
+            variant={previewing ? "secondary" : "outline"}
+            aria-pressed={previewing}
+            disabled={!previewing && unavailable}
             onClick={onPreview}
           >
-            {t("pro.previewExport")}
+            {previewing ? <Square aria-hidden="true" /> : <Play aria-hidden="true" />}
+            {t(previewing ? "range.stopPreview" : loopOnly ? "range.previewLoop" : "range.previewOutput")}
           </Button>
           <Button
-            disabled={busy || preparing || !!preparationError || !output}
-            aria-describedby={silent ? "export-silent-notice" : undefined}
+            disabled={unavailable}
+            aria-describedby={silent ? "export-filename export-silent-notice" : "export-filename"}
             onClick={onExport}
           >
             {t(silent ? "export.downloadSilent" : "export.downloadFormat", settings.format.toUpperCase())}
           </Button>
+          {region && <Button id="export-pair" variant="outline" disabled={unavailable}
+            title={pairHint}
+            aria-describedby={silent ? "export-pair-filename export-silent-notice" : "export-pair-filename"}
+            onClick={onExportPair}>
+            <FileArchive aria-hidden="true" />
+            {t("range.exportPair")}
+          </Button>}
           <Button
             variant="outline"
             disabled={

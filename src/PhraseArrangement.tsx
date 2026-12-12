@@ -1,18 +1,21 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
+import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Button } from "@momo/workbench/react";
-import { Copy, ListMusic, Play, Repeat, Square } from "lucide-react";
+import { Copy, ListMusic, MoveHorizontal, Play, Repeat, Square, X } from "lucide-react";
 import { barSeconds } from "./barSnap";
 import { t } from "./i18n";
 import type { Project } from "./model";
 import { nodeKey, type NodeAddress } from "./nodeTree";
-import { phraseBlocks, planPhraseBlock, type PhraseBars, type PhraseBlock, type PhraseTrack } from "./phraseBlocks";
+import { phraseBlocks, planEmptyPhrase, type EmptyPhraseDraft, type PhraseBars, type PhraseBlock } from "./phraseBlocks";
+import {
+  placeSelection, selectPhrases, shiftSelection, singlePhrase,
+  type PhraseCell, type PhraseRow as Row, type PhraseSelection, type Placement,
+} from "./phraseSelection";
 import { inlineGroupPlacement, needsSourceTimeline, type TimeRange } from "./playerPlayback";
 import type { PhraseLaneProps } from "./TreeTimeline";
 import "./phrase-arrangement.css";
 
-type Row = { track: PhraseTrack; blocks: PhraseBlock[] };
-type Selection = { key: string; bar: number; copying?: boolean };
-type Place = (row: Row, from: number, to: number, copy: boolean) => void;
+type Target = { items: PhraseCell[]; invalid: boolean };
+type Destination = { from: number; to: number; copy: boolean };
 const preferenceKey = "momo-sound-forge:phrases:v1";
 
 function readPreference() {
@@ -52,31 +55,36 @@ export function usePhraseArrangement(props: {
   onStop: () => void; onMode: () => void; onSeek: (seconds: number) => void;
   onCommit: (next: Project, target: TimeRange) => void;
   onPlay: (range: TimeRange) => void; onOpenNotes: (address: NodeAddress, beat: number) => void;
+  onOpenEmpty: (address: NodeAddress, draft: EmptyPhraseDraft, start: number) => void;
   onIssue: (message: string) => void;
 }) {
   const { root, scope, viewPath, bpm, expanded, selectedKey, playing, ready } = props;
   const [preference, setPreference] = useState(readPreference);
   const [bars, setBars] = useState<PhraseBars>(2);
-  const [selection, select] = useState<Selection>();
-  const rows = useMemo(() => bpm ? projectRows(root, scope, viewPath, bpm, bars) : undefined,
+  const [selected, select] = useState<PhraseSelection>();
+  const [target, setTarget] = useState<Target>();
+  const rows = useMemo(() => bpm ? projectRows(root, scope, viewPath, bpm, bars) : new Map<string, Row>(),
     [root, scope, viewPath, bpm, bars]);
-  const phraseMode = !!rows?.size && !expanded && (preference ?? scope.inputs.length > 1);
-  const row = phraseMode && selection && selection.key === selectedKey ? rows?.get(selection.key) : undefined;
-  const block = selection && row?.blocks[selection.bar / bars];
-  const copying = !!block?.noteCount && selection?.copying;
+  const phraseMode = !!rows.size && !expanded && (preference ?? scope.inputs.length > 1);
+  const selection = useMemo(() => {
+    if (!selected || !phraseMode || selected.owner !== selectedKey) return;
+    if (selected.items.every(({ key, bar }) => rows.get(key)?.blocks[bar / bars]?.noteCount)) return selected;
+  }, [selected, phraseMode, selectedKey, rows, bars]);
+  const placing = selection?.placing;
   useEffect(() => {
-    if (selection && !block?.noteCount) select(undefined);
-  }, [selection, block, row]);
+    if (!selection && selected) select(undefined);
+  }, [selection, selected]);
+  useEffect(() => setTarget(undefined), [rows, selection]);
   useEffect(() => {
-    if (!copying) return;
+    if (!placing) return;
     function cancel(event: KeyboardEvent) {
       if (event.key !== "Escape") return;
       event.preventDefault();
-      select(prev => prev && { ...prev, copying: false });
+      select(prev => prev && { ...prev, placing: undefined });
     }
     window.addEventListener("keydown", cancel, true);
     return () => window.removeEventListener("keydown", cancel, true);
-  }, [copying]);
+  }, [placing]);
   const onPhraseMode = (value: boolean) => {
     props.onMode();
     select(undefined);
@@ -84,18 +92,37 @@ export function usePhraseArrangement(props: {
     try { localStorage.setItem(preferenceKey, value ? "phrases" : "tracks"); }
     catch { /* Keep the session choice. */ }
   };
-  const place: Place = (fromRow, from, to, copy) => {
-    const { track } = fromRow;
-    const plan = planPhraseBlock(track, from, to, copy ? "copy" : "move");
-    if (plan.issue) return props.onIssue(plan.issue);
+  const blocks = selection?.items.map(({ key, bar }) => rows.get(key)!.blocks[bar / bars]!) ?? [];
+  const block = blocks[0];
+  const multiple = blocks.length > 1;
+  const issue = blocks.find(item => item.issue)?.issue;
+  const left = Math.min(...blocks.map(item => item.barIndex));
+  const right = Math.max(...blocks.map(item => item.barIndex)) + bars;
+  const selectionSpan = () => ({
+    start: Math.min(...blocks.map(item => item.start)), end: Math.max(...blocks.map(item => item.end)),
+  });
+  function place(source: PhraseSelection, delta: number, mode: Placement) {
+    if (!bpm) return;
     try {
-      const step = barSeconds(track.bpm);
-      props.onCommit(plan.apply(), { start: to * step, end: (to + bars) * step });
-      select({ key: nodeKey(track.address), bar: to });
+      const plan = placeSelection(root, rows, source.items, delta, mode, true);
+      if (plan.issue) return props.onIssue(plan.issue);
+      const destination = shiftSelection(source, delta);
+      const indices = destination.items.map(item => item.bar);
+      const step = barSeconds(bpm);
+      props.onCommit(plan.next, {
+        start: Math.min(...indices) * step, end: (Math.max(...indices) + bars) * step,
+      });
+      select(destination);
     } catch (error) {
       props.onIssue(error instanceof Error ? error.message : "error.project");
     }
-  };
+  }
+  function open(row: Row, slot: PhraseBlock) {
+    if (slot.noteCount) return props.onOpenNotes(row.track.address, slot.beat);
+    const draft = planEmptyPhrase(row.track, slot.barIndex);
+    if (draft.issue) return props.onIssue(draft.issue);
+    props.onOpenEmpty(row.track.address, draft, slot.start);
+  }
   const toolbar = phraseMode && (
     <div className="phrase-actions">
       <div className="phrase-sizes" role="group" aria-label={t("phrases.size")}>
@@ -108,49 +135,75 @@ export function usePhraseArrangement(props: {
               select(undefined);
             }}>{size === 1 ? t("phrases.one") : t("phrases.bars", size)}</Button>)}
       </div>
-      {row && block && selection && block.noteCount ? <>
-        <strong>{position(block.barIndex, bars)}</strong>
-        {copying ? <>
-          <span className="phrase-hint">{t("phrases.target")}</span>
-          <Button size="sm" variant="outline" onClick={() => select({ ...selection, copying: false })}>
+      {selection && block ? <>
+        <strong title={position(left, right - left)}>{multiple ? t("phrases.count", blocks.length)
+          : position(block.barIndex, bars)}</strong>
+        {placing ? <>
+          <span className="phrase-hint">{t(placing === "move" ? "phrases.moveTarget" : "phrases.target")}</span>
+          <Button size="sm" variant="outline" onClick={() => select({ ...selection, placing: undefined })}>
             {t("action.cancel")}
           </Button>
         </> : <>
-          <Button size="sm" variant="ghost" disabled={!ready} onClick={() => props.onPlay(block)}>
-            {playing ? <Square size={14}/> : <Play size={14}/>}{t(playing ? "action.stop" : "phrases.play")}
+          <Button size="sm" variant="ghost" disabled={!ready} onClick={() => props.onPlay(selectionSpan())}>
+            {playing ? <Square size={14}/> : <Play size={14}/>}{t(playing ? "action.stop" : multiple ? "phrases.playRange" : "phrases.play")}
           </Button>
-          {block.issue ? <span className="phrase-hint" title={t(block.issue)}>{t(block.issue)}</span> : <>
-            <Button size="sm" variant="ghost" onClick={() => select({ ...selection, copying: true })}>
+          {issue ? <span className="phrase-hint" title={t(issue)}>{t(issue)}</span> : <>
+            <Button size="sm" variant="ghost" onClick={() => select({ ...selection, placing: "copy" })}>
               <Copy size={14}/>{t("phrases.copy")}
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => place(row, block.barIndex, block.barIndex + bars, true)}>
+            {multiple && <Button size="sm" variant="ghost" onClick={() => select({ ...selection, placing: "move" })}>
+              <MoveHorizontal size={14}/>{t("phrases.move")}
+            </Button>}
+            <Button size="sm" variant="ghost" onClick={() => place(selection, right - left, "copy")}>
               <Repeat size={14}/>{t("phrases.repeat")}
             </Button>
           </>}
-          <Button size="sm" variant="ghost" onClick={() => props.onOpenNotes(row.track.address, block.beat)}>
-            <ListMusic size={14}/>{t("phrases.edit")}
-          </Button>
+          {multiple ? <Button size="icon-sm" variant="ghost" aria-label={t("phrases.clear")} title={t("phrases.clear")}
+            onClick={() => select(undefined)}><X size={14}/></Button>
+            : <Button size="sm" variant="ghost" onClick={() => open(rows.get(selection.items[0].key)!, block)}>
+              <ListMusic size={14}/>{t("phrases.edit")}
+            </Button>}
         </>}
       </> : <span className="phrase-hint">{t("phrases.tip")}</span>}
     </div>
   );
   function renderPhraseLane(lane: PhraseLaneProps) {
     const key = nodeKey(lane.address);
-    const laneRow = rows?.get(key);
-    if (!laneRow) return null;
-    return <PhraseLane row={laneRow} lane={lane} active={laneRow === row ? selection : undefined}
-      onPlace={place} onSelect={slot => {
-        if (copying && block && row) {
-          if (row !== laneRow) return props.onIssue("phrases.target");
-          return place(row, block.barIndex, slot.barIndex, true);
+    const row = rows.get(key);
+    if (!row) return null;
+    const active = new Set(selection?.items.filter(item => item.key === key).map(item => item.bar));
+    const targets = new Set(target?.items.filter(item => item.key === key).map(item => item.bar));
+    function activate() {
+      lane.onSelect({ ctrlKey: false, shiftKey: false, metaKey: false });
+    }
+    function drag({ from, to, copy }: Destination, commit: boolean) {
+      const source = active.has(from) && selection ? selection : singlePhrase({ key, bar: from });
+      const mode = copy ? "copy" : "move";
+      const delta = to - from;
+      if (commit) {
+        if (source !== selection) activate();
+        return place(source, delta, mode);
+      }
+      const plan = placeSelection(root, rows, source.items, delta, mode, false);
+      setTarget({ items: shiftSelection(source, delta).items, invalid: !!plan.issue });
+    }
+    return <PhraseLane row={row} lane={lane} active={active}
+      placing={!!placing} onOpen={slot => open(row, slot)}
+      targets={targets} invalid={!!target?.invalid}
+      onDrag={drag} clearTarget={() => setTarget(undefined)} onSelect={(slot, event) => {
+        if (selection && placing) {
+          if (!active.size) return props.onIssue("phrases.selectTrack");
+          return place(selection, slot.barIndex - Math.min(...active), placing);
         }
-        lane.onSelect({ ctrlKey: false, shiftKey: false, metaKey: false });
+        const toggle = event.ctrlKey || event.metaKey;
+        if (!slot.noteCount && (toggle || event.shiftKey)) return;
+        activate();
         props.onSeek(slot.start);
-        select(slot.noteCount ? { key, bar: slot.barIndex } : undefined);
+        select(slot.noteCount ? selectPhrases(selection, { key, bar: slot.barIndex }, row, toggle, event.shiftKey) : undefined);
       }}/>;
   }
-  return { phraseMode, onPhraseMode: rows?.size ? onPhraseMode : undefined, renderPhraseLane, toolbar,
-    selectedBlock: block?.noteCount ? block : undefined };
+  return { phraseMode, onPhraseMode: rows.size ? onPhraseMode : undefined, renderPhraseLane, toolbar,
+    selectedBlock: !multiple && selection?.items[0].key === selectedKey ? block : undefined };
 }
 
 const NoteShape = memo(function NoteShape({ block }: { block: PhraseBlock }) {
@@ -165,18 +218,21 @@ const NoteShape = memo(function NoteShape({ block }: { block: PhraseBlock }) {
   </svg>;
 });
 
-function PhraseLane({ row, lane, active, onPlace, onSelect }: {
-  row: Row; lane: PhraseLaneProps; active?: Selection;
-  onPlace: Place; onSelect: (block: PhraseBlock) => void;
+function PhraseLane({ row, lane, active, targets, invalid, placing, onOpen, onDrag, clearTarget, onSelect }: {
+  row: Row; lane: PhraseLaneProps; active: Set<number>; targets: Set<number>; invalid: boolean; placing: boolean;
+  onOpen: (slot: PhraseBlock) => void;
+  onDrag: (to: Destination, commit: boolean) => void; clearTarget: () => void;
+  onSelect: (block: PhraseBlock, event: MouseEvent<HTMLButtonElement>) => void;
 }) {
   const { blocks, track } = row;
   const bars = track.bars ?? 2;
   const drag = useRef<{ x: number; pointer: number; from: number; moving: boolean } | undefined>(undefined);
   const suppressClick = useRef(false);
-  const [hover, setHover] = useState<{ bar: number; copy: boolean; invalid: boolean }>();
+  const hover = useRef<Destination | undefined>(undefined);
   function clear() {
     drag.current = undefined;
-    setHover(undefined);
+    hover.current = undefined;
+    clearTarget();
   }
   function target(event: PointerEvent<HTMLButtonElement>) {
     const held = drag.current;
@@ -189,54 +245,54 @@ function PhraseLane({ row, lane, active, onPlace, onSelect }: {
     const bar = held.from + Math.round(dx / slotWidth) * bars;
     if (event.clientY < bounds.top - 8 || event.clientY > bounds.bottom + 8 ||
         bar < 0 || bar / bars >= blocks.length || bar === held.from) return;
-    return { bar, copy: event.metaKey || event.ctrlKey };
+    return { from: held.from, to: bar, copy: event.metaKey || event.ctrlKey };
   }
   return <>{blocks.map(block => {
     const { barIndex: bar, noteCount } = block;
-    const selected = active?.bar === bar;
+    const selected = active.has(bar);
     const label = t(noteCount ? "phrases.notes" : "phrases.empty", lane.layer.name, position(bar, bars), noteCount);
     return <button type="button" key={bar} className="phrase-block" data-bar={bar + 1}
-      data-empty={!noteCount || undefined} data-place={active?.copying && !noteCount || undefined}
-      data-target={hover?.bar === bar ? (hover.invalid ? "invalid" : "valid") : undefined}
+      data-empty={!noteCount || undefined} data-place={!!active.size && placing && !noteCount || undefined}
+      data-target={targets.has(bar) ? (invalid ? "invalid" : "valid") : undefined}
       data-protected={!!block.issue || undefined}
       style={{ left: `${block.start / lane.duration * 100}%`, width: `${(block.end - block.start) / lane.duration * 100}%` }}
       aria-label={label} aria-pressed={selected}
-      title={block.issue ? label + " · " + t(block.issue) : label}
+      title={label + " · " + t(block.issue ?? (noteCount ? "phrases.tip" : "phrases.newHint"))}
       onPointerDown={event => {
         suppressClick.current = false;
-        if (event.button !== 0 || !event.isPrimary || !noteCount || block.issue || active?.copying) return;
+        if (event.button !== 0 || !event.isPrimary || !noteCount || block.issue || placing) return;
         drag.current = { pointer: event.pointerId, x: event.clientX, from: bar, moving: false };
         event.currentTarget.setPointerCapture(event.pointerId);
       }}
       onPointerMove={event => {
         const to = target(event);
         if (!to) {
-          if (hover) setHover(undefined);
+          if (hover.current) {
+            hover.current = undefined;
+            clearTarget();
+          }
           return;
         }
-        if (hover?.bar === to.bar && hover.copy === to.copy) return;
-        const plan = planPhraseBlock(track, bar, to.bar, to.copy ? "copy" : "move");
-        setHover({ ...to, invalid: !!plan.issue });
+        if (hover.current?.to === to.to && hover.current.copy === to.copy) return;
+        hover.current = to;
+        onDrag(to, false);
       }}
       onPointerUp={event => {
         if (event.pointerId !== drag.current?.pointer) return;
         const to = target(event);
         suppressClick.current = !!drag.current?.moving;
         clear();
-        if (to) {
-          lane.onSelect({ ctrlKey: false, shiftKey: false, metaKey: false });
-          onPlace(row, bar, to.bar, to.copy);
-        }
+        if (to) onDrag(to, true);
       }}
       onPointerCancel={clear} onLostPointerCapture={clear}
       onClick={event => {
         event.stopPropagation();
         if (event.detail && suppressClick.current) return;
-        onSelect(block);
+        onSelect(block, event);
       }}
       onDoubleClick={event => {
         event.stopPropagation();
-        if (!suppressClick.current && !active?.copying && noteCount) lane.onOpenNotes(block.beat);
+        if (!suppressClick.current && !placing && !event.ctrlKey && !event.metaKey && !event.shiftKey) onOpen(block);
       }}
       onKeyDown={event => {
         if (event.key === "Escape" && drag.current) {
@@ -247,9 +303,9 @@ function PhraseLane({ row, lane, active, onPlace, onSelect }: {
           event.preventDefault();
           const sibling = event.key === "ArrowLeft" ? event.currentTarget.previousElementSibling : event.currentTarget.nextElementSibling;
           if (sibling instanceof HTMLButtonElement) sibling.focus();
-        } else if (event.key === "Enter" && noteCount && !active?.copying) {
+        } else if (event.key === "Enter" && !placing) {
           event.preventDefault();
-          lane.onOpenNotes(block.beat);
+          onOpen(block);
         }
       }}>
       {!!noteCount && <NoteShape block={block}/>}

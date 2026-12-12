@@ -25,7 +25,8 @@ import {
   type SampleRegion,
 } from "./instruments";
 import { useTrackViewport, type TrackTimeline } from "./useTrackViewport";
-import { trackBeatWindows, placedSpan, canExtendScore } from "./trackGridTime";
+import { trackBeatWindows, placedSpan, canExtendScore, gridBarNumber } from "./trackGridTime";
+import type { TimeRange } from "./playerPlayback";
 import { scoreTimeAtBeat } from "./noteEditing";
 import "./notes-workspace.css";
 import type { PlayerInput, Project } from "./model";
@@ -71,6 +72,7 @@ type GridProps = GridActions & {
   onReturnToTrack: () => void;
   layer: PlayerInput;
   initialBeat: number;
+  emptySlot?: TimeRange;
   timeline: TrackTimeline;
   follow: boolean;
   onSeekTime: (time: number) => void;
@@ -341,6 +343,9 @@ function NoteGrid(props: PhraseGridProps) {
           cycle: w.cycle,
           key: w.cycle + ":" + beat,
           window: w,
+          barNumber: gridBarNumber(w, beat, props.timeline.bpm),
+          inSlot: props.emptySlot && span.left >= props.emptySlot.start - 1e-8 &&
+            span.left < props.emptySlot.end - 1e-8,
         });
     }
     return cells;
@@ -635,11 +640,11 @@ function NoteGrid(props: PhraseGridProps) {
                     : varyVelocity && <><br />{t("grid.copyVaryHint")}</>}
                 </p>
               </>}
-              {instrument && canExtendScore(layer) && <Button variant="outline" onClick={() => {
+              {instrument && !props.emptySlot && canExtendScore(layer) && <Button variant="outline" onClick={() => {
                 const bars = Math.floor(secondsToBeats(layer.player.duration, score.bpm) / 4 + 1e-7);
                 onWrite(score.notes, (bars + 1) * 4);
               }}>{t("grid.extendBar")}</Button>}
-              <ScoreTools project={project} layer={layer} inst={instrument}
+              <ScoreTools project={project} layer={props.emptySlot ? project.inputs.find(l => l.id === layer.id)! : layer} inst={instrument}
                 onVoice={props.onSelectVoice} onChange={props.onProject} />
               <details className="grid-tools">
                 <summary>{t("tree.operationHelp")}</summary>
@@ -648,6 +653,9 @@ function NoteGrid(props: PhraseGridProps) {
             </PopoverContent>
           </Popover>
         </div>
+        {props.emptySlot && <span className="grid-first-note" role="status">
+          {t("phrases.firstNote", Number(props.emptySlot.start.toFixed(3)), Number(props.emptySlot.end.toFixed(3)))}
+        </span>}
       </div>
       {instrument && (
         <div className="track-grid-body">
@@ -711,9 +719,9 @@ function NoteGrid(props: PhraseGridProps) {
                 </>}
               </div>
               <div className="grid-time-scale">
-                {bars.map(({ beat, cycle, key, window: w }) => {
+                {bars.map(({ beat, cycle, key, window: w, barNumber }) => {
                   const span = placedSpan(w, beat, 4);
-                  const label = t("grid.barTime", beat / 4 + 1, Number((w.origin + beat * w.secondsPerBeat).toFixed(2)));
+                  const label = t("grid.barTime", barNumber, Number((w.origin + beat * w.secondsPerBeat).toFixed(2)));
                   return (
                     span && (
                       <button
@@ -730,7 +738,7 @@ function NoteGrid(props: PhraseGridProps) {
                         }}
                         style={styleSpan(span)}
                       >
-                        {span.width * scale >= 108 ? label : span.width * scale >= 22 ? beat / 4 + 1 : ""}
+                        {span.width * scale >= 108 ? label : span.width * scale >= 22 ? barNumber : ""}
                       </button>
                     )
                   );
@@ -740,6 +748,7 @@ function NoteGrid(props: PhraseGridProps) {
                     key={cell.key}
                     type="button"
                     className="grid-tick"
+                    data-empty-slot={cell.inSlot || undefined}
                     style={styleSpan(cell)}
                     aria-label={t("grid.seek", cell.beat + 1)}
                     onClick={() => {
@@ -799,6 +808,7 @@ function NoteGrid(props: PhraseGridProps) {
                       <button
                         type="button"
                         key={cell.key}
+                        data-empty-slot={cell.inSlot || undefined}
                         className={
                           "grid-cell" +
                           (cell.beat % 4 === 0 ? " bar-start" : Number.isInteger(cell.beat) ? " beat-start" : "")
@@ -807,7 +817,7 @@ function NoteGrid(props: PhraseGridProps) {
                         aria-label={t(
                           "phrase.cell",
                           name,
-                          1 + Math.floor(cell.beat / 4),
+                          cell.barNumber,
                           1 + (cell.beat % 4),
                         )}
                         disabled={

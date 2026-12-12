@@ -1,0 +1,25 @@
+[
+  {
+    "op": "add",
+    "layer": {
+      "id": "confirm-low",
+      "name": "C5",
+      "start": 0,
+      "duration": 0.24,
+      "gain": 0.22,
+      "player": { "type": "synth", "wave": "sine", "frequency": 523.25, "endFrequency": 523.25, "release": 0.12 }
+    }
+  },
+  {
+    "op": "add",
+    "layer": {
+      "id": "confirm-high",
+      "name": "G5",
+      "start": 0.12,
+      "duration": 0.38,
+      "gain": 0.18,
+      "player": { "type": "synth", "wave": "sine", "frequency": 783.99, "endFrequency": 783.99, "release": 0.24 }
+    }
+  },
+  { "op": "project", "patch": { "duration": 0.5 } }
+]

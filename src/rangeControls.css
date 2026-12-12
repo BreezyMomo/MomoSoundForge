@@ -82,5 +82,18 @@
     margin-block: 12px 0;
   }
   .export-range-help > summary { cursor: pointer; }
-  .export-range-help > p { margin-block-start: 6px; }
+  .export-range-help > p { margin-block-start: 6px; overflow-wrap: anywhere; }
+  .export-filenames {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 20px;
+    color: var(--ui-muted);
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+  .export-filenames bdi {
+    margin-inline-start: 3px;
+    color: var(--ui-text);
+    user-select: text;
+  }
 }

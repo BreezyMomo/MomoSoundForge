@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { adjustLoopBoundary, parameterPreviewId, playbackPosition, shouldLoopPlayback, timeAtPointer } from "../src/playback";
+import { adjustLoopBoundary, exportPreviewId, isExportPreview, parameterPreviewId, playbackPosition, shouldLoopPlayback, timeAtPointer } from "../src/playback";
 describe("playback position and seeking", () => {
+  it("loops the finished loop and plays the full export once, independently of the transport", () => {
+    for (const loop of [false, true]) {
+      expect(shouldLoopPlayback(exportPreviewId(true), loop)).toBe(true);
+      expect(shouldLoopPlayback(exportPreviewId(false), loop)).toBe(false);
+      expect(isExportPreview(exportPreviewId(loop))).toBe(true);
+    }
+    expect(isExportPreview("main")).toBe(false);
+    expect(isExportPreview(null)).toBe(false);
+  });
   it("plays notes and instrument comparisons once with either work loop setting", () => {
     for (const enabled of [false, true]) {
       expect(shouldLoopPlayback("main", enabled)).toBe(enabled);

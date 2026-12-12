@@ -17,10 +17,12 @@ import { writePhrase } from './phraseEditing';
 import { phraseAtCue, phraseTimes, type PhrasePosition } from "./phraseAudition";
 import { auditionExcerpt, editAuditionWindow, listenToTrack, trackInMix, type AuditionWindow } from "./editAudition";
 import type { TimeRange } from "./playerPlayback";
-import { parameterPreviewId, shouldLoopPlayback } from './playback';
+import { exportPreviewId, isExportPreview, parameterPreviewId, shouldLoopPlayback } from './playback';
 import { setAutoAuditionPreference, useAutoAuditionPreference } from './autoAuditionPreference';
 import { AutoAuditionToggle } from './AutoAuditionToggle';
 import { useParameterAudition } from './useParameterAudition';
+import { exportFilename, packExportPair } from "./exportPair";
+import type { EmptyPhraseDraft } from "./phraseBlocks";
 import { usePhraseArrangement } from "./PhraseArrangement";
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
 import { Button, Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, WorkbenchNumberInput } from "@momo/workbench/react";
@@ -70,6 +72,8 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AudioLines,
+  Maximize2,
+  Minimize2,
   Film,
   Play,
   Square,
@@ -132,6 +136,7 @@ import {
   contentRange,
   type ExportResult,
   audioResult,
+  loopDurationSeconds,
   makeLoop,
   seamPreview,
   type ExportSettings,
@@ -232,7 +237,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [noteInspector, setNoteInspector] = useState<HTMLDivElement | null>(null);
   const [inspectorVisible, setInspectorVisible] = useState(false);
   const trackPitchViews = useRef(new Map<string,TrackPitchView>());
-  const [gridLocation, setGridLocation] = useState({key: "", beat: 0, revision: 0});
+  const [focused, setFocused] = useState(false);
+  const [gridLocation, setGridLocation] = useState<{
+    key: string; beat: number; revision: number; draft?: EmptyPhraseDraft;
+  }>({key: "", beat: 0, revision: 0});
   const rememberPitchView = useCallback((view: TrackPitchView) => {
     trackPitchViews.current.set(gridLocation.key,view);
   }, [gridLocation.key]);
@@ -506,6 +514,13 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         : h,
     );
   }, [stop]);
+  function showSidePanel(id: "inspector" | "variants" | "video") {
+    if (!manager.current) flushSync(() => setFocused(false));
+    const dock = manager.current;
+    if (!dock) return;
+    if (id === "video" && !dock.has(id)) dock.control([{ action: "preset", preset: id }]);
+    else dock.show(id);
+  }
   const ai = useAIEditor({
     project: history.project,
     ready,
@@ -518,7 +533,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setSelected("");
       setVariations(items);
       setVariationBase(base);
-      manager.current?.show("variants");
+      showSidePanel("variants");
     },
     commit: (expected, next) => {
       if (rootCurrent.current !== expected) throw Error("ai.stale");
@@ -891,6 +906,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     : playing?.startsWith("phrase-preview-")
       ? phrasePlaybackStart.current + progress * playbackDuration.current : cue;
   const timelineDuration = history.project.duration;
+  const region = history.project.loopRegion;
+  const loopSeconds = region && loopDurationSeconds(region);
   const layerTimelineDuration = timelineScope.project.duration;
   const layerTimelineCue = timeAtPath(history.project, timelineScope.path, transportCue) ?? -1;
   const selectedScopeCue = timeAtPath(history.project, context.path, cue) ?? 0;
@@ -1010,6 +1027,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         return;
       }
       if (typing) return;
+      if (focused && e.key === "Escape") {
+        e.preventDefault();
+        setFocused(false);
+        return;
+      }
       if (e.code === "Space") {
         if (target.closest('button, [role="button"], summary')) return;
         e.preventDefault();
@@ -1024,6 +1046,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     window.addEventListener("keydown", listener);
     return () => window.removeEventListener("keydown", listener);
   }, [
+    focused,
     save,
     result,
     auditionResult,
@@ -1036,6 +1059,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   ]);
   const selectedLayer = project.inputs.find((l) => l.id === selected);
   const expandedTrack = selectedLayer?.player.score && gridLocation.key === nodeKey({path:context.path,id:selected}) ? gridLocation.key : "";
+  const emptyDraft = expandedTrack && gridLocation.draft?.base === history.project ? gridLocation.draft : undefined;
+  useEffect(() => {
+    if (gridLocation.draft && !emptyDraft)
+      setGridLocation(previous => ({ ...previous, draft: undefined }));
+  }, [gridLocation.draft, emptyDraft]);
   const inspectingNote = !!expandedTrack && !!selectedLayer?.player.score?.notes.some(n => n.id === selectedNote);
   const tempo = projectTempo(history.project);
   const arrangement = !!expandedTrack || (tempo !== undefined && history.project.inputs.length > 1);
@@ -1245,7 +1273,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         const next = createTrack(rootCurrent.current, path, action, t('add.groupName'));
         editRoot(() => next.root);
         setEditPath(path); setSelected(next.id); setSelection([next.id]);
-        manager.current?.show('inspector');
+        showSidePanel("inspector");
       } catch (error) { flash(error instanceof Error ? error.message : 'error.project'); }
       return;
     }
@@ -1253,14 +1281,14 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     if (action === 'audio') sampleInput.current?.click();
     else compositionInput.current?.click();
   }
-  function expandTrack(address: NodeAddress, beat = 0) {
+  function expandTrack(address: NodeAddress, beat = 0, draft?: EmptyPhraseDraft) {
     setSelectedNote("");
     if (timelineScope.path.some((id,i)=>id!==address.path[i])) setTimelinePath(address.path);
     else for (let i=timelineScope.path.length;i<address.path.length;i++) {
       const group = nodeParent(rootCurrent.current,address.path.slice(0,i)).inputs.find(l=>l.id===address.path[i]);
       if (group && needsSourceTimeline(group)) {setTimelinePath(address.path);break;}
     }
-    setGridLocation(previous => ({key: nodeKey(address), beat, revision: previous.revision + 1}));
+    setGridLocation(previous => ({key: nodeKey(address), beat, revision: previous.revision + 1, draft}));
     manager.current?.show("editor");
   }
   function openNoteGrid(address: NodeAddress, beat?: number) {
@@ -1343,7 +1371,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     editRoot(() => next);
     setEditPath(path); setSelected(layer.id); setSelection([layer.id]); setSelectedNote("");
     if (effect) setGridLocation(previous => ({...previous, key:""}));
-    manager.current?.show(effect ? "inspector" : "editor");
+    if (effect) showSidePanel("inspector");
+    else manager.current?.show("editor");
     flash("status.compositionImported", child.name);
   }
   useEffect(() => {
@@ -1372,7 +1401,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     if (key !== "name" && key !== "locked")
       auditionAfterEdit({
         address: { path: context.path, id: selected },
-        isolated: !["start", "gain", "pan", "muted", "solo"].includes(key),
+        isolated: controlKey !== "track-gain" && !["start", "gain", "pan", "muted", "solo"].includes(key),
       });
   };
   const changeProject = (
@@ -1405,7 +1434,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     const l = makeLayer({ name: t("layer.new") });
     edit((p) => ({ ...p, inputs: [...p.inputs, l] }));
     setSelected(l.id);
-    manager.current?.show("inspector");
+    showSidePanel("inspector");
   };
   const duplicate = () => {
     const inputs = resolveControls(project).inputs.filter((l) =>
@@ -1536,12 +1565,25 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       if (version === outputVersion.current) setExportOutput(output);
       download(
         bytes,
-        `${safeFilename(exportSettings.prefix || history.project.name)}_01.${exportSettings.format}`,
+        exportFilename(history.project, exportSettings),
         AUDIO_MIME[exportSettings.format],
       );
-      flash("status.exported");
+      flash("status.exported", exportSettings.format.toUpperCase());
     } catch {
       flash("error.encode");
+    } finally {
+      setIoBusy(false);
+    }
+  }
+  async function exportPair() {
+    if (ioBusy || !history.project.loopRegion) return;
+    setIoBusy(true);
+    try {
+      const { bytes, filename } = await packExportPair(history.project, exportSettings, encodedOutput);
+      download(bytes, filename, "application/zip");
+      flash("status.exportedPair");
+    } catch (error) {
+      flash(error instanceof Error && error.message === "error.renderBudget" ? error.message : "error.encode");
     } finally {
       setIoBusy(false);
     }
@@ -1569,7 +1611,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       }
       if (version === outputVersion.current) setExportOutput(preview);
       return preview;
-    }, "export-preview");
+    }, exportPreviewId(exportSettings.loopOnly && !!history.project.loopRegion));
   };
   const auditionLoop = (seam = false) => {
     const id = seam ? "loop-seam" : "loop-region";
@@ -1851,6 +1893,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const blockPreviewId = "phrase-preview-block";
   const previewingBlock = playing === blockPreviewId || pendingPlayback === blockPreviewId;
   const autoPreviewing = playing === parameterPreviewId || pendingPlayback === parameterPreviewId || previewingBlock;
+  const playLabel = t(playing === "main" ? "action.pause" : autoPreviewing || pendingPlayback === "main" ? "action.stop" : "music.playWork");
   const timelineTempo = projectTempo(timelineScope.project);
   const workTime = (root: Project, seconds: number) =>
     clamp(timeFromPath(root, timelineScope.path, seconds, cue), 0, root.duration);
@@ -1868,6 +1911,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setGridLocation(previous => ({ ...previous, key: "" }));
     },
     onStop: stop, onOpenNotes: openNoteGrid, onIssue: flash,
+    onOpenEmpty: (address, draft, start) => {
+      treeSelect(address);
+      updateCue(workTime(draft.base, start));
+      expandTrack(address, draft.beat, draft);
+    },
     onSeek: seconds => updateCue(workTime(history.project, seconds)),
     onPlay: block => {
       if (!auditionResult) return;
@@ -1899,6 +1947,15 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         {!auditionResult ? waveStatus : t(listeningBefore ? "tree.waveBeforeShort" : "tree.waveAfterShort")}
       </span>
     </div>
+  );
+  const focusToggle = (
+    <Button variant={focused ? "secondary" : "outline"} size="sm" className="focus-toggle"
+      title={t(focused ? "layout.exitFocusHint" : "layout.enterFocusHint")}
+      aria-label={t(focused ? "layout.exitFocus" : "layout.arrangeFocus")}
+      aria-pressed={focused} onClick={() => setFocused(value => !value)}>
+      {focused ? <Minimize2 size={15}/> : <Maximize2 size={15}/>}
+      <span>{t(focused ? "layout.exitFocus" : "layout.arrangeFocus")}</span>
+    </Button>
   );
   const addMenu = (
     <AddSoundMenu disabled={ioBusy || !ready || timelineScope.project.inputs.length >= 16}
@@ -1962,16 +2019,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             )}
           </span>
           <div className="project-action-buttons">
+            {!focused && !expandedTrack && focusToggle}
             <Button
               variant="outline"
               aria-label={t("video.title")}
               title={t("video.title")}
-              onClick={() => {
-                const dock = manager.current;
-                if (!dock) return;
-                if (dock.has("video")) dock.show("video");
-                else dock.control([{ action: "preset", preset: "video" }]);
-              }}
+              onClick={() => showSidePanel("video")}
             >
               <Film size={15} aria-hidden="true" /><span>{t("video.title")}</span>
             </Button>
@@ -1982,6 +2035,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       <div className="transport" role="group" aria-label={t("music.workPlayback")}>
         <button
           className="primary play-button momo-button"
+          title={playLabel}
           data-variant="primary"
           disabled={!auditionResult && !autoPreviewing && playing !== "main" && pendingPlayback !== "main"}
           onClick={() => {
@@ -1992,7 +2046,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           {playing === "main" ? <Pause size={16} fill="currentColor" />
             : autoPreviewing || pendingPlayback === "main" ? <Square size={16} fill="currentColor" />
             : <Play size={16} fill="currentColor" />}
-          {t(playing === "main" ? "action.pause" : autoPreviewing || pendingPlayback === "main" ? "action.stop" : "music.playWork")}
+          {playLabel}
         </button>
         <button
           className="icon-button"
@@ -2003,14 +2057,26 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         >
           <SkipBack size={16} />
         </button>
-        <label className="check-field">
-          <input
-            type="checkbox"
-            checked={loop}
-            onChange={(e) => setLoop(e.target.checked)}
-          />
-          {t("editor.loop")}
-        </label>
+        {loopSeconds !== undefined ? (
+          <div className="version-switch" role="group" aria-label={t("transport.version")}>
+            {[true, false].map(value => {
+              const seconds = Number((value ? loopSeconds : timelineDuration).toFixed(3));
+              const label = t(value ? "transport.loopVersion" : "transport.fullVersion", seconds);
+              return <Button key={String(value)} size="sm" variant={loop === value ? "secondary" : "ghost"}
+                aria-pressed={loop === value} title={t(value ? "transport.loopHint" : "transport.fullHint", seconds)}
+                onClick={() => {
+                  if (loop === value) return;
+                  if (playing !== "main" && pendingPlayback !== "main") stop();
+                  setLoop(value);
+                }}>{label}</Button>;
+            })}
+          </div>
+        ) : (
+          <label className="check-field">
+            <input type="checkbox" checked={loop} onChange={e => setLoop(e.target.checked)} />
+            {t("editor.loop")}
+          </label>
+        )}
         <AutoAuditionToggle enabled={autoAudition} onChange={setAutoAuditionPreference} />
         <span className="transport-spacer" />
         {tempo !== undefined && <label className="work-tempo">
@@ -2125,6 +2191,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       {!inlineArrangement && <div className="layers-heading">{trackTitle}{addMenu}</div>}
       <TreeTimeline
         trackHeight={trackHeight}
+        focused={focused}
         bpm={timelineTempo}
         phraseMode={phrases.phraseMode}
         renderPhraseLane={phrases.renderPhraseLane}
@@ -2138,7 +2205,10 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             onPhraseMode={phrases.onPhraseMode}
             trackHeight={trackHeight}
             onTrackHeight={setTrackHeight}
-            arrangementTools={inlineArrangement ? addMenu : undefined}
+            arrangementTools={inlineArrangement || expandedTrack ? <>
+              {expandedTrack && !focused && focusToggle}
+              {inlineArrangement && addMenu}
+            </> : undefined}
             path={context.path}
             ids={selectedIds}
             canResetCrop={
@@ -2282,7 +2352,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onDeleteNode={removeNode}
         onPatch={(address, patch) => {
           editRoot(root => editNode(root, address, patch), patch.gain === undefined ? "" : `track-gain:${nodeKey(address)}`);
-          if (patch.gain !== undefined || patch.muted !== undefined || patch.solo !== undefined) auditionAfterEdit({ address });
+          if (patch.gain !== undefined || patch.automation?.gain || patch.muted !== undefined || patch.solo !== undefined)
+            auditionAfterEdit({ address });
         }}
         onTiming={(address, patch, editDuration) =>
           editRoot((root) => {
@@ -2308,7 +2379,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onCollapseNotes={()=>{stop();setGridLocation(previous=>({...previous,key:""}));}}
         renderNotes={(timeline) => selectedLayer?.player.score && (
           <PhraseGrid key={gridLocation.key + ":" + gridLocation.revision}
-                layer={selectedLayer} timeline={timeline}
+                layer={emptyDraft?.layer ?? selectedLayer}
+                timeline={emptyDraft ? { ...timeline, placement: emptyDraft.layer } : timeline}
+                emptySlot={emptyDraft?.range}
                 pitchView={trackPitchViews.current.get(gridLocation.key)}
                 rememberPitchView={rememberPitchView}
                 initialBeat={gridLocation.beat}
@@ -2316,11 +2389,23 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 onSeekTime={time=>{beginSeek();endSeek(timeFromPath(history.project,timelineScope.path,time,cue));}}
                 selectedNote={selectedNote} onSelectNote={setSelectedNote}
                 inspectorHost={noteInspector} inspectorVisible={inspectorVisible}
-                onShowInspector={() => manager.current?.show("inspector")}
+                onShowInspector={() => showSidePanel("inspector")}
                 onReturnToTrack={() => {setSelectedNote(""); manager.current?.show("editor");}}
                 project={project} onProject={next=>edit(()=>next)}
                 onChoose={(voiceId,editInitial,phrase)=>chooseNoteVoice({path:context.path,id:selectedLayer.id},voiceId,editInitial,phrase)}
-                onWrite={(notes,endBeat)=>{if(selectedLayer)edit(p=>writePhrase(p,selectedLayer.id,notes,endBeat));}}
+                onWrite={(notes, endBeat) => {
+                  if (!emptyDraft) return edit(p => writePhrase(p, selectedLayer.id, notes, endBeat));
+                  if (emptyDraft.base !== rootCurrent.current) return flash("error.scopeChanged");
+                  try {
+                    const next = emptyDraft.apply(notes, endBeat);
+                    if (next === emptyDraft.base) return;
+                    assertProjectLimits(next);
+                    assertRenderBudget(next);
+                    editRoot(root => root === emptyDraft.base ? next : root);
+                  } catch (error) {
+                    flash(error instanceof Error ? error.message : "error.project");
+                  }
+                }}
                 onAudition={note=>previewNote({path:context.path,id:selected},note)}
                 onNoteParameterEdit={note => auditionAfterEdit({ address: { path: context.path, id: selected }, note })}
           />
@@ -2513,7 +2598,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </button>
         </div>
         <div className="header-right">
-          <div ref={menu} className="layout-menu" />
+          <div ref={menu} className="layout-menu" hidden={focused} />
+          {focused && focusToggle}
           <AppearancePreferences />
           <LanguagePreferences />
           <AITools project={history.project} {...ai} />
@@ -2638,6 +2724,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           menuHost={menu}
           managerRef={manager}
           noteFocus={arrangement}
+          focused={focused}
           onInspectorVisibility={setInspectorVisible}
           onMessage={(message) => flash(message)}
         />
@@ -2732,9 +2819,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         settings={exportSettings}
         onSettings={(settings) => {
           stop();
+          if (history.project.loopRegion) setLoop(settings.loopOnly);
           setExportSettings(settings);
         }}
+        previewing={isExportPreview(playing) || isExportPreview(pendingPlayback)}
         onPreview={auditionExport}
+        onExportPair={() => void exportPair()}
         onExport={() => void exportCurrent()}
         onExportPack={() => void exportPack()}
         encodingStatus={encodingStatus}
@@ -2745,8 +2835,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         preparationError={exportPreparationError}
         onClose={() => {
           if (
-            activePlaybackRef.current === "export-preview" ||
-            pendingPlaybackRef.current === "export-preview"
+            isExportPreview(activePlaybackRef.current) ||
+            isExportPreview(pendingPlaybackRef.current)
           )
             stop();
           setExportOpen(false);

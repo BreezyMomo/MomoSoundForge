@@ -21,15 +21,17 @@ import {
 } from "@momo/workbench/react";
 import type { ReactNode, Ref } from "react";
 import { useEffect, useRef, useState } from "react";
-import { Copy, Trash2, SlidersHorizontal, Ellipsis, Play, X } from "lucide-react";
+import { Activity, ChevronDown, Copy, Trash2, SlidersHorizontal, Ellipsis, Play, X } from "lucide-react";
 import type { PlayerInput, Project } from "./model";
 import { t } from "./i18n";
 import { AutomationEditor } from "./AuthoringTools";
+import { gainCurvePeak, gainScaleLimit, scaleGainCurve } from "./automationGain";
 import {
   PARAMS,
   boundControl,
   resolveControls,
   type Parameter,
+  type Automation,
   type AutomationKey,
 } from "./advanced";
 import { InspectorSection, useInspectorTab, type InspectorTab } from "./InspectorSection";
@@ -40,6 +42,70 @@ import { isFoleyScene } from "./foleyParameters";
 import { rodSwingParameterKey } from "./rodSwing";
 import { rodSwingControls, WaterAndFoleyControls } from "./NativeEffectControls";
 import "./inspector.css";
+
+function peakPercent(automation: Automation) {
+  const percent = gainCurvePeak(automation) * 100;
+  return percent > 0 && percent < 0.1 ? "<0.1" : Number(percent.toFixed(1));
+}
+
+/** A relative edit starts at 100% each time. Outside the popover show the
+ * stored maximum so the readout remains meaningful after undo and reload. */
+export function GainCurveControl({ name, automation, compact = false, onChange }: {
+  name: string;
+  automation: Automation;
+  compact?: boolean;
+  onChange: (next: Automation) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [percent, setPercent] = useState(100);
+  const peak = peakPercent(automation);
+  const label = t("track.curveTrigger", name, peak);
+  const limit = gainScaleLimit(automation);
+  const next = scaleGainCurve(automation, percent);
+  // Discard a pending relative edit if its source was replaced or undone.
+  useEffect(() => setOpen(false), [automation]);
+  return <Popover open={open} onOpenChange={value => {
+    if (value) setPercent(100);
+    setOpen(value);
+  }}>
+    <PopoverTrigger className={`gain-curve-trigger ${compact ? "is-compact" : ""}`}
+      title={label} aria-label={label} aria-description={t("pro.curveControlled")}>
+      <Activity size={13} aria-hidden="true" />
+      <span>{t(compact ? "track.curve" : "track.curveGain")}</span>
+      <strong>{peak}%</strong>
+      <ChevronDown size={12} aria-hidden="true" />
+    </PopoverTrigger>
+    <PopoverContent align="start" className="layer-tool-popover gain-curve-popover">
+      <div className="layer-tool-heading">
+        <PopoverTitle>{t("track.curveTitle", name)}</PopoverTitle>
+        <Button variant="ghost" size="icon-sm" aria-label={t("action.close")} onClick={() => setOpen(false)}><X size={14} /></Button>
+      </div>
+      {peak === 0 ? <p className="field-help">{t("track.curveSilent")}</p> : <>
+        <Range label={t("track.curveRelative")} value={percent} min={1} max={limit} step={0.1}
+          unit="%" onChange={setPercent} />
+        <div className="gain-curve-presets">
+          {([90, 100, 110] as const).map(value =>
+            <Button key={value} size="sm" variant={percent === value ? "secondary" : "outline"}
+              aria-pressed={percent === value} disabled={value > limit} onClick={() => setPercent(value)}>
+              {t(value === 90 ? "track.curveLower" : value === 110 ? "track.curveHigher" : "track.curveOriginal")}
+            </Button>)}
+        </div>
+        <div className="gain-curve-summary">
+          <strong>{t("track.curveBeforeAfter", peak, peakPercent(next))}</strong>
+          <p className="field-help">{t("track.curveExplanation", PARAMS.gain[1] * 100)}</p>
+        </div>
+        <div className="gain-curve-actions">
+          <Button variant="outline" size="sm" onClick={() => setOpen(false)}>{t("action.cancel")}</Button>
+          <Button size="sm" disabled={next === automation} onClick={() => {
+            setOpen(false);
+            onChange(next);
+          }}>{t("action.apply")}</Button>
+        </div>
+      </>}
+    </PopoverContent>
+  </Popover>;
+}
+
 export function CommitText({
   value,
   onCommit,
@@ -143,6 +209,9 @@ export function Inspector({
   const range = (key: LayerField, label: string, min: number, max: number, step: number, unit = "") => {
     const driver = boundControl(project, layer.id, key);
     const curve = layer.automation?.[key as AutomationKey]?.length;
+    if (key === "gain" && !driver && layer.automation?.gain?.length)
+      return <GainCurveControl key={layer.id} name={layer.name} automation={layer.automation}
+        onChange={next => onChange("automation", next, "track-gain")} />;
     return (
       <div key={key} className="exposable-field">
         <Range label={t(label)} value={layerValue(effective, key) as number} exactValue={!!rodSwingParameterKey(key)}

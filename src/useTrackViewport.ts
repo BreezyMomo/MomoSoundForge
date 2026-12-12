@@ -4,6 +4,7 @@ import type { PlayerInput } from "./model";
 export type TrackTimeline = {
   viewport: RefObject<HTMLDivElement | null>;
   offset: number;
+  bpm?: number;
   duration: number;
   cue: number;
   onGuide: (time: number | null) => void;

@@ -11,6 +11,15 @@ export type BeatWindow = {
   secondsPerBeat: number;
 };
 
+/** Share bar numbers with the arrangement only when both grids actually align. */
+export function gridBarNumber(window: BeatWindow, beat: number, bpm?: number) {
+  const localBar = Math.floor(beat / 4) + 1;
+  if (!bpm || Math.abs(window.secondsPerBeat - 60 / bpm) > 1e-8) return localBar;
+  const offset = window.origin / (4 * window.secondsPerBeat);
+  const nearest = Math.round(offset);
+  return Math.abs(offset - nearest) < 1e-7 && localBar + nearest > 0 ? localBar + nearest : localBar;
+}
+
 export function canExtendScore(layer: PlayerInput) {
   return (
     !layer.reverse &&

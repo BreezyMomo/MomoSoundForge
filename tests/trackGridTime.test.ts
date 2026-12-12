@@ -3,6 +3,7 @@ import { emptyScore } from "../src/instruments";
 import { makeLayer } from "../src/model";
 import {
   nearestTrackOnset,
+  gridBarNumber,
   placedSpan,
   trackBeatWindows,
 } from "../src/trackGridTime";
@@ -17,6 +18,14 @@ const track = {
 };
 
 describe("instrument grid on the arrangement ruler", () => {
+  it("labels late entrances by the arrangement bar, keeping local bars for unaligned or reversed grids", () => {
+    const window = { origin: 16, secondsPerBeat: 0.5, cycle: 0, low: 0, high: 32 };
+    expect(gridBarNumber(window, 24, 120)).toBe(15);
+    expect(gridBarNumber(window, 27.5, 120)).toBe(15);
+    expect(gridBarNumber(window, 24, 90)).toBe(7);
+    expect(gridBarNumber({ ...window, origin: 16.5 }, 24, 120)).toBe(7);
+    expect(gridBarNumber({ ...window, secondsPerBeat: -0.5 }, 24, 120)).toBe(7);
+  });
   it("snaps in arrangement seconds to a neighbouring part on a different beat grid", () => {
     const score = {
       ...emptyScore(),

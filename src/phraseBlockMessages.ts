@@ -8,6 +8,6 @@ export const PHRASE_BLOCK_MESSAGES = {
   "phraseBlock.group": ["组合改变了播放时间或范围。请双击编辑原音符。", "The group changes playback timing or range. Double-click to edit the original notes."],
   "phraseBlock.controlled": ["组合控件正在调整起点。请双击编辑音符。", "A macro controls the start time. Double-click to edit notes."],
   "phraseBlock.before": ["目标位置早于组合起点。请选择后面的空位。", "The destination starts before the group. Choose a later position."],
-  "phraseBlock.limit": ["复制后会超过音符数量上限。请先减少音符。", "Copying would exceed the note limit. Remove some notes first."],
+  "phraseBlock.limit": ["音符数量会超过上限。请先减少音符。", "This would exceed the note limit. Remove some notes first."],
   "phraseBlock.range": ["乐句超出可编辑范围。请重新选择位置。", "The phrase lies outside the editable range. Choose another position."],
 } satisfies Record<string, [string, string]>;

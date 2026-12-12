@@ -30,6 +30,48 @@ it('runs outside the repository, renders deterministically and refuses to overwr
   expect(JSON.parse((await run('validate', '--input', 'a.soundforge')).stdout).valid).toBe(true);
 });
 
+it('runs the skill’s two-note example and reopens it as an editable project', async () => {
+  await copyFile('skills/momo-sound-forge/assets/confirmation.json', join(root, 'assets/confirmation.json'));
+  await run('new', '--name', 'Confirm', '--out', 'blank.soundforge');
+  await run('edit', '--input', 'blank.soundforge', '--operations', 'assets/confirmation.json', '--out', 'confirm.soundforge');
+  const work = await unpackProject(await readFile(join(root, 'confirm.soundforge')));
+  expect(work.inputs).toHaveLength(2);
+  expect(work.inputs.map(layer => layer.start)).toEqual([0, 0.12]);
+  expect(work.inputs[1].player.frequency).toBeGreaterThan(work.inputs[0].player.frequency);
+  const validation = await run('validate', '--input', 'confirm.soundforge');
+  expect(JSON.parse(validation.stdout)).toMatchObject({ valid: true, duration: 0.5 });
+  const preview = JSON.parse((await run('render', '--input', 'confirm.soundforge', '--out', 'confirm.wav')).stdout);
+  expect(preview.peak).toBeGreaterThan(0);
+  expect(preview.duration).toBeCloseTo(work.duration);
+});
+
+it('inspects timing and automation without changing the project, then uses the reported ID to edit a copy', async () => {
+  const loopRegion = { start: 0.1, end: 0.9, crossfade: 0.05 };
+  const automation = { gain: [{ time: 0, value: 0 }, { time: 1, value: 1 }], pan: [{ time: 0, value: 0.2 }, { time: 1, value: 0 }] };
+  await run('new', '--name', 'Loop', '--out', 'loop-start.soundforge');
+  await writeFile(join(root, 'setup.json'), JSON.stringify([
+    { op: 'project', patch: { duration: 1, loopRegion } },
+    { op: 'add', layer: { name: 'Pulse', automation } },
+  ]));
+  await run('edit', '--input', 'loop-start.soundforge', '--operations', 'setup.json', '--out', 'loop.soundforge');
+  const original = await readFile(join(root, 'loop.soundforge'));
+  const inspect = async file => JSON.parse((await run('inspect', '--input', file)).stdout);
+  const { project, instrumentIssues } = await inspect('loop.soundforge');
+  expect(instrumentIssues).toEqual([]);
+  expect(project.loopRegion).toEqual(loopRegion);
+  const [track] = project.inputs;
+  expect(track.automation).toEqual(automation);
+  const gain = track.automation.gain.map(point => ({ ...point, value: point.value * 0.9 }));
+  await writeFile(join(root, 'quiet.json'), JSON.stringify([
+    { op: 'patch', id: track.id, patch: { automation: { ...track.automation, gain } } },
+  ]));
+  await run('edit', '--input', 'loop.soundforge', '--operations', 'quiet.json', '--out', 'quieter.soundforge');
+  const next = (await inspect('quieter.soundforge')).project;
+  expect(next.inputs[0].automation).toEqual({ ...automation, gain });
+  expect(next.loopRegion).toEqual(loopRegion);
+  expect(await readFile(join(root, 'loop.soundforge'))).toEqual(original);
+});
+
 it('finds offline sounds by action and description, and renders a resource from its catalog ID', async () => {
   const sounds = async query => JSON.parse((await run('catalog', '--query', query)).stdout).sounds;
   const [coin] = await sounds('捡钱');
@@ -65,6 +107,12 @@ it('imports PCM with provenance and diagnoses uncovered instrument notes', async
   await run('instrument', '--manifest', 'instrument.json', '--out', 'instrument.soundforge');
   const result = JSON.parse((await run('validate', '--input', 'instrument.soundforge')).stdout);
   expect(result.instrumentIssues.some(i => i.noteId === 'n1')).toBe(true);
+  const inspection = JSON.parse((await run('inspect', '--input', 'instrument.soundforge')).stdout);
+  expect(inspection.instrumentIssues).toEqual(result.instrumentIssues);
+  expect(inspection.project.inputs[0].player.score.notes[0].midi).toBe(61);
+  const [metadata] = Object.values(inspection.project.assets);
+  expect(metadata.frames).toBeGreaterThan(0);
+  expect(metadata).not.toHaveProperty('channels');
 });
 
 it('builds every included original lesson recipe as a valid native project', async () => {

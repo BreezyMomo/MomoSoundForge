@@ -121,7 +121,7 @@ export function LayerToolbar({ handMode, onHandMode, groups, path, ids, bpm, phr
       {popover("help", t("tree.operationHelp"), <div className="layer-help-player">
         <p>{t("timeline.navigationHelp")}</p>
         {bpm && <p>{t("track.snapHelp")}</p>}
-        {phrases ? <p>{t("track.phrasesHelp")}</p> : <>
+        {phrases ? <><p>{t("track.phrasesHelp")}</p><p>{t("phrases.shortcuts")}</p></> : <>
           <p>{t(bpm ? "track.selectHelp" : "pro.selectHelp")}</p><p>{t("tree.deleteHelp")}</p>
           <p>{t("editor.stretchHelp")}</p><p>{t("editor.cropHelp")}</p>
         </>}

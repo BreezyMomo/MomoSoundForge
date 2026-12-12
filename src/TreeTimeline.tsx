@@ -2,6 +2,7 @@ import { useTimelineNavigation } from './useTimelineNavigation';
 import { inlineGroupPlacement, needsSourceTimeline, type TimeRange } from "./playerPlayback";
 import type { LayerPatch } from "./model";
 import { boundControl, PARAMS } from "./advanced";
+import { GainCurveControl } from "./Inspector";
 import { barSeconds } from "./barSnap";
 import { trackHues, trackTitle, type TrackHeight } from "./trackLayout";
 import { createPortal } from "react-dom";
@@ -63,18 +64,19 @@ export type PhraseLaneProps = {
 function TrackGain({ layer, parent, onChange }: {
   layer: PlayerInput;
   parent: Project;
-  onChange: (gain: number) => void;
+  onChange: (patch: LayerPatch) => void;
 }) {
   const [draft, setDraft] = useState<number | null>(null);
   const driver = boundControl(parent, layer.id, "gain");
-  const controlled = driver ? t("pro.controlled", driver.name)
-    : layer.automation?.gain?.length ? t("pro.curveControlled") : undefined;
-  if (controlled) {
-    const description = `${t("prop.volume")} · ${controlled}`;
+  if (driver) {
+    const description = `${t("prop.volume")} · ${t("pro.controlled", driver.name)}`;
     return <span className="track-gain track-gain-driven" title={description} role="img" aria-label={description}>
-      <Lock size={11} aria-hidden="true" /><span>{t(driver ? "track.macro" : "inspector.tab.automation")}</span>
+      <Lock size={11} aria-hidden="true" /><span>{t("track.macro")}</span>
     </span>;
   }
+  if (layer.automation?.gain?.length)
+    return <GainCurveControl compact name={layer.name} automation={layer.automation}
+      onChange={automation => onChange({ automation })} />;
 
   const label = t("track.volume", layer.name);
   const percent = Math.round(layer.gain * 100);
@@ -83,7 +85,7 @@ function TrackGain({ layer, parent, onChange }: {
     <WorkbenchSlider label={label} value={display} min={PARAMS.gain[0] * 100} max={PARAMS.gain[1] * 100}
       step={1} onValueChange={setDraft} onValueCommit={value => {
         setDraft(null);
-        if (value !== percent) onChange(value / 100);
+        if (value !== percent) onChange({ gain: value / 100 });
       }} />
     <span aria-hidden="true">{display}%</span>
   </div>;
@@ -100,6 +102,7 @@ export function TreeTimeline({
   cue,
   duration,
   trackHeight = "normal",
+  focused = false,
   bpm,
   phraseMode = false,
   renderPhraseLane,
@@ -160,6 +163,7 @@ export function TreeTimeline({
   onPreview: (address: NodeAddress) => void;
   onOpenNotes: (address: NodeAddress, beat?: number) => void;
   expandedTrack: string;
+  focused?: boolean;
   onCollapseNotes: () => void;
   renderNotes: (timeline: TrackTimeline) => ReactNode;
   onBegin: () => void;
@@ -174,6 +178,12 @@ export function TreeTimeline({
   const selectedKey = nodeKey(selected);
   const musicTempo = bpm && Number.isFinite(bpm) && bpm > 0 ? bpm : undefined;
   const showPhrases = phraseMode && !expandedTrack && !!musicTempo;
+  const automaticZoom = useRef<number | null>(null);
+  useEffect(() => {
+    if (expandedTrack || automaticZoom.current === null) return;
+    if (zoom === automaticZoom.current) onZoom(1);
+    automaticZoom.current = null;
+  }, [expandedTrack, zoom, onZoom]);
   useEffect(() => {
     if (!expandedTrack) return;
     const frame = requestAnimationFrame(() => {
@@ -293,6 +303,8 @@ export function TreeTimeline({
         }
         if (
           event.key === "Escape" &&
+          !focused &&
+          (!showPhrases || ids.length > 0) &&
           !event.defaultPrevented &&
           !reorder.active &&
           !(event.target as HTMLElement).closest(
@@ -547,7 +559,7 @@ export function TreeTimeline({
                   onClick={() => onPatch(address, { solo: !layer.solo })}>
                   {t("editor.solo")}
                 </button>
-                <TrackGain parent={parent} layer={layer} onChange={gain => onPatch(address, { gain })} />
+                <TrackGain parent={parent} layer={layer} onChange={patch => onPatch(address, patch)} />
                 <DropdownMenu>
                   <DropdownMenuTrigger className="icon-button" aria-label={t("tree.moreActions", layer.name)}
                     title={t("tree.moreActions", layer.name)}>
@@ -644,7 +656,7 @@ export function TreeTimeline({
                   }}
                 />}
                 {key === expandedTrack && layer.player.score && renderNotes({
-                  viewport:navigation.viewport, offset, duration, cue, onGuide:setGuideTime,
+                  viewport:navigation.viewport, offset, duration, cue, bpm: musicTempo, onGuide:setGuideTime,
                   zoomForNotes: secondsPerBeat => {
                     const viewport = navigation.viewport.current;
                     const ruler = viewport?.querySelector<HTMLElement>(".layer-time-ruler");
@@ -653,7 +665,8 @@ export function TreeTimeline({
                     const desiredWidth = duration / secondsPerBeat * 40;
                     if (desiredWidth <= ruler.clientWidth) return false;
                     const factor = 1 + (desiredWidth - ruler.clientWidth) / viewport.clientWidth;
-                    onZoom(Math.min(factor, Math.max(8, Math.ceil(duration / 2))));
+                    automaticZoom.current = Math.min(factor, Math.max(8, Math.ceil(duration / 2)));
+                    onZoom(automaticZoom.current);
                     return true;
                   },
                   snapOnset:(time,tolerance)=>snap ? nearestTrackOnset(rows.filter(r=>r.layer!==layer),time,tolerance,duration) : undefined,
