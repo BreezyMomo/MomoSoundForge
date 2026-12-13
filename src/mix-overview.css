@@ -1,0 +1,236 @@
+/* The root mix lives on the same scrollable grid as the ruler and the clips. */
+.node-tree[data-track-height] .master-track {
+  display: grid;
+  align-items: stretch;
+  padding-block: 1px;
+  margin-bottom: 2px;
+  --tree-row-background: color-mix(in srgb, var(--ui-accent) 6%, var(--ui-panel));
+}
+.master-track .master-label { gap: 7px; padding: 5px 6px; }
+.master-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  line-height: 1.35;
+  font-size: 12px;
+}
+.master-caption > svg { flex: none; color: var(--ui-accent-text); }
+.master-caption > strong, .master-caption > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.master-caption > strong { font-weight: 600; }
+.master-caption > span {
+  margin-inline-start: auto;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-muted);
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.master-levels { display: grid; gap: 3px; }
+.master-levels > div {
+  background: var(--ui-line);
+  mask-image: repeating-linear-gradient(to right, black 0 4px, transparent 4px 5px);
+}
+.master-levels i {
+  display: block;
+  height: 4px;
+  background: linear-gradient(to right, var(--ui-control), color-mix(in srgb, var(--ui-control) 40%, #64d798));
+}
+.editor-content .mix-wave {
+  --wave-start: var(--ui-accent-text);
+  --wave-mid: color-mix(in srgb, var(--ui-accent-text) 74%, var(--ui-panel));
+  --wave-end: var(--ui-control);
+  overflow: hidden;
+  background: color-mix(in srgb, var(--ui-accent) 8%, var(--ui-inset));
+  border-radius: 4px;
+  isolation: isolate;
+  pointer-events: none;
+}
+.mix-wave .wave-played { position: absolute; inset: 0; pointer-events: none; }
+.master-track .timeline-shell { min-width: 0; }
+.master-track .mix-timeline { margin: 0; padding: 0; }
+.editor-content .master-track .mix-wave { margin: 0; height: 52px; }
+.master-track .mix-wave .waveform, .editor-content .loop-overview .waveform {
+  min-height: 0;
+  height: 100%;
+}
+.master-track .mix-wave::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--ui-text) 14%, transparent) 0 1px,
+    transparent 1px var(--track-bar-width));
+}
+.master-track .playhead, .master-track .loop-boundary { bottom: 0; }
+.master-track .playhead-handle, .master-track .loop-region-overlay span { display: none; }
+.master-track .loop-boundary { width: 12px; min-height: 0; }
+.master-track .loop-boundary i { height: 10px; width: 6px; }
+.master-track .loop-region-overlay, .loop-overview .loop-region-overlay {
+  z-index: 1;
+  border: 1px solid color-mix(in srgb, var(--ui-control) 64%, transparent);
+  background: color-mix(in srgb, var(--ui-control) 4%, transparent);
+}
+.master-track .playhead, .loop-overview .playhead { z-index: 2; }
+.master-track .loop-region-overlay { border-block: 0; }
+.node-tree .tree-ruler .layer-time-ruler { padding: 0 0 6px; }
+.node-tree .tree-ruler .track-time-unit { padding-bottom: 6px; }
+.tree-ruler .layer-time-ruler .playhead { top: calc(100% - 6px); }
+.tree-ruler .playhead-handle { width: 8px; height: 7px; }
+.node-tree .tree-node-name .track-voice {
+  font-size: 11px;
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--ui-muted);
+}
+.node-tree .tree-node-name strong { white-space: nowrap; }
+.node-tree .layer-row.selected > .tree-frozen-identity {
+  --tree-row-background: color-mix(in srgb, var(--track-accent) 6%, var(--ui-surface));
+}
+
+/* Keep transport operations distinct from project edits, including in narrow docks. */
+.editor-content .transport {
+  column-gap: 10px;
+  padding-block: 7px;
+  margin-bottom: 6px;
+  border-block: 1px solid color-mix(in srgb, var(--ui-line) 72%, transparent);
+}
+.editor-content .transport .play-button {
+  flex: 0 0 34px;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  min-height: 34px;
+  padding: 0;
+  border-radius: 50%;
+}
+.transport .play-button svg.lucide-play { margin-inline-start: 2px; }
+.editor-content .transport .rewind-button { width: 26px; min-width: 26px; padding-inline: 2px; }
+.editor-content .transport .time-readout {
+  color: var(--ui-text);
+  font: 600 16px/1.25 Consolas, ui-monospace, monospace;
+  margin: 0 4px;
+  letter-spacing: -.02em;
+}
+.transport .time-readout span { color: var(--ui-muted); font-size: 12px; font-weight: 400; }
+.editor-content .transport .work-tempo > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-muted);
+}
+.bar-position { display: flex; align-items: center; gap: 3px; background: var(--ui-inset); border-radius: 5px; }
+.bar-position > span { text-align: center; min-width: 94px; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ui-muted); }
+.bar-position button, .loop-bounds button {
+  padding: 0;
+  border: 0;
+  width: 24px;
+  min-height: 26px;
+  background: transparent;
+  color: var(--ui-muted);
+}
+.bar-position button:hover, .loop-bounds button:hover { background: var(--ui-hover); color: var(--ui-text); }
+.editor-content .mix-area.mix-controls-only { padding: 0; background: transparent; }
+.mix-controls-only .waveform-tools { margin-top: 0; }
+@layer utilities {
+  .editor-content .waveform-tools .mix-view-toggle { margin-inline-start: auto; }
+}
+.editor-content .mix-area.mix-controls-only .mix-foot {
+  display: flex;
+  margin: 0 0 6px;
+  padding: 0;
+  border: 0;
+}
+.loop-overview {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 16px;
+}
+.loop-bounds { display: grid; gap: 5px; font-size: 11px; color: var(--ui-muted); }
+.loop-bounds > span, .loop-bounds > div { display: flex; align-items: center; justify-content: space-between; gap: 3px; }
+.loop-bounds > div { color: var(--ui-accent-text); background: var(--ui-panel); border-radius: 4px; }
+.loop-bounds b { font: 500 12px Consolas, monospace; color: var(--ui-text); }
+.editor-content .loop-overview .mix-wave { height: 56px; margin-top: 0; }
+.loop-overview .loop-region-overlay {
+  box-shadow: 0 0 0 100vw color-mix(in srgb, var(--ui-inset) 54%, transparent);
+  bottom: 16px;
+  border-color: var(--ui-accent-text);
+  color: var(--ui-accent-text);
+  clip-path: inset(0 -100vw);
+}
+.loop-overview .mix-timeline { overflow: clip; padding-top: 0; }
+.loop-overview .loop-region-overlay span {
+  color: var(--ui-text);
+  font-size: 11px;
+  background: color-mix(in srgb, var(--ui-inset) 85%, transparent);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+.loop-overview .loop-boundary { top: 5px; bottom: 16px; color: var(--ui-accent-text); }
+.loop-overview .playhead { bottom: 16px; }
+.loop-overview .playhead-handle { transform: translateX(-50%); width: 8px; height: 7px; }
+
+.empty-work .tree-ruler > .tree-frozen-identity { display: none; }
+.empty-work .tree-ruler > .timeline-shell { grid-column: 1/-1; }
+.empty-work .node-tree[data-track-height] .layer-list { min-width: 100%; }
+.first-track {
+  position: sticky;
+  left: 0;
+  width: min(100%, 100cqw - 32px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  text-align: center;
+  min-height: clamp(215px, 32vh, 410px);
+  padding: 18px 8px;
+  border-block: 1px solid var(--ui-line);
+  --grid: color-mix(in srgb, var(--ui-text) 4%, transparent);
+  background: radial-gradient(ellipse at center, var(--ui-panel) 5%, transparent 75%),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0/8.33333% 100%,
+    linear-gradient(0deg, var(--grid) 1px, transparent 1px) 0 0/100% 50px;
+}
+.first-track > svg { color: var(--ui-accent-text); }
+.first-track h2 { font-size: 17px; font-weight: 500; }
+.first-track .button-group { justify-content: center; flex-wrap: wrap; }
+.first-track .button-group button { white-space: normal; }
+@container sound-editor (max-width: 940px) {
+  .bar-position:lang(en) { display: none; }
+}
+@container sound-editor (max-width: 817px) {
+  .bar-position { display: none; }
+}
+@container sound-editor (max-width: 805px) {
+  .editor-content .transport .time-readout span, .transport .work-tempo svg { display: none; }
+  .editor-content .transport { column-gap: 6px; }
+}
+@container sound-editor (max-width: 650px) {
+  .editor-content .transport .time-readout { font-size: 14px; }
+  .loop-overview { grid-template-columns: 132px minmax(0, 1fr); }
+}
+@container sound-editor (max-width: 520px) {
+  .editor-content .transport { position: static; }
+  .loop-overview { display: flex; flex-direction: column; gap: 2px; align-items: stretch; }
+  .loop-bounds { display: flex; flex-wrap: wrap; gap: 6px; justify-content: space-between; }
+  .loop-bounds > div { margin-inline-start: auto; }
+  .editor-content .loop-overview .mix-wave { height: 44px; }
+  .first-track { width: min(100%, 100cqw - 16px); }
+  .node-tree .tree-node-name .track-voice { display: none; }
+  .editor-content .waveform-tools .mix-view-toggle { margin-inline-start: 0; }
+}
+@container sound-editor (max-width: 430px) {
+  .editor-content .node-tree[data-track-height] { --track-head-width: 157px; }
+  .editor-content .node-tree .track-quick-actions { gap: 1px; }
+  .editor-content .node-tree .track-quick-actions button.toggle { padding-inline: 2px; }
+  .editor-content .node-tree .track-gain { margin-left: 2px; }
+  .editor-content .master-caption > span { font-size: 10px; }
+  .editor-content .master-label { padding-inline: 2px; }
+  .editor-content .master-caption { gap: 3px; }
+  .editor-content .master-caption > svg { display: none; }
+  .editor-content .transport:has(.version-switch) .time-readout { margin-inline: 3px; }
+}

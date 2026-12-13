@@ -31,6 +31,14 @@ export function planLoopBars(first: number, count: number, bpm: number, duration
 
 export type LoopBounds = Pick<LoopRegion, "start" | "end"> & Partial<Pick<LoopRegion, "crossfade">>;
 
+/** Move the entire selection by one bar without changing its length or overlap. */
+export function shiftLoopBar(region: LoopRegion, duration: number, bpm: number, direction: -1 | 1) {
+  const offset = direction * barSeconds(bpm);
+  const start = region.start + offset, end = region.end + offset;
+  if (start < -epsilon || end > duration + epsilon) return undefined;
+  return { ...region, start: Math.max(0, start), end: Math.min(duration, end) };
+}
+
 /** The right handle includes the overlap. Snap the audible end without changing that overlap. */
 export function moveLoopEdge(
   region: LoopBounds,

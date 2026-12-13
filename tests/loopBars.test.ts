@@ -2,13 +2,28 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { barSeconds, snapToBar } from "../src/barSnap";
-import { moveLoopEdge, planLoopBars } from "../src/loopBars";
+import { moveLoopEdge, planLoopBars, shiftLoopBar } from "../src/loopBars";
 import { loopDurationSeconds } from "../src/exportAudio";
 import { makeProject, parseProject, projectDocument, SAMPLE_RATE } from "../src/model";
 import { ProjectTools } from "../src/ProjectTools";
 import { t } from "../src/i18n";
 
 describe("loop length in musical bars", () => {
+  it("moves both edges together, preserving the original offset and overlap", () => {
+    const loop = { start: 2.75, end: 12.875, crossfade: .125 };
+    const next = shiftLoopBar(loop, 30, 96, 1)!;
+    expect(next).toEqual({ start: 5.25, end: 15.375, crossfade: .125 });
+    expect(loopDurationSeconds(next)).toBe(loopDurationSeconds(loop));
+    expect(shiftLoopBar(next, 30, 96, -1)).toEqual(loop);
+  });
+
+  it("does not shorten a loop to move past either end of the project", () => {
+    const loop = { start: 0, end: 8.25, crossfade: .25 };
+    expect(shiftLoopBar(loop, 10, 120, -1)).toBeUndefined();
+    expect(shiftLoopBar(loop, 10, 120, 1)).toBeUndefined();
+    expect(shiftLoopBar(loop, 10.25, 120, 1)?.end).toBe(10.25);
+  });
+
   it("starts counting at 1 and adds the overlap after the audible bar count", () => {
     const plan = planLoopBars(2, 16, 120, 35, 0.25);
     expect(plan).toEqual({ kind: "fit", region: { start: 2, end: 34.25, crossfade: 0.25 } });

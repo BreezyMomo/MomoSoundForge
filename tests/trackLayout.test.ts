@@ -10,11 +10,12 @@ import { makeComposition, makeLayer, makeProject, type Project } from "../src/mo
 import { barRulerTicks, trackHues, trackTitle, type TrackHeight } from "../src/trackLayout";
 import { TreeTimeline } from "../src/TreeTimeline";
 import { LayerToolbar } from "../src/LayerToolbar";
+import { BarPosition } from "../src/MixOverview";
 import { language, t } from "../src/i18n";
 
 function renderTree(root: Project, trackHeight: TrackHeight = "compact",
   overrides: Partial<ComponentProps<typeof TreeTimeline>> = {}) {
-  const id = root.inputs[0].id;
+  const id = root.inputs[0]?.id ?? "";
   const children = createElement(TreeTimeline, {
     root, trackHeight, bpm: root.bpm, viewPath: [], selected: { path: [], id }, ids: [id],
     result: null, ready: false, cue: 0, duration: root.duration, zoom: 1, playing: null,
@@ -28,6 +29,34 @@ function renderTree(root: Project, trackHeight: TrackHeight = "compact",
 }
 
 describe("track headers", () => {
+  it("places the master below the project ruler but never on a local group ruler", () => {
+    const child = makeLayer({ type: "instrument", score: emptyScore() });
+    const group = makeComposition({ ...makeProject("inside"), inputs: [child] });
+    const root = { ...makeProject("test"), inputs: [group] };
+    const masterTrack = createElement("div", { className: "test-master" });
+    const html = renderTree(root, "compact", { masterTrack });
+    expect(html.indexOf("test-master")).toBeGreaterThan(html.indexOf("tree-ruler"));
+    expect(html.indexOf("test-master")).toBeLessThan(html.indexOf("layer-row"));
+    expect(renderTree(root, "compact", { masterTrack, viewPath: [group.id] })).not.toContain("test-master");
+  });
+
+  it("shows first-track actions only while the project is empty", () => {
+    const project = makeProject("test");
+    const emptyState = createElement("button", null, t("track.first"));
+    expect(renderTree(project, "compact", { emptyState })).toContain(t("track.first"));
+    const track = makeLayer({ type: "instrument", score: emptyScore() });
+    expect(renderTree({ ...project, inputs: [track] }, "compact", { emptyState })).not.toContain(t("track.first"));
+  });
+
+  it("shows the actual bar and beat, including the last beat at the project end", () => {
+    const view = (position: number) => renderToStaticMarkup(createElement(BarPosition, {
+      position, duration: 30, tempo: 96, onSeek: vi.fn(),
+    }));
+    expect(view(0)).toContain(t("track.barBeat", 1, 1));
+    expect(view(12)).toContain(t("track.barBeat", 5, 4));
+    expect(view(30)).toContain(t("track.barBeat", 12, 4));
+  });
+
   it("preserves the accessible name and mix actions in compact view without changing the project", () => {
     const name = "Guitar · Melody";
     const root = { ...makeProject("music"), bpm: 120,

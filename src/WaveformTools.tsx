@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button, Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@momo/workbench/react";
-import { ChevronDown, Repeat2, Play, Square, X } from "lucide-react";
+import { AudioLines, ChevronDown, Repeat2, Play, Square, X, ScanLine } from "lucide-react";
 import type { Project } from "./model";
 import { TimeInput } from "./Inspector";
 import { ProjectTools } from "./ProjectTools";
@@ -10,7 +10,9 @@ import { barCount, projectTempo } from "./projectTempo";
 import "./rangeControls.css";
 
 export function WaveformTools({ project, cue, ready, busy, truncated, extendedDuration, tailLimited,
-  renderError, tailOnly = false, barSnap = false, onChange, onLoop, onSeam, seamPlaying = false }: {
+  renderError, tailOnly = false, barSnap = false, onChange, onLoop, onSeam, seamPlaying = false,
+  loopOverview, onToggleOverview }: {
+  loopOverview?: boolean; onToggleOverview?: () => void;
   project: Project; cue: number; ready: boolean; busy: boolean; truncated: boolean;
   extendedDuration: number; tailLimited: boolean; seamPlaying?: boolean;
   renderError?: string; tailOnly?: boolean; barSnap?: boolean;
@@ -84,5 +86,11 @@ export function WaveformTools({ project, cue, ready, busy, truncated, extendedDu
     {ready && truncated && <span className="range-truncation" role="status">
       {t(tailOnly ? "range.tailOutside" : "range.clipOutside", missing)}
     </span>}
+    {onToggleOverview && <Button size="sm" variant={loopOverview ? "secondary" : "outline"}
+      className="mix-view-toggle" title={t(loopOverview ? "track.masterViewHelp" : "track.loopViewHelp")}
+      onClick={onToggleOverview}>
+      {loopOverview ? <AudioLines size={14} /> : <ScanLine size={14} />}
+      {t(loopOverview ? "track.master" : "track.loopView")}
+    </Button>}
   </div>;
 }

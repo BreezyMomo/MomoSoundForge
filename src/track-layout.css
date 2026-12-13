@@ -8,7 +8,7 @@
 }
 .node-tree[data-track-height="compact"] {
   --track-control-height: 20px;
-  --track-lane-height: 40px;
+  --track-lane-height: 43px;
   --track-padding: 1px;
 }
 .node-tree[data-track-height="detailed"] {

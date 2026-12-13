@@ -108,6 +108,7 @@ import { SoundLibrary } from "./SoundLibrary";
 import { Inspector, Range, CommitText } from "./Inspector";
 import { Waveform } from "./Waveform";
 import { PlayheadTimeline } from "./PlayheadTimeline";
+import { BarPosition, LoopOverview, MasterTrack } from "./MixOverview";
 import { fromPreset } from "./presets";
 import {
   SAMPLE_RATE,
@@ -271,6 +272,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [renderAttempt, setRenderAttempt] = useState(0);
   const [rejectedTempo, setRejectedTempo] = useState<number>();
   const [heightPreference, setHeightPreference] = useState(readTrackHeight);
+  const [showLoopRange, setShowLoopRange] = useState(false);
   const setTrackHeight = (height: TrackHeight) => {
     setHeightPreference(height);
     try { localStorage.setItem(trackHeightKey, height); } catch { /* Keep this session's choice. */ }
@@ -2012,7 +2014,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         flash("phrases.later");
     },
   });
-  const inlineArrangement = arrangement && !timelineScope.path.length;
+  const emptyWork = !history.project.inputs.length;
+  const inlineArrangement = !timelineScope.path.length;
+  const loopOverview = !!region && showLoopRange;
+  // A local group can have a different time basis from the root mix.
+  const alignMix = !emptyWork && !loopOverview && !timelineScope.path.length;
   const waveformHelp = !auditionResult ? waveStatus : listeningBefore ? t("tree.waveBefore", compareName) : t("tree.waveAfter");
   const trackTitle = (
     <div className="layer-title-status">
@@ -2049,8 +2055,41 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   };
   const mood = !starting && direction && moodOptions.find(m=>m.id===direction.moodId);
   const directionName = mood && direction ? t("workspace.direction",t(mood.nameKey),direction.source === "ai" ? "AI" : direction.variation?"B":"A") : "";
+  const mixLabel = editPreview
+    ? t("editor.previewRange", Math.min(editPreview.start, editPreview.end).toFixed(2), Math.max(editPreview.start, editPreview.end).toFixed(2))
+    : t(alignMix ? "track.master" : "editor.mix");
+  const peakLabel = auditionResult
+    ? `${t("editor.peak")} ${db(auditionResult.peak)} dBFS`
+    : t(renderError ? "editor.renderStopped" : "editor.rendering");
+  const mixTitle = listeningBefore ? `${mixLabel} · ${t("polish.original")}` : mixLabel;
+  const changeLoopBounds = (next: TimeRange) => editRoot(p => p.loopRegion ? {
+    ...p,
+    loopRegion: {
+      ...p.loopRegion, ...next,
+      crossfade: Math.min(p.loopRegion.crossfade, (next.end - next.start) / 2),
+    },
+  } : p);
+  const mixTimeline = (
+    <PlayheadTimeline
+      inTrack={alignMix}
+      duration={timelineDuration}
+      bpm={tempo}
+      barSnap={snap && tempo !== undefined}
+      loopRegion={region}
+      position={transportCue}
+      left={displayResult?.left}
+      right={displayResult?.right}
+      disabled={!auditionResult}
+      version={history.project}
+      onLoopBegin={stop}
+      onLoopChange={changeLoopBounds}
+      onSeekStart={beginSeek}
+      onSeek={updateCue}
+      onSeekEnd={endSeek}
+    />
+  );
   const editor = starting ? <StartPanel embedded actions={workspaceActions}/> : (
-    <div className={`editor-content${arrangement ? " arrangement" : ""}${expandedTrack ? " note-focus" : ""}`}>
+    <div className={`editor-content${inlineArrangement || arrangement ? " arrangement" : ""}${expandedTrack ? " note-focus" : ""}${emptyWork ? " empty-work" : ""}`}>
       {timelineScope.path.length > 0 && (
         <div className="composition-navigation">
           <nav aria-label={t("composition.breadcrumbs")}>
@@ -2095,7 +2134,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
               onCommit={(v) => editRoot((p) => ({ ...p, name: v }))}
             />
           </h1>
-          {inlineArrangement && trackTitle}
+          {inlineArrangement && !emptyWork && trackTitle}
         </div>
         <div className="project-actions">
           <span className="format-label">
@@ -2125,10 +2164,20 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onAudition={result?()=>void play(result,"crate-audition"):undefined} onMore={()=>browse("crate")}/>}
       <div className="transport" role="group" aria-label={t("music.workPlayback")}>
         <button
+          className="icon-button rewind-button"
+          aria-label={t("action.rewind")}
+          title={t("action.rewind")}
+          disabled={!ready}
+          onClick={rewind}
+        >
+          <SkipBack size={16} />
+        </button>
+        <button
           className="primary play-button momo-button"
           title={playLabel}
+          aria-label={playLabel}
           data-variant="primary"
-          disabled={!auditionResult && !autoPreviewing && playing !== "main" && pendingPlayback !== "main"}
+          disabled={(emptyWork || !auditionResult) && !autoPreviewing && playing !== "main" && pendingPlayback !== "main"}
           onClick={() => {
             if (autoPreviewing || playing === "main" || pendingPlayback === "main") stop();
             else if (auditionResult) void play(auditionResult, "main");
@@ -2137,17 +2186,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           {playing === "main" ? <Pause size={16} fill="currentColor" />
             : autoPreviewing || pendingPlayback === "main" ? <Square size={16} fill="currentColor" />
             : <Play size={16} fill="currentColor" />}
-          {playLabel}
         </button>
-        <button
-          className="icon-button"
-          aria-label={t("action.rewind")}
-          title={t("action.rewind")}
-          disabled={!ready}
-          onClick={rewind}
-        >
-          <SkipBack size={16} />
-        </button>
+        <span className="time-readout">
+          {(previewLayer ? progress * playbackDuration.current : transportCue).toFixed(3)}
+          <span> / {timelineDuration.toFixed(2)} s</span>
+        </span>
         {loopSeconds !== undefined ? (
           <div className="version-switch" role="group" aria-label={t("transport.version")}>
             {[true, false].map(value => {
@@ -2168,14 +2211,16 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             {t("editor.loop")}
           </label>
         )}
-        <AutoAuditionToggle enabled={autoAudition} onChange={setAutoAuditionPreference} />
-        <span className="transport-spacer" />
         {tempo !== undefined && <label className="work-tempo">
-          <span>{t("music.tempo")} <small>BPM</small></span>
+          <span title={t("music.tempo")}><Music2 size={14} aria-hidden="true"/><small>BPM</small></span>
           <WorkbenchNumberInput key={rejectedTempo} className="work-tempo-value" label={t("music.tempo")} value={tempo} min={20} max={300} step={1}
             onValueCommit={changeTempo} />
           {!history.project.loopRegion && <small>{t("music.bars", barCount(history.project.duration, tempo))}</small>}
         </label>}
+        {tempo && !emptyWork && <BarPosition tempo={tempo} duration={timelineDuration} position={transportCue}
+          onSeek={time => { beginSeek(); endSeek(time); }} />}
+        <span className="transport-spacer" />
+        <AutoAuditionToggle enabled={autoAudition} onChange={setAutoAuditionPreference} />
         <label className="monitor" title={t("editor.gain")}>
           <Volume2 size={15} />
           <input
@@ -2188,12 +2233,6 @@ export default function App({ initialProject, draftKey = "current", initialPanel
             onChange={(e) => setMonitor(e.target.valueAsNumber)}
           />
         </label>
-        <span className="time-readout">
-          {(previewLayer ? progress * playbackDuration.current : transportCue).toFixed(
-            3,
-          )}{" "}
-          <span>/ {timelineDuration.toFixed(2)} s</span>
-        </span>
       </div>
       {rejectedTempo !== undefined && <div className="render-notice" role="alert">
         <span>{t("music.tempoBudget", rejectedTempo, tempo)}</span>
@@ -2204,49 +2243,19 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         {history.past.length > 0 && <Button size="sm" variant="outline" onClick={undo}><Undo2 size={14} />{t("editor.revertEdit")}</Button>}
         <Button size="sm" variant="outline" onClick={() => setRenderAttempt(n => n + 1)}>{t("editor.retryRender")}</Button>
       </div>}
-      <div className="mix-area">
-        <div className="section-line">
-          <span>
-            {editPreview
-              ? t("editor.previewRange", Math.min(editPreview.start, editPreview.end).toFixed(2), Math.max(editPreview.start, editPreview.end).toFixed(2))
-              : t("editor.mix")}
-            {listeningBefore && ` · ${t("polish.original")}`}
-          </span>
-          <span>
-            {auditionResult
-              ? `${t("editor.peak")} ${db(auditionResult.peak)} dBFS`
-              : t(renderError ? "editor.renderStopped" : "editor.rendering")}
-          </span>
-        </div>
-        <PlayheadTimeline
-          duration={timelineDuration}
-          bpm={tempo}
-          barSnap={snap && tempo !== undefined}
-          loopRegion={history.project.loopRegion}
-          position={transportCue}
-          left={displayResult?.left}
-          right={displayResult?.right}
-          disabled={!auditionResult}
-          version={history.project}
-          onLoopBegin={stop}
-          onLoopChange={(loopRegion) =>
-            editRoot((p) => ({
-              ...p,
-              loopRegion: {
-                ...p.loopRegion!,
-                ...loopRegion,
-                crossfade: Math.min(
-                  p.loopRegion?.crossfade ?? 0,
-                  (loopRegion.end - loopRegion.start) / 2,
-                ),
-              },
-            }))
-          }
-          onSeekStart={beginSeek}
-          onSeek={updateCue}
-          onSeekEnd={endSeek}
-        />
-        <div className="mix-foot">
+      <div className={`mix-area${alignMix || emptyWork ? " mix-controls-only" : ""}`}>
+        {!alignMix && !emptyWork && <>
+          <div className="section-line">
+            <span>{mixTitle}</span><span>{peakLabel}</span>
+          </div>
+          {loopOverview && region
+            ? <LoopOverview region={region} duration={timelineDuration} tempo={tempo}
+                onChange={next => { stop(); changeLoopBounds(next); }}>
+                {mixTimeline}
+              </LoopOverview>
+            : mixTimeline}
+        </>}
+        {!emptyWork && !arrangement && <div className="mix-foot">
           <span>{t("editor.shortcut")}</span>
           <span>
             {previewLayer
@@ -2258,8 +2267,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                   )
                 : t(auditionResult ? "editor.ready" : renderError ? "editor.renderStopped" : "editor.rendering")}
           </span>
-        </div>
+        </div>}
         <WaveformTools
+          loopOverview={loopOverview}
+          onToggleOverview={!emptyWork && !timelineScope.path.length && region
+            ? () => setShowLoopRange(value => !value)
+            : undefined}
           barSnap={snap && tempo !== undefined}
           project={history.project}
           cue={cue}
@@ -2272,6 +2285,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           extendedDuration={extendedDuration}
           tailLimited={!!result?.tailLimited}
           onChange={next => {
+            if (!!next.loopRegion !== !!region) setShowLoopRange(!!next.loopRegion);
             editRoot(() => next);
             if (next.duration !== history.project.duration) auditionAfterEdit();
           }}
@@ -2281,6 +2295,28 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       </div>
       {!inlineArrangement && <div className="layers-heading">{trackTitle}{addMenu}</div>}
       <TreeTimeline
+        masterTrack={alignMix && (
+          <MasterTrack audio={auditionResult} position={transportCue} label={mixTitle} status={peakLabel}>
+            {mixTimeline}
+          </MasterTrack>
+        )}
+        emptyState={emptyWork && (
+          <div className="first-track">
+            <AudioLines size={42} strokeWidth={1.5} aria-hidden="true" />
+            <h2>{t("track.first")}</h2>
+            <div className="button-group">
+              <Button disabled={!ready || ioBusy} onClick={() => addSound("library", [])}>
+                <Music2 size={15} />{t("add.library")}
+              </Button>
+              <Button variant="outline" disabled={!ready || ioBusy} onClick={() => addSound("audio", [])}>
+                <Upload size={15} />{t("add.audio")}
+              </Button>
+            </div>
+            <Button variant="ghost" disabled={!ready || ioBusy} onClick={() => projectInput.current?.click()}>
+              <FolderOpen size={15} />{t("file.open")}
+            </Button>
+          </div>
+        )}
         trackHeight={trackHeight}
         focused={focused}
         bpm={timelineTempo}

@@ -127,6 +127,8 @@ export function TreeTimeline({
   renderAdd,
   onChooseNoteVoice,
   renderToolbar,
+  masterTrack,
+  emptyState,
 }: {
   root: Project;
   viewPath?: string[];
@@ -170,6 +172,8 @@ export function TreeTimeline({
   renderAdd: (path: string[], groupName: string) => ReactNode;
   onChooseNoteVoice: (address: NodeAddress) => void;
   renderToolbar: (tools: TimelineTools) => ReactNode;
+  masterTrack?: ReactNode;
+  emptyState?: ReactNode;
 }) {
   const navigation = useTimelineNavigation(zoom, Math.max(8, Math.ceil(duration / 2)), onZoom);
   const [closed, setClosed] = useState<Set<string>>(new Set());
@@ -362,6 +366,7 @@ export function TreeTimeline({
               onSeekEnd={onSeekEnd}
             />
           </div>
+          {!viewPath.length && masterTrack}
           {!viewPath.length && !!root.videoReference?.markers.length && (
             <div className="tree-row">
               <span className="tree-frozen-identity" aria-hidden="true" />
@@ -513,6 +518,9 @@ export function TreeTimeline({
                   >
                     <TrackIcon size={14} aria-hidden="true" />
                     <strong>{trackHeight === "compact" ? trackTitle(layer, parent.inputs) : layer.name}</strong>
+                    {trackHeight !== "detailed" && voices?.length === 1 && voices[0].name !== layer.name && (
+                      <small className="track-voice" title={voices[0].name}>{voices[0].name}</small>
+                    )}
                     {(trackHeight === "detailed" || group) && <small>{typeLabel}</small>}
                   </button>
                   {layer.locked && (
@@ -675,7 +683,7 @@ export function TreeTimeline({
               </div>
             );
           })}
-          {!rows.length && <p className="empty-state">{t("editor.empty")}</p>}
+          {!rows.length && (emptyState || <p className="empty-state">{t("editor.empty")}</p>)}
           {expandedTrack && guideTime !== null && <div className="tree-row note-guide-row" aria-hidden="true">
             <div className="note-guide-lane"><i style={{left:guideTime/duration*100+"%"}} /></div>
           </div>}

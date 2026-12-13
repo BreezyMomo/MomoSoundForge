@@ -1,0 +1,210 @@
+/* Leave the workspace and editor on the user's Workbench palette. */
+.app-shell > .app-header {
+  min-height: 48px;
+  padding: 7px clamp(8px, 1vw, 16px);
+  gap: 5px 14px;
+  background: var(--ui-header, var(--ui-bg));
+  color: var(--ui-header-text);
+}
+.app-header .brand { gap: 7px; font-size: 14px; font-weight: 500; }
+.app-header .brand > svg { color: var(--ui-accent-text); width: 22px; }
+.app-header .brand-name { font-weight: 600; color: inherit; }
+.app-header .header-divider { height: 16px; margin-inline: 4px; }
+.app-header .header-actions { gap: 2px; min-width: 0; }
+.app-header .header-right { gap: 4px; min-width: 0; }
+.app-header .header-actions .text-button { padding-inline: 7px; }
+.app-header .work-mood { background: transparent; color: var(--ui-header-navigation); }
+.app-header .export-button {
+  min-height: 30px;
+  padding: 5px 10px;
+  margin-inline-start: 4px;
+  font-weight: 600;
+}
+.app-header .export-button:enabled {
+  color: var(--ui-on-accent);
+  background: var(--ui-accent);
+  border-color: transparent;
+}
+.app-header .export-button:enabled:hover { background: var(--ui-accent-hover); }
+.app-header .export-button:disabled { background: var(--ui-surface); border-color: transparent; }
+.app-shell > .statusbar { background: var(--ui-header, var(--ui-bg)); color: var(--ui-header-muted); }
+
+@layer utilities {
+  .app-header .header-right button[data-slot] {
+    padding-inline: 8px;
+    font-size: 12px;
+    border-radius: var(--ui-control-radius);
+  }
+  .app-header .header-right button[data-slot]:not(:hover, :focus-visible, [aria-expanded="true"]) {
+    background: transparent;
+    border-color: transparent;
+    color: var(--ui-header-muted);
+  }
+}
+
+/* A solo panel tab reads as its heading. Grouped tabs keep Workbench's selection. */
+[data-tab-style="segmented"] .workbench .dock-stack-header:has(.dock-tab:only-child) {
+  --momo-dock-height: calc(var(--ui-tab-height) + 4px);
+  --momo-dock-padding: 0 5px;
+  --momo-dock-tabs-padding: 0;
+  --momo-dock-active-fg: var(--ui-header-text);
+  --momo-dock-active-bg: transparent;
+  --momo-dock-active-shadow: none;
+  --momo-tab-active-border: transparent;
+  --momo-tab-active-weight: 600;
+}
+.workbench .dock-tab:focus-visible { outline-offset: -2px; }
+
+/* Mark only the resource being auditioned with a solid accent. */
+.sound-library .resource-target {
+  margin-bottom: 6px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+.sound-library .resource-browser > .field-help { margin-block: 5px 8px; }
+.sound-library .resource-browser-top input,
+.sound-library .resource-filters select {
+  min-height: 30px;
+  font-size: 12px;
+  padding: 5px 7px;
+}
+.sound-library .resource-browser-top input::placeholder { color: var(--ui-subtle); }
+.sound-library .resource-browser-top input:placeholder-shown { text-overflow: ellipsis; }
+.sound-library .resource-filters select { background: var(--ui-surface); }
+.sound-library .resource-filters select:hover { border-color: var(--ui-line-strong); }
+.sound-library .resource-view-tools { gap: 2px; color: var(--ui-subtle); }
+.sound-library .resource-count { font-size: 11px; }
+.sound-library .resource-card {
+  border-color: color-mix(in srgb, var(--ui-line) 70%, transparent);
+  background: color-mix(in srgb, var(--ui-inset) 50%, var(--ui-panel));
+  border-radius: var(--ui-control-radius);
+}
+.sound-library .resource-card[data-previewable]:hover {
+  background: var(--ui-surface);
+  border-color: var(--ui-line-strong);
+}
+.sound-library .resource-card[data-playing] {
+  border-color: var(--ui-accent);
+  background: var(--ui-selected);
+}
+.sound-library .resource-card > header strong { font-size: 13px; font-weight: 600; }
+.sound-library .resource-card .resource-badges { margin-block: 3px; color: var(--ui-subtle); }
+.sound-library .resource-card .resource-favorite { color: var(--ui-muted); }
+.sound-library .resource-card .resource-favorite[aria-pressed="true"] { color: var(--ui-accent-text); }
+@layer utilities {
+  .sound-library .resource-browser button[data-slot] { border-radius: var(--ui-control-radius); }
+  .sound-library .resource-browser .resource-load-more {
+    max-width: 100%;
+    height: auto;
+    min-height: 32px;
+    white-space: normal;
+    padding-block: 5px;
+  }
+  .sound-library .resource-quick-filters button[data-slot],
+  .sound-library .resource-card > .button-group button[data-slot] {
+    font-size: 11px;
+    padding-inline: 6px;
+  }
+  .sound-library .resource-card > .button-group button[data-slot] { flex-grow: 1; }
+  .sound-library .resource-quick-filters button[aria-pressed="true"],
+  .sound-library .resource-card > .button-group button[data-slot]:last-child:not(:hover) {
+    background: var(--ui-selected);
+    color: var(--ui-selection);
+    border-color: transparent;
+  }
+}
+@container sound-library (min-width: 166px) and (max-width: 235px) {
+  .sound-library:lang(zh) .resource-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sound-library .resource-browser-top input, .sound-library .resource-filters select { padding-inline: 4px; }
+}
+.sound-library:lang(en) .resource-filters {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 126px), 1fr));
+}
+@container sound-library (max-width: 199px) {
+  .sound-library .resource-card { padding-inline: 6px; }
+  @layer utilities {
+    .sound-library:lang(zh) .resource-card > .button-group button[data-slot] { padding-inline: 3px; }
+  }
+}
+
+/* Keep the selected sound, tab and values visible beside the arrangement. */
+.sound-properties .inspector-context { padding: 10px 12px 8px; }
+.sound-properties .inspector-title .eyebrow { color: var(--ui-subtle); }
+.sound-properties .inspector-title .button-group { gap: 1px; color: var(--ui-muted); }
+.sound-properties .inspector-name { margin-top: 0; }
+.sound-properties .inspector-path { margin-top: 2px; color: var(--ui-subtle); }
+.sound-properties .inspector-tab-hint { margin: 9px 0; line-height: 1.55; }
+.sound-properties .inspector-section > summary { padding: 11px 0; color: var(--ui-muted); }
+.sound-properties .inspector-section[open] > summary,
+.sound-properties .inspector-section > summary:hover { color: var(--ui-text); }
+.sound-properties .inspector-section > summary::before { color: var(--ui-subtle); }
+.sound-properties .inspector-section > summary small { color: var(--ui-subtle); }
+.sound-properties .inspector-section-body { gap: 9px; padding: 0 0 12px; }
+.sound-properties .inspector-definition { gap: 6px; }
+.sound-properties .inspector-definition .secondary {
+  background: var(--ui-surface);
+  border-color: var(--ui-line);
+  padding: 5px 8px;
+}
+.sound-properties .inspector-definition .secondary:hover { background: var(--ui-hover); }
+.sound-properties .expose-button { min-height: 24px; border-color: var(--ui-line); }
+.sound-properties .expose-button:hover { background: var(--ui-hover); color: var(--ui-text); }
+@layer utilities {
+  /* Kept-mounted sliders need a measurable width to position their thumbs on first tab switch. */
+  .sound-properties .inspector-tabs { position: relative; }
+  .sound-properties .inspector-tabs .inspector-tab-content[hidden] {
+    display: block;
+    position: absolute;
+    inset: 0 0 auto;
+    height: 0;
+    padding-block: 0;
+    overflow: hidden;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .sound-properties .inspector-tab-list > button[data-active] { color: var(--ui-selection); font-weight: 600; }
+  .sound-properties .inspector-tab-list > button[data-active]::after { background: var(--ui-selection); }
+  .sound-properties .inspector-tab-content { padding-inline: 12px; }
+  .sound-properties .exposable-field [data-slot="field-label"] { font-size: 12px; color: var(--ui-muted); }
+  .sound-properties .exposable-field [data-slot="input"] {
+    border-radius: var(--ui-control-radius);
+    background: var(--ui-surface);
+    text-align: end;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sound-properties .exposable-field [data-slot="slider-thumb"] { background: var(--ui-control); }
+}
+@container (min-width: 190px) and (max-width: 237px) {
+  .sound-properties:lang(zh) .inspector-tabs .inspector-heading .inspector-tab-list {
+    display: flex;
+    min-height: 36px;
+    height: auto;
+  }
+}
+@container (min-width: 238px) and (max-width: 334px) {
+  .sound-properties:lang(en) .inspector-tabs .inspector-heading .inspector-tab-list {
+    display: grid;
+    grid-template-columns: .85fr 1.1fr 1.05fr 1.4fr;
+  }
+  @layer utilities {
+    .sound-properties:lang(en) .inspector-tab-list > button { padding-inline: 1px; font-size: 11px; }
+  }
+}
+@media (min-width: 1024px) and (max-width: 1230px) {
+  .app-shell .app-header .brand > span { display: inline; }
+}
+@media (max-width: 1150px) {
+  .app-shell > .app-header { column-gap: 7px; }
+  .app-header .header-right { gap: 1px; }
+  .app-header .header-actions .text-button { padding-inline: 4px; }
+  .app-header .header-divider { margin-inline: 2px; }
+}
+@media (max-width: 660px) {
+  .app-shell > .app-header { padding: 5px; }
+  .app-header .header-actions { gap: 1px; }
+  .app-header .export-button { padding-inline: 6px; margin-inline-start: 0; }
+  @layer utilities {
+    .app-header .header-right button[data-slot] { padding-inline: 5px; }
+  }
+}

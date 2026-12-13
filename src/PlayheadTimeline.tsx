@@ -27,6 +27,7 @@ export function PlayheadTimeline({
   onSeek,
   onSeekEnd,
   compact = false,
+  inTrack = false,
   bpm,
   barSnap = false,
   loopRegion,
@@ -43,6 +44,7 @@ export function PlayheadTimeline({
   onSeek: (time: number) => void;
   onSeekEnd: (time: number) => void;
   compact?: boolean;
+  inTrack?: boolean;
   bpm?: number;
   barSnap?: boolean;
   loopRegion?: LoopBounds;
@@ -86,11 +88,11 @@ export function PlayheadTimeline({
     setLoopDraft(active.next);
   };
   useEffect(() => {
-    if (!adaptive || !host.current) return;
+    if (!adaptive || inTrack || !host.current) return;
     const observer = new ResizeObserver(entries => setWidth(entries[0].contentRect.width));
     observer.observe(host.current);
     return () => observer.disconnect();
-  }, [adaptive]);
+  }, [adaptive, inTrack]);
   const ticks = useMemo<BarTick[]>(() => bpm
     ? barRulerTicks(duration, width, bpm)
     : rulerTicks(duration, width).map(time => ({ time })), [duration, width, bpm]);
@@ -222,10 +224,10 @@ export function PlayheadTimeline({
       )}
       {!compact && (
         <div className="mix-wave">
-          <Waveform data={left} right={right} label={t("editor.mix")} />
+          <Waveform data={left} right={right} label={t("editor.mix")} progress={clamp(position / duration, 0, 1)} />
         </div>
       )}
-      <div className={`time-ruler ${adaptive ? "adaptive" : ""}`}>
+      {!inTrack && <div className={`time-ruler ${adaptive ? "adaptive" : ""}`}>
         {adaptive ? ticks.map(({ time, bar }, i) => <span key={time} style={{ left: `${time / duration * 100}%`,
           transform: i === 0 ? "none" : i === ticks.length - 1 ? "translateX(-100%)" : "translateX(-50%)" }}
           title={bar ? t("grid.barTime", bar, Number(time.toFixed(2))) : undefined}>
@@ -237,7 +239,7 @@ export function PlayheadTimeline({
             {i === 4 ? " s" : ""}
           </span>
         ))}
-      </div>
+      </div>}
       <div
         className="playhead"
         style={{ left: `${clamp(position / duration, 0, 1) * 100}%` }}

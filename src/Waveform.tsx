@@ -6,6 +6,7 @@ export function Waveform({
   color,
   className = "",
   label,
+  progress,
   startFrame = 0,
   endFrame = data?.length ?? 0,
 }: {
@@ -14,20 +15,29 @@ export function Waveform({
   color?: string;
   className?: string;
   label: string;
+  /** Mix overview only. Moving the playhead clips the cached fill without resampling. */
+  progress?: number;
   startFrame?: number;
   endFrame?: number;
 }) {
   const { appearance } = useWorkbench();
   const ref = useRef<HTMLCanvasElement>(null);
+  const played = useRef<HTMLCanvasElement>(null);
+  const overview = progress !== undefined;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const draw = () => {
       const { width, height } = canvas.getBoundingClientRect(),
-        dpr = devicePixelRatio || 1;
+        dpr = Math.min(devicePixelRatio || 1, 16384 / width);
       if (!width || !height) return;
       canvas.width = Math.round(width * dpr);
       canvas.height = Math.round(height * dpr);
+      const past = played.current;
+      if (past) {
+        past.width = canvas.width;
+        past.height = canvas.height;
+      }
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
       const style = getComputedStyle(canvas);
@@ -43,6 +53,7 @@ export function Waveform({
       if (!data?.length) return;
       ctx.beginPath();
       const lower = new Float32Array(Math.ceil(width));
+      const upper = new Float32Array(lower.length);
       let peak = 0;
       for (let x = 0; x < width; x++) {
         let lo = 0,
@@ -58,21 +69,26 @@ export function Waveform({
           hi = Math.max(hi, data[j], right?.[j] ?? 0);
         }
         peak = Math.max(peak, hi, -lo);
-        const top = height / 2 - hi * height * 0.44;
+        upper[x] = hi;
+        lower[x] = lo;
+      }
+      // Fit the overview to the rendered stereo peak. Keep individual clips at
+      // their original scale so their relative volumes remain comparable.
+      const amplitude = height * .44 / (overview ? Math.max(.25, peak) : 1);
+      for (let x = 0; x < upper.length; x++) {
+        const top = height / 2 - upper[x] * amplitude;
         if (x === 0) ctx.moveTo(0, top);
         ctx.lineTo(x + 0.5, top);
-        lower[x] = height / 2 - lo * height * 0.44;
       }
       for (let x = lower.length - 1; x >= 0; x--)
-        ctx.lineTo(x + 0.5, lower[x]);
+        ctx.lineTo(x + 0.5, height / 2 - lower[x] * amplitude);
       ctx.closePath();
       if (color) {
         ctx.fillStyle = color.startsWith("var(")
           ? style.getPropertyValue(color.slice(4, -1))
           : color;
       } else {
-        // Fit colour to the visible envelope without scaling the audio geometry.
-        const radius = Math.max(1, peak * height * 0.44),
+        const radius = Math.max(1, peak * amplitude),
           gradient = ctx.createLinearGradient(
             0, height / 2 - radius, 0, height / 2 + radius,
           ),
@@ -86,6 +102,13 @@ export function Waveform({
         ctx.fillStyle = gradient;
       }
       ctx.fill();
+      const overlay = past?.getContext("2d");
+      if (overlay) {
+        overlay.drawImage(canvas, 0, 0);
+        overlay.globalCompositeOperation = "source-in";
+        overlay.fillStyle = style.getPropertyValue("--wave-end").trim();
+        overlay.fillRect(0, 0, canvas.width, canvas.height);
+      }
     };
     const observer = new ResizeObserver(draw);
     observer.observe(canvas);
@@ -95,13 +118,15 @@ export function Waveform({
       observer.disconnect();
       unsubscribe();
     };
-  }, [data, right, color, appearance, startFrame, endFrame]);
-  return (
+  }, [data, right, color, appearance, startFrame, endFrame, overview]);
+  return (<>
     <canvas
       ref={ref}
       className={`waveform ${className}`}
       role="img"
       aria-label={label}
     />
-  );
+    {progress !== undefined && <canvas ref={played} aria-hidden="true" className="waveform wave-played"
+      style={{ clipPath: `inset(0 ${100 - 100 * progress}% 0 0)` }} />}
+  </>);
 }

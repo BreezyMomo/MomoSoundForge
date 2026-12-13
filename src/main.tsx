@@ -12,6 +12,7 @@ import "./arrangement.css";
 import "@momo/workbench/react.css";
 import "@momo/workbench/tabs.css";
 import Studio from "./studio/Studio";
+import "./forge-shell.css";
 createRoot(document.getElementById("root")!).render(
   <WorkbenchProvider
     appearance={appearance}
