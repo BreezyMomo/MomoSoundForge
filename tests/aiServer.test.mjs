@@ -5,7 +5,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 describe('AI bridge', () => {
-  it('forwards a music brief and exactly three staged scores through MCP without a project snapshot', async () => {
+  it('forwards music briefs and batches of one to three scores through MCP without a project snapshot', async () => {
     const origin = 'http://127.0.0.1:5188', service = await startAIServer({ port: 0, origins: [origin] });
     const client = new Client({ name: 'test', version: '1' });
     try {
@@ -17,22 +17,24 @@ describe('AI bridge', () => {
       await client.connect(new StreamableHTTPClientTransport(new URL(service.base + '/mcp'), {
         requestInit: { headers: { Authorization: 'Bearer ' + service.token } },
       }));
-      const requestId = 'revision-1', candidates = [{ name: 'One' }, { name: 'Two' }, { name: 'Three' }];
-      for (const invalid of [candidates.slice(1), [...candidates, {}], [{}, 1, {}]]) {
-        const result = await client.callTool({ name: 'sound_music_submit', arguments: { pageId, requestId, candidates: invalid } });
+      const takes = [{ name: 'One' }, { name: 'Two' }, { name: 'Three' }];
+      for (const invalid of [[], [...takes, {}], [{}, 1, {}]]) {
+        const result = await client.callTool({ name: 'sound_music_submit', arguments: { pageId, requestId: 'invalid', candidates: invalid } });
         expect(result.isError).toBe(true);
         expect(result.content[0].text).toContain('Invalid arguments');
       }
-      for (const [operation, args, result] of [
-        ['music_brief', { pageId }, { requestId, scene: 'Village', scoreFormat: {} }],
-        ['music_submit', { pageId, requestId, candidates }, { staged: true, workChanged: false }],
-      ]) {
+      async function forward(operation, args, result) {
         const call = client.callTool({ name: 'sound_' + operation, arguments: args });
         const { requests } = await (await fetch(url + '/requests', { headers })).json();
         expect(requests).toHaveLength(1);
         expect(requests[0]).toMatchObject({ operation, args });
         await fetch(url + '/response', { method: 'POST', headers, body: JSON.stringify({ id: requests[0].id, result }) });
         expect(JSON.parse((await call).content[0].text)).toEqual(result);
+      }
+      for (const count of [1, 2, 3]) {
+        const requestId = 'revision-' + count, candidates = takes.slice(0, count);
+        await forward('music_brief', { pageId }, { requestId, scene: 'Village', count, scoreFormat: {} });
+        await forward('music_submit', { pageId, requestId, candidates }, { accepted: count, projectChanged: false });
       }
     } finally { await client.close(); await service.close(); }
   });

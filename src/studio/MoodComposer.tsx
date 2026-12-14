@@ -145,6 +145,7 @@ export function MoodComposer({
   const useAI = !!bridge && mode === "ai";
   const [openedAI, setOpenedAI] = useState(false);
   const audio = useStudioAudio(setError);
+  const pendingTake = useRef<AbortController | null>(null);
   const match = useMemo(() => {
     const suggestion = moodFor(scene);
     return moodOptions.find(({ id }) => id === suggestion);
@@ -182,12 +183,14 @@ export function MoodComposer({
     setHeard(false);
   }
   function stop() {
+    pendingTake.current?.abort();
     audio.stop();
     stopClip();
     setError("");
   }
   function listen(id: number) {
     const el = player.current!;
+    pendingTake.current?.abort();
     audio.stop();
     setError("");
     if (current === id && !el.paused) {
@@ -541,10 +544,10 @@ export function MoodComposer({
               direction={direction}
               creating={creating}
               audio={audio}
-              onPreview={(id, project) => {
+              onPrepareTake={(controller) => {
+                pendingTake.current = controller;
                 stopClip();
                 setError("");
-                void audio.audition(id, project, !!project.loopRegion);
               }}
               onCreate={(candidate) => void create(candidate)}
             />

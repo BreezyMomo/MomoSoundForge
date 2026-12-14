@@ -29,7 +29,7 @@ Try **New project → Falling crate** to hear how the landing surface and impact
 1. Click **Write by mood** and enter “Back in the village, the player finally feels safe” or choose **Calm**. The editor suggests three matching reference clips.
 2. Listen to the clips and click **Use as reference**. For more choices, click **More references** or open **Music emotion map**. If you’re offline, choose **Skip references**.
 3. Try **Local sketches A / B** for two four-bar loops. A leaves more space and B has a busier rhythm. Listener ratings guide their tempo and tone brightness.
-4. For new melodies, choose **AI composer** and specify the length, sounds and development. [Connect your model or MCP client](docs/ai-authoring.en.md#compose) to compare three takes and refine the one you like.
+4. To write a new score for the scene, choose **AI composer** and describe the length and feel you want. [Connect your model or MCP client](docs/ai-authoring.en.md#compose) to create one take by default, or compare two or three and refine your favorite.
 5. Choose a take and click its create button, such as **Create music from A**. Edit individual notes and instruments in the new project. Your previous project stays intact.
 
 Changing the reference keeps your chosen mood. AI composer estimates rhythm, tone and dynamics on your device. Reference audio stays out of model requests and projects.

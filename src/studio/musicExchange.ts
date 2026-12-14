@@ -1,7 +1,7 @@
 import { createContext } from "react";
 import type { ConnectionStatus, ModelRequest } from "../aiConnection";
 
-type Brief = { requestId: string };
+type Brief = { requestId: string; count: number };
 type Offer = {
   brief: Brief;
   submit: (raw: unknown, active: () => boolean) => Promise<void>;
@@ -38,13 +38,16 @@ export class MusicExchange {
       this.processing === slot
     )
       throw Error("ai.stale");
+    const { candidates } = args;
+    if (!Array.isArray(candidates) || candidates.length !== slot.brief.count)
+      throw Error("aiScore.invalid");
     const current = () => this.open === slot && active();
     this.processing = slot;
     try {
-      await slot.submit({ candidates: args.candidates }, current);
+      await slot.submit({ candidates }, current);
       if (!current()) throw Error("ai.stale");
       this.clear();
-      return { accepted: 3, projectChanged: false };
+      return { accepted: candidates.length, projectChanged: false };
     } finally {
       if (this.processing === slot) this.processing = undefined;
     }

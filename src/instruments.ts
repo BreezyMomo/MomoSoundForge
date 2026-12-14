@@ -439,7 +439,7 @@ export function scoreIssues(
 }
 const cache = new WeakMap<SampleAsset, Float32Array[]>();
 /** Offline MIDI timing uses nearest frame, with ties to even as in the reference renderer. */
-function soundFontFrame(beats: number, bpm: number) {
+export function soundFontFrame(beats: number, bpm: number) {
   const value=beatsToSeconds(beats,bpm)*SOUND_FONT_RATE, lower=Math.floor(value);
   return value-lower===.5 && lower%2===0 ? lower : Math.round(value);
 }

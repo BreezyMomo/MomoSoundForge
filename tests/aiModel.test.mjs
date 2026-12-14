@@ -8,7 +8,7 @@ const origin = 'http://localhost:5180';
 const apiKey = 'fixture-only-key';
 const candidates = [{ title: 'A' }, { title: 'B' }, { title: 'C' }];
 const brief = {
-  scene: 'Village after the rain', mood: 'calm', seconds: 12, loop: true,
+  scene: 'Village after the rain', mood: 'calm', seconds: 12, loop: true, count: 3,
   scoreFormat: { unit: 'beats' }, instruments: [{ id: 'flute' }], language: 'en',
   revision: { selected: candidates[0], previousCandidates: candidates, feedback: 'Less dense' },
 };
@@ -85,6 +85,27 @@ describe('per-page music models', () => {
     expect((await first({ action: 'clear' })).body).toEqual({ configured: false });
     expect((await first(compose)).body).toEqual({ error: 'aiModel.config' });
     expect(calls).toHaveLength(3);
+  });
+
+  it('applies the new count on revisions, including when asking for fewer takes than before', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(envelope('OK')));
+    const send = await page(await bridge({ fetcher }));
+    await send(configure('https://example.invalid'));
+    for (const count of [undefined, null, '2', 1.5, 0, 4]) {
+      expect((await send({ ...compose, brief: { ...brief, count } })).body).toEqual({ error: 'aiModel.config' });
+    }
+    expect(fetcher).toHaveBeenCalledOnce();
+    for (const count of [1, 2]) {
+      const revision = { ...brief, count, seconds: 68.7 };
+      const request = { action: 'compose', brief: revision };
+      fetcher.mockResolvedValueOnce(new Response(envelope(answer)));
+      expect((await send(request)).body).toEqual({ error: 'aiModel.response' });
+      const requested = { candidates: candidates.slice(0, count) };
+      fetcher.mockResolvedValueOnce(new Response(envelope(JSON.stringify(requested))));
+      expect((await send(request)).body).toEqual(requested);
+      const { messages } = JSON.parse(fetcher.mock.lastCall[1].body);
+      expect(JSON.parse(messages[1].content)).toEqual(revision);
+    }
   });
 
   it('does not follow redirects or reuse an old key after a rejected configuration', async () => {

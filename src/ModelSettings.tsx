@@ -5,7 +5,7 @@ import { MusicContext } from "./studio/musicExchange";
 
 export function modelMessage(error: unknown) {
   const key = error instanceof Error ? error.message : "";
-  return /^(aiModel\.(config|auth|timeout|response|network|limit)|aiScore\.(invalid|instrument|duplicate|duration)|ai\.connectionError)$/.test(
+  return /^(aiModel\.(config|auth|timeout|response|network|limit)|aiScore\.(invalid|instrument|duplicate|duration|budget)|ai\.connectionError)$/.test(
     key,
   )
     ? key

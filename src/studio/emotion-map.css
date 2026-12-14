@@ -119,19 +119,23 @@
 .sf-ai-compose .sf-model[open] {width:100%}
 .sf-ai-compose details > p {margin: 8px 0}
 .sf-ai-compose code {display: block; padding: 8px; user-select:text; background:var(--sf-inset); margin-block:8px}
-.sf-ai-target {display:grid;gap:10px; grid-template-columns: 100px minmax(140px, 0.5fr) 1.5fr;}
+.sf-ai-target {display:grid;gap:10px;grid-template-columns:100px minmax(140px, 1fr) 88px minmax(0, 2fr)}
 .sf-ai-results, .sf-ai-connection {border-top:1px solid var(--sf-line);padding-top:14px}
-.sf-ai-takes {display:grid;gap:10px;grid-template-columns:repeat(3,minmax(0,1fr))}
+.sf-ai-takes {display:grid;gap:10px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
 .sf-studio .sf-composer .sf-ai-takes .sf-compose-take {position:relative;gap:6px}
 .sf-ai-takes .sf-compose-play {flex-wrap:nowrap}
 .sf-ai-takes .sf-compose-play svg {flex-shrink:0}
 .sf-ai-takes progress {position:absolute;inset:auto 8px 3px;width:calc(100% - 16px);height:3px;accent-color:var(--sf-accent)}
 .sf-ai-compose .sf-compose-create small {flex:1 1 220px}
 @container emotion (max-width: 620px) {
-  .sf-ai-target {grid-template-columns: 1fr 1.5fr}
+  .sf-ai-target {grid-template-columns: minmax(0,1fr) minmax(0,1.6fr) minmax(0,1fr)}
   .sf-ai-target label:last-child {grid-column: 1 / -1}
-  .sf-ai-takes {grid-template-columns: minmax(0,1fr)}
+  .sf-ai-takes {grid-auto-flow:row;grid-template-columns:minmax(0,1fr)}
   .sf-studio .sf-ai-compose button {white-space: normal; max-width: 100%}
+}
+@container emotion (max-width: 335px) {
+  .sf-ai-target {grid-template-columns: minmax(0,1fr) minmax(0,1.6fr)}
+  .sf-ai-target label:last-child {grid-column:auto}
 }
 .sf-reference-actions {
   display: flex;

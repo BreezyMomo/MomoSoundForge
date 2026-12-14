@@ -1,7 +1,7 @@
 export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
   "aiMusic.method": ["作曲方式", "Composition method"],
   "aiMusic.local": ["本地乐句 A / B", "Local sketches A / B"],
-  "aiMusic.tab": ["AI 作曲 · 写三个新方案", "AI composer · Three new takes"],
+  "aiMusic.tab": ["AI 作曲", "AI composer"],
   "aiMusic.analyzing": [
     "正在本机分析参考曲…",
     "Analyzing the reference on this device…",
@@ -21,11 +21,12 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
   "aiMusic.minor": ["偏 {0} 小三和弦", "Leans toward {0} minor"],
   "aiMusic.seconds": ["时长（秒）", "Seconds"],
   "aiMusic.form": ["播放方式", "Playback"],
+  "aiMusic.count": ["方案数量", "Takes"],
   "aiMusic.loop": ["无缝循环", "Loop"],
   "aiMusic.end": ["自然收尾", "Natural ending"],
   "aiMusic.duration": [
-    "请填写 8 到 60 之间的整数秒数。",
-    "Enter a whole number of seconds from 8 to 60.",
+    "请输入 1 到 120 秒的时长，可以填小数。",
+    "Enter a duration from 1 to 120 seconds. Decimals are allowed.",
   ],
   "aiMusic.instrument": ["偏好的音色", "Preferred sounds"],
   "aiMusic.instrumentExample": [
@@ -38,8 +39,8 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
     "Start playful, then ease back to leave room for dialogue",
   ],
   "aiMusic.connection": [
-    "用自己的模型或已配置 MCP 的 AI 客户端写三段可编辑的配乐。",
-    "Use your model or an MCP client to write three editable scores.",
+    "用自己的模型或已配置 MCP 的 AI 客户端创作可编辑的配乐。",
+    "Compose editable music with your own model or an MCP client.",
   ],
   "aiMusic.connect": ["连接本机服务", "Connect local service"],
   "aiMusic.help": ["第一次用？查看启动步骤", "First time? Set up the service"],
@@ -47,11 +48,12 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
     "下载并解压创作工具包，用 Node.js 22 或以上版本在解压后的 momo-sound-forge 目录运行下面的命令。启动后点击「连接本机服务」。",
     "Download and extract the skill. Run this command in the extracted momo-sound-forge folder with Node.js 22 or later, then connect the local service.",
   ],
-  "aiMusic.audition": ["试听并选择一个方案", "Listen and choose a take"],
+  "aiMusic.audition": ["试听配乐", "Preview music"],
   "aiMusic.previous": ["回听上一轮", "Previous takes"],
   "aiMusic.latest": ["返回最新一轮", "Latest takes"],
   "aiMusic.play": ["试听 {0} · {1}", "Play {0} · {1}"],
   "aiMusic.stop": ["停止试听 {0} · {1}", "Stop {0} · {1}"],
+  "aiMusic.singleTrackInfo": ["{0} 秒 · {1} BPM · {2} 轨", "{0} s · {1} BPM · {2} track"],
   "aiMusic.info": ["{0} 秒 · {1} BPM · {2} 轨", "{0} s · {1} BPM · {2} tracks"],
   "aiMusic.temp": [
     "只将选中的方案新建为作品。关闭或更换方向会清除待选方案。",
@@ -59,35 +61,41 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
   ],
   "aiMusic.feedback": ["以 {0} 为基础继续改", "Revise take {0}"],
   "aiMusic.next": ["接下来怎么写", "How to continue"],
-  "aiMusic.fresh": ["换一批新旋律", "Start fresh"],
+  "aiMusic.fresh": ["重新构思", "Start fresh"],
   "aiMusic.freshHint": [
     "沿用上方的场景和要求。本轮乐谱留在本机，方便回听。",
     "Reuse the scene and instructions above. The current scores stay on this device for comparison.",
   ],
   "aiMusic.feedbackExample": [
-    "例如，保留 A 的旋律，换成 B 的音色，减少鼓点",
-    "Keep A’s melody, use B’s instruments and thin out the drums",
+    "例如，保留开头的节奏，让后半段更安静",
+    "Keep the opening rhythm and soften the second half",
   ],
   "aiMusic.privacy": [
-    "生成时会发送场景、要求、参考特征和可用乐器信息。改写会附上本轮三份乐谱。参考音频留在本机。",
-    "Generation shares the scene, instructions, reference features and instrument list. Revisions include the three current scores. Reference audio stays on this device.",
+    "AI 会收到场景、要求、参考特征和可用乐器信息，改写时还会收到本轮乐谱。首次使用采样乐器可能需要联网下载。音频不会发给 AI。",
+    "The AI receives the scene, instructions, reference features and instrument list. Revisions include the current scores. Sampled instruments may need a download on first use. No audio is sent to the AI.",
+  ],
+  "aiMusic.palette": ["正在准备可用乐器…", "Preparing available instruments…"],
+  "aiMusic.samples": ["正在加载所选方案的乐器采样…", "Loading samples for the selected take…"],
+  "aiMusic.samplesFailed": [
+    "乐器采样加载失败。方案已保留，请检查网络后重试。",
+    "Samples couldn't load. Your takes are still available. Check your connection and try again.",
   ],
   "aiMusic.wait": [
-    "已准备好作曲要求，等待外部 AI 交回三份乐谱…",
-    "Brief ready. Waiting for three scores from your AI…",
+    "已准备好作曲要求，等待外部 AI 交回乐谱…",
+    "Brief ready. Waiting for your AI to submit the music…",
   ],
-  "aiMusic.generating": ["正在写三个方案…", "Composing three takes…"],
+  "aiMusic.generating": ["正在作曲…", "Composing…"],
   "aiMusic.cancel": ["取消请求", "Cancel request"],
-  "aiMusic.generate": ["生成三个方案", "Compose three takes"],
-  "aiMusic.rewrite": ["改写三个方案", "Compose three revisions"],
+  "aiMusic.generate": ["生成配乐", "Compose music"],
+  "aiMusic.rewrite": ["改写配乐", "Revise music"],
   "aiMusic.mcp": ["交给外部 AI 作曲（MCP）", "Use external AI (MCP)"],
   "aiMusic.mcpRevise": [
     "交给外部 AI 改写（MCP）",
     "Revise with external AI (MCP)",
   ],
   "aiMusic.prompt": [
-    "请用 sound_music_brief 读取页面 {0} 的作曲要求。按 scoreFormat 写三个不同的配乐方案，用 sound_music_submit 带上 pageId、requestId 和 candidates 提交给我试听。保留当前作品。",
-    "Read the brief for page {0} with sound_music_brief. Compose three distinct takes following scoreFormat. Use sound_music_submit with pageId, requestId and candidates for audition. Leave the current work intact.",
+    "请用 sound_music_brief 读取页面 {0} 的作曲要求。按 count 指定的数量和 scoreFormat 创作配乐，用 sound_music_submit 带上 pageId、requestId 和 candidates 一次提交给我试听。保留当前作品。",
+    "Read the brief for page {0} with sound_music_brief. Compose the number of takes specified by count, following scoreFormat. Submit them together with sound_music_submit using pageId, requestId and candidates. Leave the current work intact.",
   ],
   "aiMusic.closed": [
     "请先在「AI 作曲」中选择交给外部 AI。",
@@ -137,19 +145,23 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
     "Service or size limit reached. Try again later or request a simpler arrangement.",
   ],
   "aiScore.invalid": [
-    "需要三个符合格式的多轨乐谱。请重试或要求更简单的编曲。",
-    "Three valid multitrack scores are required. Retry or request a simpler arrangement.",
+    "乐谱格式或方案数量与作曲要求不符，请重试。",
+    "The score format or number of takes didn't match the request. Please try again.",
+  ],
+  "aiScore.budget": [
+    "配乐超出渲染容量。可以减少重叠的长音，缩短配乐，或让重复乐句共用同一片段。",
+    "The music exceeds the render budget. Use fewer overlapping sustained notes, shorten the cue or reuse repeating phrases.",
   ],
   "aiScore.instrument": [
     "乐谱使用了不可用的乐器或超出音域的音符，请按可用乐器重写。",
     "Use only the listed instruments and their pitch ranges.",
   ],
   "aiScore.duplicate": [
-    "有方案的主旋律重复了，请重写三个不同的旋律。",
-    "Some melodies repeat. Request three distinct melodies.",
+    "有些方案的音乐内容重复了，请尝试不同的节奏、音色或编排。",
+    "Some takes have identical musical content. Try different rhythms, sounds or arrangements.",
   ],
   "aiScore.duration": [
-    "乐谱超出片段或未写满目标时长，请调整乐句长度后重试。",
-    "Notes fall outside the phrase or do not cover the target duration. Adjust the phrase length.",
+    "请检查速度和音符位置，确保乐句在指定时长内。",
+    "Check the tempo and note positions so each phrase fits within the requested duration.",
   ],
 };

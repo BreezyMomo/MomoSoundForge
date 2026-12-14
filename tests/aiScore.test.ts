@@ -28,7 +28,7 @@ function response() {
 }
 
 let palette: Awaited<ReturnType<typeof scorePalette>>;
-const request = { seconds: 8, loop: true };
+const request = { seconds: 8, loop: true, count: 3 };
 beforeAll(async () => {
   await prepareScEngine(async () => Uint8Array.from(
     await readFile("node_modules/supersonic-scsynth-core/wasm/clockwork-scsynth.wasm"),
@@ -42,11 +42,17 @@ describe("AI score exchange", () => {
     const ids = palette.instruments.map(v => v.id);
     expect(new Set(ids).size).toBe(ids.length);
     expect(ids).toEqual(expect.arrayContaining(["keys", "pad", "pluck", "bass", "sc-glide-whistle"]));
-    for (const { id, low, high } of palette.instruments) {
+    for (const { id, low, high, kind } of palette.instruments) {
       const raw = response();
       Object.assign(raw.candidates[0].tracks[0], { instrument: id, notes: [[0, low, 1, 82], [2, high, 1, 88], [5, low, 2, 74]] });
+      if (kind === "soundfont") Reflect.deleteProperty(raw.candidates[0].tracks[0], "repeatBeats");
       const [{ project }] = await compileScores(raw, palette, request);
       expect(projectScoreIssues(project)).toEqual([]);
+      if (kind === "soundfont") {
+        expect(project.inputs[0].player.score!.instruments[0].soundFont).toBeDefined();
+        expect(Object.keys(project.assets).length).toBeGreaterThan(0);
+        continue;
+      }
       const part = project.inputs[0];
       const audio = renderProject({ ...project, inputs: [part], duration: 4 });
       expect(audio.left.subarray(0, 48000).some(x => Math.abs(x) > 0.005), id).toBe(true);
@@ -78,9 +84,9 @@ describe("AI score exchange", () => {
 
   it.each([8, 15, 30, 60, 17.5])("fits %s seconds including partial repeats and natural endings", async seconds => {
     for (const loop of [true, false]) {
-      const [{ project }] = await compileScores(response(), palette, { seconds, loop });
+      const [{ project }] = await compileScores(response(), palette, { seconds, loop, count: 3 });
       expect(project.loopRegion).toEqual(loop ? { start: 0, end: seconds, crossfade: 0 } : undefined);
-      expect(project.bpm! * seconds / 240).toBeCloseTo(Math.round(seconds / 2));
+      expect(project.bpm).toBe(120);
       expect(projectScoreIssues(project)).toEqual([]);
       const audio = renderProject(project, 8000);
       expect(audio.left.length).toBe(seconds * 8000);
@@ -100,6 +106,58 @@ describe("AI score exchange", () => {
     expect(project.inputs[1]).toMatchObject({ loop: true, duration: 8, sourceEnd: 4 });
     expect(projectScoreIssues(project)).toEqual([]);
   });
+
+  it("keeps a single part, its rests and a five-note chord at the requested BPM without bar rounding", async () => {
+    const solo = { name: "Rest", bpm: 120, tracks: [{
+      name: "Chord", instrument: "keys", gain: 0.35, pan: -0.3,
+      notes: [48, 52, 55, 59, 64].map(midi => [5.25, midi, 2.5, 77]),
+    }] };
+    const [{ project, score }] = await compileScores({ candidates: [solo] }, palette, { count: 1, seconds: 17, loop: false });
+    expect(score).toEqual(solo);
+    expect(project).toMatchObject({ bpm: 120, duration: 17, inputs: [{ start: 2.5, gain: 0.35, pan: -0.3 }] });
+    const heard = renderProject(project, 8000);
+    expect(heard.left).toHaveLength(17 * 8000);
+    expect(heard.left.subarray(0, 21000).every(s => s === 0)).toBe(true);
+    expect(heard.rms).toBeGreaterThan(0.001);
+    expect(heard.left.subarray(40000).every(s => s === 0)).toBe(true);
+  });
+
+  it("supports non-four-beat repeating parts, long cues and more than four tracks within budget", async () => {
+    const tracks = Array.from({ length: 5 }, (_, i) => ({
+      name: String(i), instrument: "pluck", repeatBeats: 3.5,
+      notes: [[i / 2, 60 + i, 0.2, 70]],
+    }));
+    const [{ project }] = await compileScores({ candidates: [{ name: "Seven", bpm: 94, tracks }] }, palette,
+      { count: 1, seconds: 68.7, loop: true });
+    expect(project.inputs).toHaveLength(5);
+    expect(project.inputs[4].sourceEnd).toBeCloseTo(3.5 * 60 / 94);
+    expect(project.bpm).toBe(94);
+    expect(project.loopRegion?.end).toBe(68.7);
+    expect(projectScoreIssues(project)).toEqual([]);
+    const replay = await unpackProject(await packProject(project));
+    const rendered = renderProject(replay, 8000);
+    expect(rendered.left).toHaveLength(68.7 * 8000);
+    expect(Math.abs(rendered.left.at(-1)!)).toBeLessThan(0.001);
+  });
+
+  it("keeps complete shared SoundFont references without loading PCM during submission", async () => {
+    const instrument = "sc-lightweight-synth-piano";
+    const track = { name: "Piano", instrument, notes: [[0, 60, 1.8, 64]] };
+    const tracks = [track, { ...track, notes: [[0, 48, 1.8, 71]] }];
+    const [{ project }] = await compileScores({ candidates: [{ name: "Piano", bpm: 120, tracks }] }, palette,
+      { count: 1, seconds: 1, loop: false });
+    expect(Object.keys(project.assets)).toEqual(Object.keys(palette.resolve(instrument)!.assets));
+    expect(project.inputs[0].player.score!.notes[0].duration).toBe(1.8);
+    expect(projectScoreIssues(project)).toEqual([]);
+  });
+
+  it("accepts a last note at the 10 ms clip boundary even for fractional seconds", async () => {
+    const tracks = [{ name: "key", instrument: "keys", notes: [[16, 64, 0.02, 80]] }];
+    const [{ project }] = await compileScores({ candidates: [{ name: "end", bpm: 120, tracks }] }, palette,
+      { count: 1, seconds: 8.01, loop: false });
+    expect(project.inputs[0].duration).toBeGreaterThanOrEqual(0.01);
+    expect(project.inputs[0].player.score!.notes[0].duration).toBe(0.02);
+  });
 });
 
 describe("untrusted AI response", () => {
@@ -112,10 +170,11 @@ describe("untrusted AI response", () => {
     await invalid({ candidates, assets: {} });
     await invalid({ candidates: [...candidates, candidates[0]] });
     const track = candidates[2].tracks[0];
-    await invalid({ candidates }, "duration", { seconds: NaN, loop: true });
-    await invalid({ candidates }, "duration", { seconds: 60.1, loop: true });
+    await invalid({ candidates }, "duration", { ...request, seconds: NaN });
+    await invalid({ candidates }, "duration", { ...request, seconds: 120.1 });
     for (const patch of [{ notes: [] }, { notes: Array(257).fill([0, 60, 1, 85]) },
-      { notes: [[1, 60, 1, 1], [1, 61, 1, 2], [1, 62, 1, 3]] }, { name: "   " }, { name: "a".repeat(65) },
+      { notes: [[1, 60, 1, 1], [1, 60, 1, 2]] }, { name: "   " }, { name: "a".repeat(65) },
+      { pan: 1.01 }, { gain: -0.5 }, { gain: NaN }, { pan: "left" },
       { synth: { source: "unsafe" } }, { url: "https://invalid" }]) {
       candidates[2].tracks[0] = { ...track, ...patch };
       await invalid({ candidates });
@@ -139,21 +198,30 @@ describe("untrusted AI response", () => {
       await invalid(raw, "duration");
     }
     track.notes[0] = [0, 64, 1, 90];
-    for (const width of [0, 6, Infinity, 20]) {
+    for (const width of [0, 0.01, Infinity, 20]) {
       track.repeatBeats = width;
       await invalid(raw, "duration");
     }
     await invalid({ candidates: response().candidates.map(cue => ({ ...cue, bpm: "120" })) }, "duration");
   });
 
-  it("detects a transposed copy even across renamed, retimed, revoiced and fully written-out repeats", async () => {
-    const raw = response();
-    const track = raw.candidates[1].tracks[0];
-    track.repeatBeats = 16;
-    track.notes = [0, 8].flatMap(offset => raw.candidates[0].tracks[0].notes.map(
-      ([start, midi, length]) => [start + offset, midi + 4, length / 2, 66],
-    )).reverse();
-    await invalid(raw, "duplicate");
+  it("allows the same pitches with different rhythms, instruments and accompaniment, rejects renamed copies", async () => {
+    const a = response().candidates[0];
+    const b = structuredClone(a);
+    b.name = "Rename";
+    b.tracks[0].name = "Solo";
+    b.tracks[0].notes.reverse();
+    const raw = { candidates: [a, b] };
+    const two = { ...request, count: 2 };
+    await invalid(raw, "duplicate", two);
+    b.tracks[0].notes[0][0] = 6.875;
+    expect(await compileScores(raw, palette, two)).toHaveLength(2);
+    b.tracks[0].notes[0][0] = 7;
+    b.tracks[0].instrument = "pluck";
+    expect(await compileScores(raw, palette, two)).toHaveLength(2);
+    b.tracks[0].instrument = "keys";
+    b.tracks[1].notes[0][1] += 1;
+    expect(await compileScores(raw, palette, two)).toHaveLength(2);
   });
 
   it("rejects a seemingly small score whose sustained voices exceed the actual renderer budget", async () => {
@@ -161,6 +229,21 @@ describe("untrusted AI response", () => {
     Object.assign(raw.candidates[0].tracks[1], {
       instrument: "sc-warm-string-pad", repeatBeats: 120, notes: [[0, 62, 119, 82], [0, 65, 119, 82]],
     });
-    await invalid(raw, "invalid", { seconds: 60, loop: false });
+    await invalid(raw, "budget", { seconds: 60, loop: false, count: 3 });
+  });
+
+  it("rejects overflowing native budgets and mismatched candidate counts", async () => {
+    const track = { name: "one", instrument: "sc-lightweight-synth-piano",
+      notes: Array.from({ length: 16 }, (_, i) => [i / 16, 60, 2, 78]) };
+    const raw = { candidates: [{ name: "cue", bpm: 120, tracks: [track] }] };
+    for (const count of [0, 2, 4, 1.25]) await invalid(raw, "invalid", { ...request, count });
+    const goal = { ...request, count: 1 };
+    await invalid(raw, "budget", goal);
+    track.notes.pop();
+    expect(await compileScores(raw, palette, goal)).toHaveLength(1);
+    const parts = Array.from({length: 17}, () => track);
+    await invalid({ candidates: [{ name: "cue", bpm: 120, tracks: parts }] }, "invalid", goal);
+    track.notes = Array.from({length: 220}, (_, i) => [i / 16, 60, 0.01, 78]);
+    await invalid({ candidates: [{ name: "cue", bpm: 120, tracks: parts.slice(0,5) }] }, "budget", goal);
   });
 });

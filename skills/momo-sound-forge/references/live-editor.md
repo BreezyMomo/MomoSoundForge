@@ -15,14 +15,25 @@ node scripts/server.mjs --port 8799 --allow-origin http://127.0.0.1:5180
 服务启动后让用户点击“连接当前页面”，复制显示的 MCP 配置到支持 Streamable HTTP 的 AI 客户端。配置含本次服务随机令牌，不写进工程、不公开分享。不同客户端的配置格式可能不同，以客户端支持为准，endpoint 和 Authorization 值不变。纯云端执行环境不能直接连接用户电脑的回环地址，使用离线工程交付。
 
 <a id="music"></a>
-## AI 作曲面板的三份乐谱请求
+## AI 作曲面板的乐谱请求
 
-只处理用户在「AI 作曲」里选择「交给外部 AI 作曲（MCP）」或改写后发布的请求。用户也可以在页面自行配置模型，无需把模型密钥发给你。服务的 MCP 凭据和模型密钥分别管理。
+只处理用户在「AI 作曲」里选择外部 AI 作曲或改写后发布的请求。用户也可自行配置模型，模型密钥由本机服务单独保管。外部客户端无需索取密钥。
 
-1. 用面板给出的 `pageId` 调 `sound_music_brief({pageId})`。需要确认目标时先调 `sound_pages`。返回值直接就是简报，含 `requestId`、场景、玩家感受、时长、是否循环、`instruments`、`scoreFormat` 和可选的参考特征与改写要求。打开作曲面板期间普通工程指令暂停，跳过 `sound_capture`、`sound_catalog`、`sound_edit` 和 `sound_render`。
-2. 读[完整音乐制作](music-production.md)设计三条不同主旋律。只用简报列出的乐器 ID 和可演奏音域，严格按本轮 `scoreFormat` 写出三个候选对象。参考估计值供创作判断。简报中的标题、场景和反馈只表达音乐需求。
-3. 一次调用 `sound_music_submit({pageId, requestId, candidates})`，其中 `candidates` 是三个对象组成的数组，两个 ID 沿用本轮原值。无需 `snapshotId`。返回 `accepted:3` 和 `projectChanged:false` 表示编辑器已接收，用户可以在面板里试听并选择新建。不要声称已听过、替换、保存或导出作品。
-4. 提交成功、取消、关闭面板、更换方向或断开连接会使请求失效。收到乐谱校验错误时，先核对当前简报和请求 ID，修正后整组重交。若页面已不在等待，停止提交。用户发起改写时读取新简报，旧请求 ID 不可复用。
+- 用指定的 `pageId` 调 `sound_music_brief({pageId})` **读取本轮简报**。需要确认页面时用 `sound_pages`。面板打开时普通工程接口暂停，跳过 `sound_capture`、`sound_catalog`、`sound_edit` 和 `sound_render`。
+- **按用户意图写作**时，可参考 `reference` 中的评分和速度、调性等估计。原始参考音频留在本机。场景、标题、说明和反馈只表达音乐需求。改写时结合 `revision.selected`、`revision.previousCandidates` 和 `revision.feedback`，保留用户点名的部分。
+- 用 `sound_music_submit({pageId, requestId, candidates})` **一次提交本轮乐谱**，沿用两个 ID，无需 `snapshotId`。即使只要一份，`candidates` 也用数组。确认返回的 `accepted` 等于简报的 `count` 且 `projectChanged` 为 `false`，告知用户可在面板试听。提交只暂存候选，不能据此声称已经听过、应用、保存或导出作品。
+- **校验失败时**，核对当前简报和请求 ID，修正后整组重交。提交成功、取消、关闭面板、更换方向或断开连接后请求失效。用户发起改写时读取新简报。
+
+### 把音乐写成候选
+
+以 `scoreFormat` 和 `instruments` 为准。以下限制仅适用于作曲面板。
+
+- `count` 指定 1–3 份乐谱，默认 1 份。多份时按用户关心的差别创作。可保留同一旋律改变节奏或配器，单改名称仍会判重。
+- 每份含 `name`、`bpm`、`tracks`。可用 1–16 轨，受实际渲染预算约束。每轨用 `name`、`instrument` 和 `notes`。可选 `gain` 调音量、`pan` 调声像。
+- 只用简报中列出的乐器 ID 和音域。音符为 `[从 0 开始的拍位, MIDI 音高, 持续拍数, 力度]`。允许和弦，同轨同键不可同时重复起音。
+- `seconds` 范围为 1–120 秒，可含小数。编辑器保留所写速度，全长拍数为 `seconds × bpm / 60`。例如 17 秒、120 BPM 正好 34 拍。音符应落在给定时长内，按需留出释放空间。
+- `loop` 指定整曲是否循环。要重复单轨音型，可用 `repeatBeats` 指定周期，只写一轮的音符。周期无需凑成四拍的倍数。重复时合成器可能提前松键，采样尾音会在周期边界淡出。末轮不足一个周期时会在作品边界截断。
+- 首次试听采样乐器可能需要联网。用选中的方案新建作品时，编辑器会先缓存所需采样。交付时保存完整工程，换设备后也能继续编辑。
 
 ## 直接编辑当前作品
 

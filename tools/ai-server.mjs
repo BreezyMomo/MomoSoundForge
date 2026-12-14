@@ -21,10 +21,10 @@ export const AI_TOOLS = [
   tool('sound_pages', 'List only pages explicitly connected by the user. Select the correct page by name and ID.', {}),
   tool('sound_schema', 'Read native editing operations, units, defaults and constraints.', page, ['pageId']),
   tool('sound_capture', 'Capture the current project, instrument mappings and video markers. Returns a fresh snapshotId; excludes PCM. Invalidates prior snapshot on this page.', page, ['pageId']),
-  tool('sound_music_brief', 'Read the active composition request, desired player feeling, available instruments, feedback and scoreFormat. Use its requestId to submit three original scores for preview.', page, ['pageId']),
-  tool('sound_music_submit', 'Stage exactly three distinct editable multitrack scores for the current music request. Follow scoreFormat and use instrument IDs from sound_music_brief. The user previews and chooses a candidate. The open project is unchanged.', {
+  tool('sound_music_brief', 'Read the active composition request, requested count, desired player feeling, available instruments, feedback and scoreFormat. Use the requestId to submit original scores for preview.', page, ['pageId']),
+  tool('sound_music_submit', 'Stage the requested number of editable scores together for preview. Follow count, scoreFormat and instrument IDs from sound_music_brief. Make alternatives meaningfully different for the user. The open project is unchanged.', {
     ...page, requestId: { type: 'string', minLength: 1, maxLength: 128 },
-    candidates: { type: 'array', minItems: 3, maxItems: 3, items: { type: 'object' } },
+    candidates: { type: 'array', minItems: 1, maxItems: 3, items: { type: 'object' } },
   }, ['pageId', 'requestId', 'candidates'], false),
   tool('sound_catalog', 'Search bundled offline sounds and enabled, loaded subscriptions by name, supported action phrases or description. Use returned IDs for insert. Personal scope searches saved works in the connected folder only on request. Paginated.', { ...page, query: string, scope: { enum: ['factory', 'personal'] }, offset: number }, ['pageId']),
   tool('sound_resources', 'Search bundled sounds and enabled, loaded subscriptions by default. Use kind synth for procedural effects or instrument for playable definitions. With resourceId, read the definition in the same scope. Only on request, local reads the connected folder and versions reads My versions in this browser. Results are paginated. Does not switch folders.', {...page,scope:{enum:['factory','local','versions']},kind:{enum:['recording','synth','instrument','sound']},query:string,resourceId:string,offset:{type:'integer',minimum:0}}, ['pageId']),

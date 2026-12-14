@@ -1,78 +1,42 @@
-import { bundledEntries } from "../bundledLibrary";
 import { assertRenderBudget } from "../engine";
-import { language, t } from "../i18n";
-import { beatsToSeconds, emptyScore, MAX_SCORE_NOTES, MAX_TOTAL_NOTES, type Instrument, type NoteEvent } from "../instruments";
-import { clamp, makeLayer, makeProject, parseProject, SAMPLE_RATE, type Project } from "../model";
-import { noteTrackDefinition, type InstrumentDefinition } from "../soundDefinitions";
-import { compileAuthoredSynth } from "../supercollider/authoredSynth";
-import { BASIC_SYNTH } from "../synthesizers";
+import {
+  beatsToSeconds, emptyScore, MAX_SCORE_NOTES, MAX_TOTAL_NOTES,
+  noteEndSeconds, scoreRegions, soundFontFrame, type NoteEvent,
+} from "../instruments";
+import { makeLayer, makeProject, MAX_ASSET_BYTES, parseProject, SAMPLE_RATE, type Project } from "../model";
+import { sampleFrames } from "../sampleReference";
+import { SOUND_FONT_RATE } from "../soundfont/runtime";
+import type { Palette } from "./aiScorePalette";
+export { scorePalette } from "./aiScorePalette";
 
-export type ScoreRequest = { seconds: number; loop: boolean };
+export type ScoreRequest = { seconds: number; loop: boolean; count: number };
 type Hit = [beat: number, midi: number, beats: number, velocity: number];
-type Track = { name: string; instrument: string; notes: Hit[]; repeatBeats?: number };
+type Track = {
+  name: string; instrument: string; notes: Hit[]; repeatBeats?: number;
+  gain?: number; pan?: number;
+};
 type Candidate = { name: string; bpm: number; tracks: Track[] };
 
-export const scoreFormat = {
-  output: { candidates: [{ name: "title", bpm: 120, tracks: [
-    { name: "lead", instrument: "keys", repeatBeats: 4, notes: [[0, 64, 1, 88], [1, 67, 1, 76], [2, 72, 1.75, 80]] },
-    { name: "low", instrument: "bass", repeatBeats: 4, notes: [[0, 48, 1.8, 76], [2, 43, 1.8, 68]] },
-  ] }] },
-  candidates: "Write exactly 3 new cues with distinct melodic intervals. Example shows one candidate. Only these fields. Names 1–64 characters.",
-  time: "4/4. BPM 20–300, adjusted to round(seconds*bpm/240) whole bars. Start in bar 1 and play into the last bar.",
-  tracks: "2–4 per cue. Put melody first with at least 3 notes, varied pitches, no simultaneous attacks. Use only listed instrument IDs.",
-  notes: "[beat from 0, integer MIDI within range, duration in beats >=0.0625, integer velocity 1–127]. Up to 256 per track, 4 voices at once.",
-  repeatBeats: "Optional pattern length in beats (4,8,12,16... up to total beats). Write only that pattern. It repeats to target duration, cutting the final repeat if needed. Omit for a through-composed part.",
-  ending: "All notes must fit their pattern or cue. For a loop, connect back to bar 1. Otherwise cadence and let the last note ring out.",
-  cost: "Prefer 8–16 beat phrases. Use at most one sc- instrument in a sparse pattern. Hold sc- pads for at least 1.2 s. Use keys, pluck, pad or bass for long parts and chords.",
-};
+export const isScoreDuration = (seconds: number) =>
+  Number.isFinite(seconds) && seconds >= 1 && seconds <= 120;
 
-type Voice = { instrument: Instrument; gain: number; cost: number };
-
-// Only a short list of names and playable ranges goes to the model. Keep
-// validated, complete definitions in the session that requested the score.
-export async function scorePalette() {
-  const voices = new Map<string, Voice>();
-  const patches = [
-    ["keys", "chime", 45, 96, "triangle", 0.008, 1.35, 0.10, 4500, 0.25],
-    ["pluck", "pluck", 36, 96, "triangle", 0.004, 2.85, 0.08, 2500, 0.16],
-    ["pad", "soft", 36, 88, "sine", 0.078, 0.55, 0.15, 1250, 0.12],
-    ["bass", "warm", 24, 64, "sine", 0.012, 0.95, 0.09, 850, 0.55],
-  ] as const;
-  for (const [id, label, low, high, wave, attack, decay, release, cutoff, drive] of patches) {
-    const { instrument } = noteTrackDefinition({
-      ...BASIC_SYNTH, id, name: t("moodScore." + label),
-      defaults: { ...BASIC_SYNTH.defaults, wave, attack, decay, release, cutoff, drive },
-    });
-    instrument.id = id;
-    instrument.keyRange = { low, high };
-    Object.assign(instrument.regions[0], { id, keyLow: low, keyHigh: high, releaseSeconds: release });
-    voices.set(id, { instrument, gain: id === "pad" ? 0.16 : 0.28, cost: 4 });
-  }
-
-  // No recording downloads or incomplete instruments. Only offer a single
-  // continuous, velocity-independent pitch range that a MIDI tuple can address.
-  const english = language.interfaceLanguage() === "en";
-  for (const entry of bundledEntries) {
-    if (entry.kind !== "instrument" || entry.generation !== "synth") continue;
-    const resource = await entry.load(english).catch(() => undefined);
-    if (resource?.kind !== "instrument") continue;
-    const { assets, instrument } = resource.payload as InstrumentDefinition;
-    const [r] = instrument.regions;
-    const program = r.synth?.scProgram;
-    if (Object.keys(assets).length || instrument.regions.length !== 1 || program?.voice !== "authored-v1" ||
-      r.fixedPitch || r.playback === "one-shot" || r.velocityLow !== 1 || r.velocityHigh !== 127) continue;
-    const cost = Math.max(12, compileAuthoredSynth(program.source).graph.units.length);
-    voices.set(entry.id, { instrument: { ...instrument, name: resource.name }, gain: 1, cost });
-  }
-  const instruments = Array.from(voices, ([id, { instrument }]) => {
-    const [{ keyLow: low, keyHigh: high }] = instrument.regions;
-    return { id, name: instrument.name, low, high };
-  });
-  return { instruments, resolve: (id: string) => voices.get(id) };
+export function scoreFormat({ seconds, count, loop }: ScoreRequest) {
+  return {
+    output: { candidates: [{ name: "title", bpm: 120, tracks: [
+      { name: "part", instrument: "keys", notes: [[0, 64, 0.5, 82]] },
+    ] }] },
+    candidates: `Return exactly ${count} original score(s). Example shows syntax only. Names 1–64 characters.`,
+    time: `Keep the chosen BPM (20–300). Available quarter-note beats = ${seconds} * bpm / 60. Any grouping, rests and offbeats are valid.`,
+    tracks: "1–16 tracks in any order. Use listed instrument IDs and ranges. Optional gain 0–1.5 and pan -1 (left) to 1 (right).",
+    notes: "[start beat from 0, integer MIDI, duration in beats >=0.005, integer velocity 1–127]. Up to 256 notes per track, 1024 per score. Chords allowed. No duplicate key at the same onset within one track.",
+    repeatBeats: "Optional pattern duration in beats, at least 0.0625. Write one cycle only. It repeats to the target time. Allow release space: synth gates may end early and sample tails fade at the boundary. The last cycle can be partial.",
+    ending: "Keep notes inside their pattern or cue. Allow space for releases. " +
+      (loop ? "The end connects to the start." : "End naturally within the requested time."),
+    cost: "Rendering is bounded. Use repeatBeats for repeated material. Long simultaneous voices, especially procedural synths, and many different samples cost more.",
+  };
 }
-type Palette = Awaited<ReturnType<typeof scorePalette>>;
 
-function fail(code: "invalid" | "instrument" | "duplicate" | "duration" = "invalid"): never {
+function fail(code: "invalid" | "instrument" | "duplicate" | "duration" | "budget" = "invalid"): never {
   throw Error("aiScore." + code);
 }
 
@@ -87,115 +51,153 @@ function nameOf(value: unknown) {
   return value.trim();
 }
 
-function readTrack(raw: unknown, total: number, palette: Palette, melody: boolean): Track {
-  const { name, instrument, repeatBeats, notes } = fields(raw, ["name", "instrument", "repeatBeats", "notes"]);
+function readTrack(raw: unknown, total: number, palette: Palette): Track {
+  const { name, instrument, repeatBeats, notes, gain, pan } = fields(raw, ["name", "instrument", "repeatBeats", "notes", "gain", "pan"]);
   if (typeof instrument !== "string" || instrument.length > 120) fail("instrument");
   const voice = palette.resolve(instrument);
   if (!voice) fail("instrument");
-  const [range] = voice.instrument.regions;
-  if (repeatBeats !== undefined && (typeof repeatBeats !== "number" || !Number.isInteger(repeatBeats) ||
-    repeatBeats < 4 || repeatBeats > total || repeatBeats % 4)) fail("duration");
-  if (!Array.isArray(notes) || notes.length < (melody ? 3 : 1) || notes.length > MAX_SCORE_NOTES) fail();
+  if (gain !== undefined && (typeof gain !== "number" || !Number.isFinite(gain) || gain < 0 || gain > 1.5)) fail();
+  if (pan !== undefined && (typeof pan !== "number" || !Number.isFinite(pan) || Math.abs(pan) > 1)) fail();
+  if (repeatBeats !== undefined && (typeof repeatBeats !== "number" || !Number.isFinite(repeatBeats) ||
+    repeatBeats < 0.0625 || repeatBeats > total + 1e-6)) fail("duration");
+  if (!Array.isArray(notes) || !notes.length || notes.length > MAX_SCORE_NOTES) fail();
   const hits = Array.from(notes, (note): Hit => {
     if (!Array.isArray(note) || note.length !== 4) fail();
     const [start, midi, length, velocity] = note;
-    if (!Number.isInteger(midi) || midi < range.keyLow || midi > range.keyHigh) fail("instrument");
+    if (!Number.isInteger(midi) || midi < voice.low || midi > voice.high) fail("instrument");
     if (!Number.isInteger(velocity) || velocity < 1 || velocity > 127) fail();
-    if (!Number.isFinite(start) || !Number.isFinite(length) || start < 0 || length < 0.0625 ||
+    if (!Number.isFinite(start) || !Number.isFinite(length) || start < 0 || length < 0.005 ||
       start + length > (repeatBeats ?? total) + 1e-6) fail("duration");
     return [start, midi, length, velocity];
   }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let active: Hit[] = [];
-  for (const hit of hits) {
-    active = active.filter(([beat, , length]) => beat + length > hit[0] + 1e-6);
-    if (active.length >= 4 || active.some(([beat, midi]) => beat === hit[0] && (melody || midi === hit[1]))) fail();
-    active.push(hit);
+  for (let i = 1; i < hits.length; i++) {
+    if (hits[i-1][0] === hits[i][0] && hits[i-1][1] === hits[i][1]) fail();
   }
-  if (melody && hits.every(hit => hit[1] === hits[0][1])) fail();
-  return { name: nameOf(name), instrument, ...(repeatBeats !== undefined && { repeatBeats }), notes: hits };
+  return {
+    name: nameOf(name), instrument, notes: hits,
+    ...(repeatBeats !== undefined && { repeatBeats }),
+    ...(gain !== undefined && { gain }), ...(pan !== undefined && { pan }),
+  };
 }
 
-// Normalize pitch, tempo, dynamics, and any written-out repetitions. Changing
-// the key, orchestration or name doesn't make a new tune.
-function motif({ notes }: Track) {
-  const line = notes.map(note => note[1] - notes[0][1]);
-  for (let n = 1; n < line.length; n++) {
-    if (line.length % n === 0 && line.every((v, i) => v === line[i % n])) return line.slice(0, n).join();
+// Reject copies of the performance, not variations on the same tune. Ignore
+// display names and order. Include all parts and their effective mix settings.
+function performanceKey({ inputs, bpm }: Project, tracks: Track[]) {
+  return JSON.stringify([bpm, inputs.map((layer, index) => {
+    const score = layer.player.score!;
+    return JSON.stringify([
+      tracks[index].instrument, layer.start, layer.gain, layer.pan, layer.loop ? layer.sourceEnd : null,
+      score.notes.map(n => [n.start, n.midi, n.duration, n.velocity]),
+    ]);
+  }).sort()]);
+}
+
+// FluidSynth needs a separate non-percussion channel for every simultaneous
+// retrigger of the same key. Count overlaps at the engine's actual frame rate.
+function checkUnisons(notes: NoteEvent[], bpm: number) {
+  const ends = new Map<number, number[]>();
+  for (const note of notes) {
+    const start = soundFontFrame(note.start, bpm);
+    const held = (ends.get(note.midi) ?? []).filter(end => end > start);
+    if (held.length >= 15) fail("budget");
+    held.push(Math.max(start + 1, soundFontFrame(note.start + note.duration, bpm)));
+    ends.set(note.midi, held);
   }
-  return line.join();
 }
 
 function compile(raw: unknown, palette: Palette, { seconds, loop }: ScoreRequest) {
-  const { name, bpm: tempo, tracks: parts } = fields(raw, ["name", "bpm", "tracks"]);
-  if (typeof tempo !== "number" || !Number.isFinite(tempo) || tempo < 20 || tempo > 300) fail("duration");
-  if (!Array.isArray(parts) || parts.length < 2 || parts.length > 4) fail();
-  const bars = clamp(Math.round(seconds * tempo / 240), Math.ceil(seconds * 20 / 240), Math.floor(seconds * 300 / 240));
-  const bpm = bars * 240 / seconds;
-  const total = bars * 4;
-  const tracks = Array.from(parts, (part, i) => readTrack(part, total, palette, !i));
+  const { name, bpm, tracks: parts } = fields(raw, ["name", "bpm", "tracks"]);
+  if (typeof bpm !== "number" || !Number.isFinite(bpm) || bpm < 20 || bpm > 300) fail("duration");
+  if (!Array.isArray(parts) || !parts.length || parts.length > 16) fail();
+  const total = seconds * bpm / 60;
+  const tracks = Array.from(parts, part => readTrack(part, total, palette));
   const score: Candidate = { name: nameOf(name), bpm, tracks };
-  if (tracks.reduce((sum, track) => sum + track.notes.length, 0) > MAX_TOTAL_NOTES) fail();
-  if (!tracks.some(track => track.notes[0][0] < 4) || !tracks.some(track => {
-    const width = track.repeatBeats ?? total;
-    return track.notes.some(([beat, , length]) => {
-      const last = beat + (Math.ceil((total - beat) / width) - 1) * width;
-      return last + length > total - 4;
-    });
-  })) fail("duration");
+  if (tracks.every(track => track.gain === 0)) fail();
+  if (tracks.reduce((sum, track) => sum + track.notes.length, 0) > MAX_TOTAL_NOTES) fail("budget");
 
+  const project = makeProject(score.name);
+  project.bpm = bpm;
+  project.duration = seconds;
+  if (loop) project.loopRegion = { start: 0, end: seconds, crossfade: 0 };
   let operations = 0;
-  const inputs = tracks.map((track, part) => {
+  project.inputs = tracks.map((track, part) => {
     const voice = palette.resolve(track.instrument)!;
     const instrument = structuredClone(voice.instrument);
-    const [region] = instrument.regions;
-    const width = track.repeatBeats ?? total;
-    const duration = beatsToSeconds(width, bpm);
-    const repeated = width < total;
-    // Keep the attack at the written beat and fit the release inside the
-    // playable source. Never alter an instrument shared by another candidate.
-    const remaining = beatsToSeconds(width - track.notes.at(-1)![0], bpm);
-    region.releaseSeconds = Math.min(region.releaseSeconds, remaining - Math.min(0.045, remaining * 0.45));
-    const lastOff = width - region.releaseSeconds * bpm / 60;
+    Object.assign(project.assets, voice.assets);
+    const repeated = track.repeatBeats !== undefined && track.repeatBeats < total - 1e-6;
+    // Don't render minutes of silent buffers for a part that enters late.
+    // Leave one frame of margin for decimal durations at the 10 ms clip minimum.
+    const lastStart = (seconds - 0.01 - 1 / SAMPLE_RATE) * bpm / 60;
+    const offset = repeated ? 0 : Math.floor(Math.min(track.notes[0][0], lastStart));
+    const start = beatsToSeconds(offset, bpm);
+    const width = repeated ? beatsToSeconds(track.repeatBeats!, bpm) : seconds - start;
     const id = "part-" + part;
-    const notes = track.notes.map(([start, midi, length, velocity], i): NoteEvent => {
-      const held = Math.min(length, lastOff - start);
-      const frames = Math.ceil((beatsToSeconds(held, bpm) + region.releaseSeconds) * SAMPLE_RATE);
-      operations += frames * voice.cost;
-      if (operations > 60_000_000) fail(); // Same synth work limit as renderScore.
-      return { id: id + "-" + i, start, midi, duration: held, velocity,
-        instrumentId: instrument.id, articulation: region.articulation };
-    });
-    const gain = voice.gain * (part ? 0.8 : 1);
-    // Layer looping keeps one editable pattern even for a one-minute cue.
-    // A partial final cycle needs its own fade at the clip boundary.
-    const fade = loop ? 0.025 : 0.28;
+    const notes = track.notes.map(([beat, midi, duration, velocity], i): NoteEvent => ({
+      id: id + "-" + i, start: beat - offset, midi, duration, velocity,
+      instrumentId: instrument.id, articulation: voice.articulation,
+    }));
+    // For a repeating synth, fit the final gate and its release inside one
+    // cycle. Never alter the palette, or shorten a non-repeated ending.
+    if (repeated && !instrument.soundFont) {
+      const region = instrument.regions[0];
+      const remaining = width - beatsToSeconds(notes.at(-1)!.start, bpm);
+      region.releaseSeconds = Math.min(region.releaseSeconds, Math.max(0.005, remaining * 0.55));
+      const lastOff = (width - region.releaseSeconds) * bpm / 60;
+      for (const n of notes) n.duration = Math.max(0.005, Math.min(n.duration, lastOff - n.start));
+    }
+    const sheet = { ...emptyScore(), bpm, instruments: [instrument], notes };
+    const regions = scoreRegions(sheet, project.seed);
+    let tail = 0;
+    for (const note of notes) {
+      const region = regions.get(note.id);
+      if (!region) fail("instrument");
+      const end = noteEndSeconds(note, region, project.assets, bpm);
+      tail = Math.max(tail, end);
+      if (!instrument.soundFont) {
+        operations += Math.ceil((beatsToSeconds(note.duration, bpm) + region.releaseSeconds) * SAMPLE_RATE) * voice.cost;
+      }
+    }
+    // One-off cues can crop the source at the requested boundary while
+    // retaining the full release. Repeats fade the source at each wrap.
+    const source = repeated ? width : Math.max(0.01, tail);
+    const sourceEnd = Math.min(source, width);
+    if (instrument.soundFont) {
+      checkUnisons(notes, bpm);
+      operations += Math.ceil(Math.round(source * SAMPLE_RATE) * (SOUND_FONT_RATE / SAMPLE_RATE)) * voice.cost;
+    }
+    if (operations > 60_000_000) fail("budget");
+    const gain = track.gain ?? voice.gain;
+    const duration = repeated ? seconds : sourceEnd;
+    const fade = Math.min(loop ? 0.025 : 0.28, duration / 3);
+    const cycles = seconds / width;
+    const cropped = source > sourceEnd || (repeated && (!loop || Math.abs(cycles - Math.round(cycles)) > 1e-6));
     return makeLayer({
-      id, name: track.name, type: "instrument", score: { ...emptyScore(), bpm, instruments: [instrument], notes },
-      duration: seconds, sourceEnd: duration, player: { duration }, loop: repeated,
-      gain, pan: [0.06, -0.18, 0, 0.2][part], attack: 0.003, release: repeated ? 0.025 : fade, decay: 0, cutoff: 22000,
-      ...(repeated && (!loop || total % width) && { automation: { gain: [
-        { time: 1 - fade / seconds, value: gain }, { time: 1, value: 0 },
+      id, name: track.name, type: "instrument", score: sheet,
+      start, duration, sourceEnd, player: { duration: source, noiseSeed: project.seed }, loop: repeated,
+      gain, pan: track.pan ?? 0, attack: 0.003, release: Math.min(source / 3, 0.025), decay: 0, cutoff: 22000,
+      ...(cropped && { automation: { gain: [
+        { time: 1 - fade / duration, value: gain }, { time: 1, value: 0 },
       ] } }),
     });
   });
-  const project: Project = {
-    ...makeProject(score.name), bpm, duration: seconds, inputs,
-    ...(loop && { loopRegion: { start: 0, end: seconds, crossfade: 0 } }),
-  };
+
+  // Each SoundFont uses its full set of mono samples, shared across tracks.
+  const bytes = Object.values(project.assets).reduce((n, asset) => n + Math.ceil(sampleFrames(asset) * 4 / 3) * 3, 0);
+  if (bytes > MAX_ASSET_BYTES || Object.keys(project.assets).length > 512) fail("budget");
   try {
     assertRenderBudget(project);
     return { project: parseProject(project), score };
-  } catch {
-    fail();
+  } catch (error) {
+    fail(error instanceof Error && error.message === "error.renderBudget" ? "budget" : "invalid");
   }
 }
 
 export async function compileScores(raw: unknown, palette: Palette, request: ScoreRequest) {
-  if (!request || !Number.isFinite(request.seconds) || request.seconds < 8 || request.seconds > 60 ||
-      typeof request.loop !== "boolean") fail("duration");
+  if (!request || !isScoreDuration(request.seconds) || typeof request.loop !== "boolean") fail("duration");
   const { candidates } = fields(raw, ["candidates"]);
-  if (!Array.isArray(candidates) || candidates.length !== 3) fail();
+  if (!Number.isInteger(request.count) || request.count < 1 || request.count > 3 ||
+    !Array.isArray(candidates) || candidates.length !== request.count) fail();
   const results = Array.from(candidates, candidate => compile(candidate, palette, request));
-  if (new Set(results.map(({ score }) => motif(score.tracks[0]))).size !== 3) fail("duplicate");
+  if (new Set(results.map(({ project, score }) => performanceKey(project, score.tracks))).size !== request.count) fail("duplicate");
   return results;
 }

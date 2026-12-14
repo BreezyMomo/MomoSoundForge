@@ -3,7 +3,7 @@ import { MusicExchange } from "../src/studio/musicExchange";
 import { parseMusicDirection } from "../src/studio/workspace";
 
 const active = () => true;
-const brief = { requestId: "one", scene: "Village", seconds: 30 };
+const brief = { requestId: "one", scene: "Village", seconds: 30, count: 3 };
 const args = { requestId: "one", candidates: [{}, {}, {}] };
 
 describe("music requests while the editor is locked by a dialog", () => {
@@ -33,6 +33,21 @@ describe("music requests while the editor is locked by a dialog", () => {
       "aiMusic.closed",
     );
     close();
+  });
+  it.each([1, 2, 3])("keeps a request for %i takes open until the complete batch arrives", async (count) => {
+    const exchange = new MusicExchange();
+    const submit = vi.fn(async () => {});
+    exchange.offer({ ...brief, count }, submit);
+    for (const candidates of [null, [], args.candidates.slice(0, count === 1 ? 2 : 1)]) {
+      await expect(
+        exchange.handle("music_submit", { ...args, candidates }, active),
+      ).rejects.toThrow("aiScore.invalid");
+    }
+    expect(submit).not.toHaveBeenCalled();
+    await expect(
+      exchange.handle("music_submit", { ...args, candidates: args.candidates.slice(0, count) }, active),
+    ).resolves.toEqual({ accepted: count, projectChanged: false });
+    expect(submit).toHaveBeenCalledOnce();
   });
   it("permits correcting a malformed response before closing", async () => {
     const exchange = new MusicExchange();
@@ -64,13 +79,13 @@ describe("music requests while the editor is locked by a dialog", () => {
     await expect(exchange.handle("music_submit", args, active)).rejects.toThrow(
       "ai.stale",
     );
-    const next = exchange.offer({ requestId: "two" }, async () => {});
+    const next = exchange.offer({ requestId: "two", count: 1 }, async () => {});
     cancel();
     resume();
     await expect(first).rejects.toThrow("ai.stale");
     expect(apply).not.toHaveBeenCalled();
     expect(await exchange.handle("music_brief", {}, active)).toEqual({
-      requestId: "two",
+      requestId: "two", count: 1,
     });
     next();
     await expect(exchange.handle("music_brief", {}, active)).rejects.toThrow(

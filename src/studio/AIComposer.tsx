@@ -1,11 +1,17 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowRight, Play, Square } from "lucide-react";
 import { Button } from "@momo/workbench/react";
 import { ModelSettings, modelMessage } from "../ModelSettings";
 import { t, useLanguage } from "../i18n";
 import { uid, type Project } from "../model";
 import { MusicContext, type MusicBridge } from "./musicExchange";
-import { compileScores, scoreFormat, scorePalette } from "./aiScore";
+import {
+  compileScores,
+  isScoreDuration,
+  scoreFormat,
+  scorePalette,
+} from "./aiScore";
+import { cacheScoreSamples } from "./aiScorePalette";
 import { analyzeReference, type ReferenceAnalysis } from "./referenceAnalysis";
 import type { useStudioAudio } from "./useStudioAudio";
 import type { MusicDirection } from "./workspace";
@@ -20,7 +26,7 @@ type Props = {
   direction: MusicDirection;
   creating: boolean;
   audio: ReturnType<typeof useStudioAudio>;
-  onPreview: (id: string, project: Project) => void;
+  onPrepareTake: (controller: AbortController) => void;
   onCreate: (project: Project) => void;
 };
 const letter = (i: number) => "ABC"[i];
@@ -34,6 +40,7 @@ export function useCompositionPlan(initial?: MusicDirection) {
   const [options, setOptions] = useState({
     seconds: "30",
     loop: true,
+    count: 1,
     instrumentPreference: "",
     instructions: "",
   });
@@ -122,41 +129,104 @@ export function AIComposer({
   direction,
   creating,
   audio,
-  onPreview,
+  onPrepareTake,
   onCreate,
 }: Props) {
   const bridge = useContext(MusicContext);
   const language = useLanguage();
   const { options, setOptions } = plan;
-  const { seconds, loop, instrumentPreference, instructions } = options;
+  const { seconds, loop, count, instrumentPreference, instructions } = options;
   const [feedback, setFeedback] = useState("");
   const [revise, setRevise] = useState(true);
   const [rounds, setRounds] = useState<Round[]>([]);
   const [index, setIndex] = useState(0);
   const [error, setError] = useState("");
-  const [job, setJob] = useState<"model" | "mcp">();
+  const [job, setJob] = useState<"palette" | "model" | "mcp">();
   const running = useRef<AbortController | null>(null);
+  const pendingTake = useRef<AbortController | null>(null);
+  const cached = useRef(new WeakSet<Project>());
+  const [loadingTake, setLoadingTake] = useState(false);
   const connected = bridge?.status.state === "connected";
   const pageId = bridge?.status.pageId;
   const analysis = useAnalysis(visible ? direction.referenceId : undefined);
   const analyzing = !!direction.referenceId && analysis === undefined;
-  const valid =
-    Number.isInteger(Number(seconds)) &&
-    Number(seconds) >= 8 &&
-    Number(seconds) <= 60;
-  const disabled = !!job || creating;
+  const valid = isScoreDuration(Number(seconds));
+  const disabled = !!job || creating || loadingTake;
   const round = rounds[index];
   const chosen = round?.takes[round.selected];
   const [copied, setCopied] = useState("");
   const resultArea = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setJob(undefined);
+    setLoadingTake(false);
     return () => {
       running.current?.abort();
       running.current = null;
+      if (pendingTake.current) {
+        pendingTake.current.abort();
+        pendingTake.current = null;
+        audio.stop();
+      }
     };
   }, [visible, pageId]);
+
+  function stopTake() {
+    pendingTake.current?.abort();
+    pendingTake.current = null;
+    setLoadingTake(false);
+    audio.stop();
+  }
+
+  function beginTake() {
+    stopTake();
+    setError("");
+    const controller = new AbortController();
+    pendingTake.current = controller;
+    onPrepareTake(controller);
+    return controller;
+  }
+
+  // Replaying or creating an auditioned take can reuse its verified samples.
+  async function prepareTake(take: Round["takes"][number], controller: AbortController) {
+    if (cached.current.has(take.project)) return;
+    try {
+      await cacheScoreSamples(take.score, controller.signal);
+      cached.current.add(take.project);
+    } catch {
+      if (!controller.signal.aborted) setError("aiMusic.samplesFailed");
+      controller.abort();
+    }
+  }
+
+  function preview(i: number) {
+    const id = "take-" + i;
+    if (audio.playing === id) return stopTake();
+    const take = round.takes[i];
+    const controller = beginTake();
+    const { signal } = controller;
+    // Resume the audio context in the click handler, before any downloads.
+    void audio.audition(
+      id,
+      async () => {
+        await prepareTake(take, controller);
+        signal.throwIfAborted();
+        return audio.renderer.render(take.project, signal);
+      },
+      !!take.project.loopRegion,
+      false,
+      signal,
+    );
+  }
+
+  async function createTake() {
+    if (disabled || !chosen) return;
+    const controller = beginTake();
+    setLoadingTake(true);
+    await prepareTake(chosen, controller);
+    if (pendingTake.current === controller) setLoadingTake(false);
+    if (!controller.signal.aborted) onCreate(chosen.project);
+  }
 
   function cancel() {
     running.current?.abort();
@@ -168,13 +238,13 @@ export function AIComposer({
 
   async function request(mode: "model" | "mcp") {
     if (!bridge || !connected || !valid || running.current || analyzing) return;
-    audio.stop();
+    stopTake();
     setError("");
     setCopied("");
     const controller = new AbortController();
     const { signal } = controller;
     running.current = controller;
-    setJob(mode);
+    setJob("palette");
     const finish = () => {
       if (running.current === controller) {
         running.current = null;
@@ -182,9 +252,9 @@ export function AIComposer({
       }
     };
     try {
-      const palette = await scorePalette();
+      const palette = await scorePalette(signal);
       if (signal.aborted) return;
-      const goal = { seconds: Number(seconds), loop };
+      const goal = { seconds: Number(seconds), loop, count };
       const brief = {
         requestId: uid(),
         language,
@@ -205,7 +275,7 @@ export function AIComposer({
         ...goal,
         instrumentPreference: instrumentPreference.trim(),
         instructions: instructions.trim(),
-        scoreFormat,
+        scoreFormat: scoreFormat(goal),
         instruments: palette.instruments,
         ...(round && revise
           ? {
@@ -243,8 +313,10 @@ export function AIComposer({
           }
         });
         signal.addEventListener("abort", release, { once: true });
+        setJob("mcp");
         return;
       }
+      setJob("model");
       const response = await bridge.model({ action: "compose", brief }, signal);
       if (!signal.aborted) await accept(response, () => !signal.aborted);
     } catch (err) {
@@ -305,8 +377,9 @@ export function AIComposer({
           {t("aiMusic.seconds")}
           <input
             type="number"
-            min="8"
-            max="60"
+            min="1"
+            max="120"
+            step="any"
             value={seconds}
             disabled={disabled}
             onChange={(e) =>
@@ -326,6 +399,22 @@ export function AIComposer({
           >
             <option value="loop">{t("aiMusic.loop")}</option>
             <option value="ending">{t("aiMusic.end")}</option>
+          </select>
+        </label>
+        <label>
+          {t("aiMusic.count")}
+          <select
+            value={count}
+            disabled={disabled}
+            onChange={(e) =>
+              setOptions({ ...options, count: Number(e.target.value) })
+            }
+          >
+            {[1, 2, 3].map((n) => (
+              <option key={n} value={n}>
+                {n}
+              </option>
+            ))}
           </select>
         </label>
         <label>
@@ -363,7 +452,7 @@ export function AIComposer({
                 variant="ghost"
                 disabled={disabled}
                 onClick={() => {
-                  audio.stop();
+                  stopTake();
                   setIndex(1 - index);
                   setRevise(true);
                   setFeedback("");
@@ -393,7 +482,7 @@ export function AIComposer({
                       index === j ? { ...entry, selected: i } : entry,
                     ),
                   );
-                  onPreview("take-" + i, project);
+                  preview(i);
                 }}
               >
                 <span className="sf-compose-play">
@@ -406,8 +495,10 @@ export function AIComposer({
                   {playing(i) && !audio.audible
                     ? t("moodFlow.preparing", letter(i))
                     : t(
-                        "aiMusic.info",
-                        Number(project.duration.toFixed(1)),
+                        project.inputs.length === 1
+                          ? "aiMusic.singleTrackInfo"
+                          : "aiMusic.info",
+                        project.duration,
                         Number(project.bpm?.toFixed(1)),
                         project.inputs.length,
                       )}
@@ -427,15 +518,26 @@ export function AIComposer({
             ))}
           </div>
           <div className="sf-compose-line sf-compose-create">
-            <small>{t("aiMusic.temp")}</small>
-            <Button
-              className="sf-primary"
-              disabled={disabled}
-              onClick={() => onCreate(chosen.project)}
-            >
-              {t("moodFlow.create", letter(round.selected))}
-              <ArrowRight />
-            </Button>
+            {loadingTake ? (
+              <>
+                <small role="status">{t("aiMusic.samples")}</small>
+                <Button variant="outline" onClick={stopTake}>
+                  {t("aiMusic.cancel")}
+                </Button>
+              </>
+            ) : (
+              <>
+                <small>{t("aiMusic.temp")}</small>
+                <Button
+                  className="sf-primary"
+                  disabled={disabled || (playing(round.selected) && !audio.audible)}
+                  onClick={() => void createTake()}
+                >
+                  {t("moodFlow.create", letter(round.selected))}
+                  <ArrowRight />
+                </Button>
+              </>
+            )}
           </div>
           <div
             className="sf-compose-options"
@@ -493,7 +595,7 @@ export function AIComposer({
           {job ? (
             <div className="sf-compose-line">
               <strong role="status">
-                {t(job === "mcp" ? "aiMusic.wait" : "aiMusic.generating")}
+                {t(job === "palette" ? "aiMusic.palette" : job === "mcp" ? "aiMusic.wait" : "aiMusic.generating")}
               </strong>
               <Button variant="outline" onClick={cancel}>
                 {t("aiMusic.cancel")}

@@ -53,15 +53,15 @@ Imagine a player returning to the village after a battle to talk with friends. T
 
 **What changes with a reference?** If you picked Calm, the editor keeps that mood when you change clips. For local sketches, listener ratings of arousal and pleasantness guide tempo and tone brightness. The displayed BPM belongs to the sketch. To discuss clips with someone else, choose **Keep reference** on the map and then **Copy music brief**.
 
-### Compose three new takes for your scene
+### Compose music for your scene
 
-Choose a reference or skip it, then click **AI composer**. Try “The rain just stopped in the village. Start playful, then settle down to leave room for dialogue.” Set a duration of 8–60 seconds and choose a loop or natural ending. Optionally describe the sounds you want. The composer starts with ten local synth instruments. You can change instruments in the editor later.
+Choose a reference or skip it, then click **AI composer**. Try “The rain just stopped in the village. Use a single instrument and leave room for dialogue.” Set the duration from 1 to 120 seconds, including decimals, and choose **Loop** or **Natural ending**. **Takes** defaults to 1. Choose 2 or 3 to compare different approaches.
 
-1. [Connect the local service](ai-authoring.en.md#compose). Use **Compose three takes** with your own model or choose **Use external AI (MCP)** and give the instructions to your connected AI client.
-2. Play A, B and C. If you like B, select it and try “Keep B’s melody and use A’s instruments. Extend it to 40 seconds.” Set the duration to 40 seconds and submit. If none fits, choose **Start fresh** before generating again. Use **Previous takes** to compare rounds.
+1. [Connect the local service](ai-authoring.en.md#compose). Use **Compose music** with your own model or choose **Use external AI (MCP)** and give the instructions to your connected AI client. Sampled instruments may need a download the first time you use them.
+2. Click a take to listen. If you like A’s melody, choose **Revise take A** and try “Keep the melody and change the instrument.” Click **Revise music** with your model or **Revise with external AI (MCP)**. Use **Previous takes** to compare rounds. For a different direction, choose **Start fresh** before generating again.
 3. Use the create button for the selected take to start a new project. Closing the dialog or changing the reference, mood or scene clears pending takes. You can switch to local sketches and back to compare them.
 
-AI composer estimates rhythm density, tone, dynamics and harmonic tendencies on your device. Tempo or harmony estimates are omitted when evidence is weak. Listener ratings still work if analysis fails. Submitting shares your scene, instructions, reference features, instrument list and score format with the AI. Revisions include the three current scores. The recording stays on your device.
+AI composer estimates rhythm density, tone, dynamics and harmonic tendencies on your device. Tempo or harmony estimates are omitted when evidence is weak. Listener ratings still work if analysis fails. Submitting shares your scene, instructions, reference features, instrument list and score format with the AI. Revisions include the current scores and your feedback. The recording stays on your device.
 
 A saved `.soundforge` includes editable notes, tempo, instrument settings and any loop region. You can edit and export it on another device without reloading references or connecting AI again.
 
