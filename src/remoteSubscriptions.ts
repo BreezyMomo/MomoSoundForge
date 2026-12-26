@@ -22,7 +22,7 @@ export class RemoteLibraries {
         if(typeof s.id!=='string'||ids.has(s.id)||typeof s.name!=='string'||!s.name.trim()||s.name.length>120||typeof s.enabled!=='boolean'||(s.libraryId!==undefined&&!/^[a-zA-Z0-9-]{1,120}$/.test(s.libraryId))||(s.autoName!==undefined&&typeof s.autoName!=='boolean'))throw Error();
         ids.add(s.id);
         const url=remoteIndexUrl(s.url);
-        const relocation=relocatedSoundLibrary(url,s.libraryId);
+        const relocation=relocatedSoundLibrary(url,s.libraryId,s.id);
         moved ||= Boolean(relocation);
         return {id:s.id,name:s.name,url,enabled:s.enabled,libraryId:s.libraryId,official:s.id==='official'||s.id===officialRecordingLibrary.id,autoName:s.autoName===true,...relocation};
       });
@@ -87,5 +87,12 @@ export class RemoteLibraries {
   loader(s:RemoteState){if(!s.index)throw Error('remote.invalid');return createRemoteLoader(s.index,s.url,this.fetcher);}
 }
 let browserStorage:Storage|undefined;try{browserStorage=globalThis.localStorage;}catch{/* browsing without persistent preferences */}
-export const remoteLibraries=new RemoteLibraries([],browserStorage);
-remoteLibraries.installDefaultOnce(officialRecordingLibrary);
+// A local authoring server can supply its complete review set in memory. Keep it
+// isolated from installed subscriptions, including the default-install receipt.
+declare const __MOMO_REVIEW_LIBRARIES__: Subscription[];
+const review = import.meta.env?.DEV && typeof __MOMO_REVIEW_LIBRARIES__ !== 'undefined'
+  ? __MOMO_REVIEW_LIBRARIES__ : undefined;
+export const remoteLibraries = review
+  ? new RemoteLibraries(review)
+  : new RemoteLibraries([], browserStorage);
+if (!review) remoteLibraries.installDefaultOnce(officialRecordingLibrary);

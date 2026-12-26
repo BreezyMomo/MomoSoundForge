@@ -19,19 +19,24 @@ import { makeProject, makeLayer, encodeSamples, MAX_ASSET_BYTES, MAX_SAMPLE_FRAM
 import { isolatedNode, nodeParent, normalizeGroups } from './nodeTree';
 import { reconcileAdvanced } from './advanced';
 import { generateVariants, strictExportSettings } from './aiCapabilities';
+import { analyzeAudio, compareAudio } from './audioAnalysis';
+import { handleAudioReview, reviewTakes } from './aiReview';
+import { effectRecipe, recipes, type Recipe } from './studio/effectRecipes';
 import { renderExport } from './exportPipeline';
 import { encodeAudio, AUDIO_MIME } from './encodeAudio';
 import { type ExportSettings } from './exportAudio';
 import { beforeSoundPolish } from './polishAudition';
 import JSZip from 'jszip';
 import { validateSampleSource } from './sampleSource';
-import { t } from './i18n';
+import { language, t } from './i18n';
+import type { PhraseRange } from './phraseRevision';
 
 export function bytesBase64(bytes: Uint8Array) {
   let value = ''; for (let i = 0; i < bytes.length; i += 8192) value += String.fromCharCode(...bytes.subarray(i, i + 8192));
   return btoa(value);
 }
 type Props = { project: Project; commit: (expected: Project, next: Project) => void; undo: () => void; redo: () => void; ready: boolean; exportSettings: ExportSettings;
+  phraseSelection?: () => PhraseRange | undefined;
   publishVariants: (base: Project, items: { project: Project; result: RenderResult }[], path: string[]) => void };
 export function useAIEditor(props: Props) {
   const latest = useRef(props); latest.current = props;
@@ -51,7 +56,7 @@ export function useAIEditor(props: Props) {
   const render = useRef<ReturnType<typeof createRenderer> | null>(null);
   const decode = useRef<AudioContext | null>(null);
   const connection = useRef<ReturnType<typeof createAIConnection> | null>(null);
-  const variants = useRef<{ id: string; root: Project; revision: number; path: string[]; projects: Project[] } | null>(null);
+  const variants = useRef<{ id: string; root: Project; revision: number; path: string[]; projects: Project[]; renders: RenderResult[] } | null>(null);
   const variantEpoch = useRef(0);
   const invalidateVariants = () => { variantEpoch.current++; variants.current = null; };
   useEffect(() => {
@@ -64,7 +69,7 @@ export function useAIEditor(props: Props) {
         const id = uid();
         snapshots.current.clear(); // One bounded, immutable snapshot per page.
         snapshots.current.set(id, { ...version.current });
-        return { snapshotId: id, revision: version.current.revision, project: describeProject(version.current.project), instrumentIssues: projectScoreIssues(version.current.project) };
+        return { snapshotId: id, revision: version.current.revision, project: describeProject(version.current.project), instrumentIssues: projectScoreIssues(version.current.project), phraseSelection: latest.current.phraseSelection?.() };
       };
       const snapshot = () => {
         const found = snapshots.current.get(args.snapshotId);
@@ -73,7 +78,7 @@ export function useAIEditor(props: Props) {
       };
       const fresh = () => {
         const s = snapshot();
-        if (!active() || s.revision !== version.current.revision || s.project !== latest.current.project) throw Error('ai.stale');
+        if (!active() || !latest.current.ready || s.revision !== version.current.revision || s.project !== latest.current.project) throw Error('ai.stale');
         return s.project;
       };
       const variantSet = (id: string) => {
@@ -95,7 +100,15 @@ export function useAIEditor(props: Props) {
         return args.node ? isolatedNode(p, args.node) : p;
       };
       if (op === 'capture') return capture();
-      if (op === 'schema') return { ...AUTHORING_SCHEMA, currentExportSettings: latest.current.exportSettings };
+      if (op === 'inspect_node' || op === 'analyze') {
+        const root = fresh();
+        const project = args.variant ? candidate(args.variant.setId, args.variant.index) : root;
+        const review = await handleAudioReview(op, args, project, p => render.current!.render(p));
+        fresh();
+        return review;
+      }
+      if (op === 'schema') return { ...AUTHORING_SCHEMA, currentExportSettings: latest.current.exportSettings,
+        effectRecipes:recipes.map(id=>({soundId:'recipe:'+id, name:t("recipe."+id)})) };
       const remoteResource=async(id:string)=>{const [,subscriptionId,...rest]=id.split(':');const source=remoteLibraries.snapshot().find(s=>s.id===subscriptionId&&s.enabled);const entry=source?.index?.entries.find(e=>e.id===rest.join(':'));if(!source||!entry)throw Error('resources.missing');return remoteLibraries.loader(source)(entry);};
       const remoteLegacyResource=async(id:string)=>{
         const entryId=id.replace(/^(builtin|recording):/,'');
@@ -142,8 +155,8 @@ export function useAIEditor(props: Props) {
       if (op === 'variants') {
         const root = fresh(), path = args.path ?? [], base = nodeParent(root, path);
         const epoch = ++variantEpoch.current;
-        const projects = generateVariants(base, { count: args.count, amount: args.amount, seed: args.seed });
-        const items = []; let bytes = 0;
+        const projects = generateVariants(base, { count: args.count, amount: args.amount, seed: args.seed, preserve: args.preserve });
+        const items: {project: Project; result: RenderResult}[] = []; let bytes = 0;
         for (const project of projects) {
           const result = await render.current!.render(project); fresh();
           if (epoch !== variantEpoch.current) throw Error('ai.stale');
@@ -151,9 +164,19 @@ export function useAIEditor(props: Props) {
           if (bytes > 64 * 1024 * 1024) throw Error('ai.variantBudget');
           items.push({ project, result });
         }
-        const id = uid(); variants.current = { id, root, revision: version.current.revision, path, projects };
+        const id = uid(); variants.current = { id, root, revision: version.current.revision, path, projects, renders:items.map(v=>v.result) };
         latest.current.publishVariants(base, items, path);
-        return { setId: id, snapshotId: args.snapshotId, path, applied: false, variants: projects.map((p, index) => ({ index, project: describeProject(p), instrumentIssues: projectScoreIssues(p) })) };
+        const checks = items.map(v=>analyzeAudio(v.result,v.project));
+        return { setId: id, snapshotId: args.snapshotId, path, applied: false, variants: projects.map((p, index) => ({
+          index, project: describeProject(p), instrumentIssues: projectScoreIssues(p), audioAnalysis: checks[index],
+          changeFromFirst:compareAudio(checks[0],checks[index]),
+        })) };
+      }
+      if (op === 'render_batch') {
+        fresh();
+        const set = variantSet(args.setId);
+        return { setId:set.id, snapshotId:args.snapshotId,
+          previews:reviewTakes(set.renders,args).map(({index,bytes,...info})=>({index,...info,audio:bytesBase64(bytes)})) };
       }
       if (op === 'apply-variant') {
         const old = fresh(), set = variantSet(args.setId), project = candidate(args.setId, args.index);
@@ -180,6 +203,7 @@ export function useAIEditor(props: Props) {
           else if (source === 'version') action.project = resourceProject(await (await myVersionLibrary()).load(id));
           else if (source === 'builtin') action.project = resourceProject(await remoteLegacyResource(`builtin:${id}`));
           else if (source === 'preset' && PRESETS.some(s => s.id === id)) action.project = fromPreset(id, t(`preset.${id}`), key => t(`layer.${key}`));
+          else if (source === 'recipe' && recipes.includes(id as Recipe)) action.project = effectRecipe(id as Recipe,language.interfaceLanguage()==='en'?'en':'zh');
           else if (source === 'saved') action.project = await readSavedSound(id);
           else if (source === 'local') action.project = resourceProject(await folderLibrary.load(id));
           else if (source === 'generator' && id === 'oscillator') action.project=resourceProject(resourceFromDefinition(BASIC_SYNTH,'builtin-synth-oscillator'));

@@ -1,6 +1,6 @@
 import { bundledEntries } from "../bundledLibrary";
 import { language, t } from "../i18n";
-import { remapInstrumentAssets, type Instrument } from "../instruments";
+import { remapInstrumentAssets, sameRegionGroup, type Instrument, type SampleRegion } from "../instruments";
 import type { Project } from "../model";
 import { noteTrackDefinition, type InstrumentDefinition } from "../soundDefinitions";
 import { compileAuthoredSynth } from "../supercollider/authoredSynth";
@@ -16,29 +16,21 @@ type Voice = {
   cost: number;
 };
 
-// Only advertise pitches the four-value note tuple can play at every velocity.
-// Each preset is rendered once per gain group, so expose single-group presets.
+// Definitions are already validated by the library reader. Default to the
+// normal playing technique even when the library stores individual takes first.
 function bundledVoice(definition: InstrumentDefinition, name: string): Voice | undefined {
   const { instrument, assets } = definition;
   const { regions, soundFont, keyRange } = instrument;
   const [first] = regions;
   if (!first) return;
-  const { articulation, gainDb } = first;
-  if (regions.some(r => r.fixedPitch || r.playback === "one-shot" ||
-    r.velocityLow !== 1 || r.velocityHigh !== 127 || r.articulation !== articulation)) return;
-
-  if (!soundFont) {
-    const program = first.synth?.scProgram;
-    if (Object.keys(assets).length || regions.length !== 1 || program?.voice !== "authored-v1") return;
-    const cost = Math.max(12, compileAuthoredSynth(program.source).graph.units.length);
-    return { instrument: { ...instrument, name }, assets, articulation, gain: 1, cost,
-      low: first.keyLow, high: first.keyHigh };
-  }
-
-  if (!keyRange || soundFont.bank === 128 || soundFont.keyMap ||
-    regions.some(r => !r.soundFont || r.gainDb !== gainDb)) return;
-  for (let midi = keyRange.low; midi <= keyRange.high; midi++) {
-    if (!regions.some(r => r.keyLow <= midi && midi <= r.keyHigh)) return;
+  const articulation = regions.some(r => r.articulation === "normal") ? "normal" : first.articulation;
+  const low = keyRange?.low ?? Math.min(...regions.map(r => r.keyLow));
+  const high = keyRange?.high ?? Math.max(...regions.map(r => r.keyHigh));
+  if (soundFont) {
+    if (!keyRange || regions.some(r => !r.soundFont || r.gainDb !== first.gainDb)) return;
+    for (let midi = low; midi <= high; midi++) {
+      if (!regions.some(r => r.keyLow <= midi && midi <= r.keyHigh)) return;
+    }
   }
 
   // A sample alias belongs to its source preset. Share PCM across tracks by
@@ -54,8 +46,34 @@ function bundledVoice(definition: InstrumentDefinition, name: string): Voice | u
   const copy = structuredClone(instrument);
   copy.name = name;
   remapInstrumentAssets(copy, id => aliases.get(id)!);
-  return { instrument: copy, assets: shared, articulation, gain: 1, cost: 4,
-    low: keyRange.low, high: keyRange.high };
+  const cost = Math.max(4, ...regions.map(r => {
+    const program = r.synth?.scProgram;
+    return program?.voice === "authored-v1" ? Math.max(12, compileAuthoredSynth(program.source).graph.units.length) : 4;
+  }));
+  return { instrument: copy, assets: shared, articulation, gain: 1, cost, low, high };
+}
+
+// Fold adjacent keys with identical velocity bands. Never send sample IDs,
+// source code, URLs, internal implementation details or the actual audio.
+type Band = [low: number, high: number, soft: number, loud: number, mode: "gate" | "hit"];
+function techniques(instrument: Instrument) {
+  return [...new Set(instrument.regions.map(r => r.articulation))].map(id => {
+    const regions = instrument.regions.filter(r => r.articulation === id);
+    const bands: Band[] = [];
+    const mode = (r: SampleRegion) => r.playback === "one-shot" || r.fixedPitch ? "hit" : "gate";
+    const ordered = regions.slice().sort((a, b) => a.velocityLow - b.velocityLow ||
+      a.velocityHigh - b.velocityHigh || mode(a).localeCompare(mode(b)) || a.keyLow - b.keyLow);
+    let alternate = false;
+    for (const r of ordered) {
+      const last = bands.at(-1);
+      if (last && last[2] === r.velocityLow && last[3] === r.velocityHigh &&
+        last[4] === mode(r) && r.keyLow <= last[1] + 1) {
+        last[1] = Math.max(last[1], r.keyHigh);
+      } else bands.push([r.keyLow, r.keyHigh, r.velocityLow, r.velocityHigh, mode(r)]);
+      if (!alternate) alternate = regions.some(other => r !== other && sameRegionGroup(r, other));
+    }
+    return { id, bands, ...(alternate && { roundRobin: true }) };
+  });
 }
 
 export async function scorePalette(signal?: AbortSignal) {
@@ -84,16 +102,24 @@ export async function scorePalette(signal?: AbortSignal) {
   // the user auditions or saves a chosen score, never to construct a model brief.
   const english = language.interfaceLanguage() === "en";
   for (const entry of bundledEntries) {
-    if (entry.kind !== "instrument" || entry.generation === "mixed") continue;
+    if (entry.kind !== "instrument") continue;
     const resource = await entry.load(english, false, { signal }).catch(() => undefined);
     signal?.throwIfAborted();
     if (resource?.kind !== "instrument") continue;
     const voice = bundledVoice(resource.payload as InstrumentDefinition, resource.name);
     if (voice) voices.set(entry.id, voice);
   }
-  const instruments = Array.from(voices, ([id, { instrument, low, high }]) => ({
-    id, name: instrument.name, low, high, kind: instrument.soundFont ? "soundfont" : "synth",
-  } as const));
+  const instruments = Array.from(voices, ([id, { instrument, low, high, articulation, assets }]) => {
+    const pads = instrument.performance?.pads?.map(p => ({
+      midi: p.midi, name: p.names?.[english ? "en" : "zh"] ?? p.name,
+    }));
+    return {
+      id, name: instrument.name, low, high,
+      kind: instrument.soundFont ? "soundfont" : !Object.keys(assets).length ? "synth"
+        : instrument.regions.some(r => r.synth) ? "mixed" : "sample",
+      defaultArticulation: articulation, articulations: techniques(instrument), ...(pads?.length && { pads }),
+    } as const;
+  });
   return { instruments, resolve: (id: string) => voices.get(id) };
 }
 export type Palette = Awaited<ReturnType<typeof scorePalette>>;
@@ -103,7 +129,7 @@ export type Palette = Awaited<ReturnType<typeof scorePalette>>;
 export async function cacheScoreSamples(score: { tracks: { instrument: string }[] }, signal: AbortSignal) {
   const selected = new Set(score.tracks.map(track => track.instrument));
   for (const entry of bundledEntries) {
-    if (!selected.has(entry.id) || entry.kind !== "instrument" || entry.generation !== "recording") continue;
+    if (!selected.has(entry.id) || entry.kind !== "instrument") continue;
     signal.throwIfAborted();
     await entry.load(language.interfaceLanguage() === "en", true, { signal });
   }

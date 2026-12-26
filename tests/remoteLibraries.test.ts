@@ -13,6 +13,18 @@ import { packResource, unpackResource } from '../src/resourcePackage';
 import { createSamplePreparer } from '../src/prepareSamples';
 import { renderProject } from '../src/engine';
 
+it('restricts optional audition data to validated instrument demos',async()=>{
+  const {index}=await fixture();
+  const audition={midi:32,velocity:92,articulation:'sustain'};
+  const parse=()=>parseRemoteIndex(index,'https://example.com/library/index.json');
+  index.entries[0].audition=audition;
+  expect(parse).toThrow('remote.invalid');
+  index.entries[0].kind='instrument';
+  expect(parse().entries[0].audition).toEqual(audition);
+  audition.velocity=128;
+  expect(parse).toThrow('remote.invalid');
+});
+
 async function fixture(recording=false){
   const files=new Map<string,Uint8Array>(),audio:RemoteIndex['audio']=[];
   async function store(bytes:Uint8Array){const compressed=gzipSync(bytes),sha256=await digest(compressed),file=sha256+'.bin';files.set(file,compressed);return{file,sha256,bytes:compressed.length,decodedBytes:bytes.length};}
@@ -65,6 +77,25 @@ it('installs the new recording catalog for fresh and existing users and remember
   registry.remove(officialRecordingLibrary.id);
   expect(installRecordingDefault(existing).snapshot()).toMatchObject([personal]);
   expect(existing.getItem('unrelated-preference')).toBe('keep');
+});
+it('updates the installed recording URL once and preserves its name, enabled state and removal receipt',()=>{
+  const url='https://breezymomo.github.io/MomoSoundForge-assets-effects/2026.12.05-1/recordings.json';
+  const store=memoryPreferences([{...officialRecordingLibrary,url,name:'My Foley',enabled:false,autoName:false}]);
+  const registry=installRecordingDefault(store);
+  const expected={...officialRecordingLibrary,name:'My Foley',enabled:false,autoName:false};
+  expect(expected.url).not.toBe(url);
+  expect(registry.snapshot()).toEqual([expected]);
+  expect(JSON.parse(store.getItem(subscriptionsKey)!)[0].url).toBe(expected.url);
+  expect(new RemoteLibraries([],store).snapshot()).toEqual([expected]);
+  registry.remove(expected.id);
+  expect(installRecordingDefault(store).snapshot()).toEqual([]);
+  for (const custom of [
+    {...expected,url,id:'manual-pin'},
+    {...expected,url:'https://mirror.example/recordings.json'},
+    {...expected,url,libraryId:'different-library'},
+  ]) {
+    expect(new RemoteLibraries([],memoryPreferences([custom])).snapshot()[0].url).toBe(custom.url);
+  }
 });
 it('preserves manual subscriptions already matching the official recording identity or URL',()=>{
   const manual={id:'manual',name:'My recordings',url:'https://mirror.example/index.json',enabled:false,libraryId:officialRecordingLibrary.libraryId};

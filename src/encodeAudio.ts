@@ -1,6 +1,7 @@
 import type { RenderResult } from "./model";
 import {
   exportWav,
+  codecArguments,
   type ExportSettings,
   type ExportFormat,
 } from "./exportAudio";
@@ -10,16 +11,7 @@ export const AUDIO_MIME: Record<ExportFormat, string> = {
   mp3: "audio/mpeg",
   flac: "audio/flac",
 };
-export function codecArguments(format: Exclude<ExportFormat, "wav">): string[] {
-  switch (format) {
-    case "ogg":
-      return ["-c:a", "libvorbis", "-q:a", "5"];
-    case "mp3":
-      return ["-c:a", "libmp3lame", "-q:a", "2"];
-    case "flac":
-      return ["-c:a", "flac", "-compression_level", "5"];
-  }
-}
+export { codecArguments };
 // Lazy-loaded local assets: no CDN dependency and no audio leaves the browser.
 let core: Promise<import("@ffmpeg/ffmpeg").FFmpeg> | undefined;
 let queue: Promise<unknown> = Promise.resolve();

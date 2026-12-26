@@ -30,8 +30,8 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
   ],
   "aiMusic.instrument": ["偏好的音色", "Preferred sounds"],
   "aiMusic.instrumentExample": [
-    "例如，清脆的拨弦和柔和的低音",
-    "Try bright plucks and a soft bass",
+    "例如，小提琴连奏，长音轻揉，配轻鼓",
+    "Try legato violin with gentle vibrato and soft drums",
   ],
   "aiMusic.notes": ["希望音乐怎么发展？", "How should the music develop?"],
   "aiMusic.notesExample": [
@@ -76,6 +76,10 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
   ],
   "aiMusic.palette": ["正在准备可用乐器…", "Preparing available instruments…"],
   "aiMusic.samples": ["正在加载所选方案的乐器采样…", "Loading samples for the selected take…"],
+  "aiMusic.shortSamples": [
+    "{0} 个长音会提前结束。可缩短音符或换持续音色。",
+    "{0} held notes outlast their samples. Shorten them or use a sustaining voice.",
+  ],
   "aiMusic.samplesFailed": [
     "乐器采样加载失败。方案已保留，请检查网络后重试。",
     "Samples couldn't load. Your takes are still available. Check your connection and try again.",
@@ -98,8 +102,8 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
     "Read the brief for page {0} with sound_music_brief. Compose the number of takes specified by count, following scoreFormat. Submit them together with sound_music_submit using pageId, requestId and candidates. Leave the current work intact.",
   ],
   "aiMusic.closed": [
-    "请先在「AI 作曲」中选择交给外部 AI。",
-    "In AI composer, choose external AI to open a request first.",
+    "请先在「AI 作曲」或「改写乐句」中选择交给外部 AI。",
+    "Choose external AI in AI composer or Revise phrase to open a request first.",
   ],
   "ai.operation.music_brief": ["读取作曲要求", "Read composition brief"],
   "ai.operation.music_submit": ["提交配乐方案", "Submit scores"],
@@ -153,8 +157,8 @@ export const AI_MUSIC_MESSAGES: Record<string, [string, string]> = {
     "The music exceeds the render budget. Use fewer overlapping sustained notes, shorten the cue or reuse repeating phrases.",
   ],
   "aiScore.instrument": [
-    "乐谱使用了不可用的乐器或超出音域的音符，请按可用乐器重写。",
-    "Use only the listed instruments and their pitch ranges.",
+    "请核对乐器、奏法、音高和力度范围。仅持续音符可加演奏表情。",
+    "Check instruments, articulations, pitches and velocity ranges. Add expression only to gated notes.",
   ],
   "aiScore.duplicate": [
     "有些方案的音乐内容重复了，请尝试不同的节奏、音色或编排。",

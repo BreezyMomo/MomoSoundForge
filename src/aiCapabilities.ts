@@ -1,12 +1,14 @@
-import { parseProject, projectForSave, varyProject, type Project } from './model';
+import { parseProject, projectForSave, varyProject, variationFeatures, type VariationFeature, type Project } from './model';
 import { DEFAULT_EXPORT, EXPORT_FORMATS, type ExportSettings } from './exportAudio';
 
-export function generateVariants(project: Project, options: { count?: number; amount?: number; seed?: number } = {}): Project[] {
+export function generateVariants(project: Project, options: { count?: number; amount?: number; seed?: number; preserve?: readonly VariationFeature[] } = {}): Project[] {
   const { count = 5, amount = 0.35, seed = project.seed } = options;
   if (!Number.isInteger(count) || count < 1 || count > 5 || !Number.isFinite(amount) || amount < 0 || amount > 1 || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff ||
-    Object.keys(options).some(k => !['count', 'amount', 'seed'].includes(k))) throw Error('ai.invalidEdit');
+    (options.preserve !== undefined && (!Array.isArray(options.preserve) || options.preserve.length > variationFeatures.length ||
+      new Set(options.preserve).size !== options.preserve.length || options.preserve.some(k => !variationFeatures.includes(k)))) ||
+    Object.keys(options).some(k => !['count', 'amount', 'seed', 'preserve'].includes(k))) throw Error('ai.invalidEdit');
   return Array.from({ length: count }, (_, i) => {
-    const next = varyProject(project, (seed + 1 + i * 7919) >>> 0, amount);
+    const next = varyProject(project, (seed + 1 + i * 7919) >>> 0, amount, options.preserve);
     next.name = `${project.name.slice(0, 110)} ${String(i + 1).padStart(2, '0')}`;
     return parseProject(projectForSave(next));
   });

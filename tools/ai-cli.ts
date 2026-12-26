@@ -19,6 +19,10 @@ import { applyEdits, AUTHORING_SCHEMA, describeProject, projectScoreIssues } fro
 import { fromPreset, PRESETS } from '../src/presets';
 import { validateSampleSource } from '../src/sampleSource';
 import { importResource, resourceProject, RESOURCE_BYTES } from '../src/soundResources';
+import { batchDelivery, deliver } from './ai-delivery';
+import { strictExportSettings } from '../src/aiCapabilities';
+import { handleAudioReview } from '../src/aiReview';
+import { recipes, effectRecipe, type Recipe } from '../src/studio/effectRecipes';
 
 const [command, ...args] = process.argv.slice(2);
 const options: Record<string, string> = {};
@@ -93,8 +97,28 @@ async function run() {
     const resource=await createRemoteLoader(index,url)(entry);
     return write(need('--out'),await packResource(resource));
   }
-  if (!command || command === 'help' || command === '--help') return console.log('Commands: schema; catalog [--query TERM] [--url INDEX_URL]; fetch-resource --id bundled:ID --out RESOURCE; remote-catalog --url INDEX_URL; remote-fetch --url INDEX_URL --id ID --out RESOURCE; resource-validate --input RESOURCE; resource-pack --input DEFINITION_OR_PROJECT --out RESOURCE; resource-project --input RESOURCE --out PROJECT; resource-render --input RESOURCE --out WAV; new --name NAME [--preset ID] --out FILE; inspect --input PROJECT; edit --input PROJECT --operations JSON --out FILE; validate --input PROJECT; render --input PROJECT --out WAV; fetch-sound --id ID [--url INDEX_URL] --out PROJECT; fetch-recording --id ID --url INDEX_URL --out RESOURCE; import-wav --audio WAV --metadata JSON --out PROJECT; instrument --manifest JSON --out PROJECT; lesson --id e01-a --out PROJECT. Outputs never overwrite files.');
+  if (!command || command === 'help' || command === '--help') return console.log('Commands: schema; analyze --input PROJECT [--node ADDRESS_JSON]; inspect-node --input PROJECT --node ADDRESS_JSON; export --input PROJECT [--settings JSON] --out AUDIO; batch --input PROJECT --plan JSON --out ZIP; catalog [--query TERM] [--url INDEX_URL]; fetch-resource --id bundled:ID --out RESOURCE; remote-catalog --url INDEX_URL; remote-fetch --url INDEX_URL --id ID --out RESOURCE; resource-validate --input RESOURCE; resource-pack --input DEFINITION_OR_PROJECT --out RESOURCE; resource-project --input RESOURCE --out PROJECT; resource-render --input RESOURCE --out WAV; new [--name NAME] [--preset ID | --recipe step|sword|spell|blast|reward] [--language zh|en] --out FILE; inspect --input PROJECT; edit --input PROJECT --operations JSON --out FILE; validate --input PROJECT; render --input PROJECT --out WAV; fetch-sound --id ID [--url INDEX_URL] --out PROJECT; fetch-recording --id ID --url INDEX_URL --out RESOURCE; import-wav --audio WAV --metadata JSON --out PROJECT; instrument --manifest JSON --out PROJECT; lesson --id e01-a --out PROJECT. Outputs never overwrite files.');
   if (command === 'schema') return console.log(JSON.stringify(AUTHORING_SCHEMA, null, 2));
+  if (['analyze','inspect-node','export','batch'].includes(command)) {
+    const project = await input();
+    const render = async (p: Project) => renderProject(await prepare(p));
+    if (command === 'analyze' || command === 'inspect-node') {
+      const node = options['--node'] && await json(need('--node'));
+      const result = await handleAudioReview(command === 'analyze' ? 'analyze' : 'inspect_node', {node},project,render);
+      return console.log(JSON.stringify(result));
+    }
+    const path = need('--out');
+    if (command === 'batch') {
+      const {bytes,manifest} = await batchDelivery(project,await json(need('--plan')),render,p=>packProject(p,audioReader));
+      await write(path,bytes);
+      return console.log(JSON.stringify(manifest));
+    }
+    const settings = strictExportSettings(options['--settings'] ? await json(need('--settings')) : {});
+    if (!path.toLowerCase().endsWith('.'+settings.format)) throw Error('Output extension must match export format');
+    const {bytes,info} = await deliver(project,settings,render);
+    await write(path,bytes);
+    return console.log(JSON.stringify(info));
+  }
   if (['resource-validate','resource-pack','resource-project','resource-render'].includes(command)) {
     const bytes=await readFile(need('--input'));if(bytes.length>PACKAGE_BYTES)throw Error('Resource exceeds budget');
     const r=bytes[0]===123 ? importResource(JSON.parse(bytes.toString('utf8'))) : await unpackResource(new Uint8Array(bytes));
@@ -110,12 +134,20 @@ async function run() {
     const query = options['--query'] ?? '';
     const sounds = index ? searchCatalog(index.entries.map(({ preview, ...entry }) => entry), query)
       : searchCatalog(bundledCatalog, query);
-    return console.log(JSON.stringify({ presets: [], sounds }));
+    return console.log(JSON.stringify({ presets: [], sounds, recipes:recipes.map(id=>({
+      id,zh:effectRecipe(id).name,en:effectRecipe(id,"en").name
+    })).filter(item=>Object.values(item).some(v=>v.toLowerCase().includes(query.toLowerCase()))) }));
   }
   if (command === 'fetch-resource') {
     return write(need('--out'), await packResource(await loadBundledResource(need('--id')), audioReader));
   }
   if (command === 'new') {
+    if (options['--recipe']) {
+      const id = need('--recipe') as Recipe;
+      if (!recipes.includes(id) || options['--preset'] || (options['--language'] && !['zh','en'].includes(options['--language']))) throw Error('Unknown or conflicting recipe option');
+      const project = effectRecipe(id,options['--language']==='en'?'en':'zh');
+      return save({...project,name:options['--name'] || project.name});
+    }
     if (options['--preset'] && !PRESETS.some(p => p.id === options['--preset'])) throw Error('Unknown preset');
     return save(options['--preset'] ? fromPreset(options['--preset'], options['--name'] || 'Sound', k => k) : makeProject(options['--name'] || 'Sound'));
   }

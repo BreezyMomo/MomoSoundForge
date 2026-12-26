@@ -20,7 +20,13 @@ const tool = (name, description, properties, required = [], readOnly = true) => 
 export const AI_TOOLS = [
   tool('sound_pages', 'List only pages explicitly connected by the user. Select the correct page by name and ID.', {}),
   tool('sound_schema', 'Read native editing operations, units, defaults and constraints.', page, ['pageId']),
-  tool('sound_capture', 'Capture the current project, instrument mappings and video markers. Returns a fresh snapshotId; excludes PCM. Invalidates prior snapshot on this page.', page, ['pageId']),
+  tool('sound_capture', 'Capture the current project, instrument mappings, video markers and editable phraseSelection if any. Returns a fresh snapshotId; excludes PCM. Invalidates prior snapshot on this page.', page, ['pageId']),
+  tool('sound_inspect_node', 'Inspect one layer without the rest of the mix or PCM. Use a fresh snapshot and, optionally, a variant.', { ...snap, node, variant }, ['pageId', 'snapshotId', 'node']),
+  tool('sound_analyze', 'Analyze the native render of a fresh snapshot, optional variant or single node. Review signal measurements and issues alongside an actual audition.', { ...snap, node, variant }, ['pageId', 'snapshotId']),
+  tool('sound_render_batch', 'Audition multiple cached variants in one request. Optional unique zero-based indexes, shared time range in seconds and RMS matching. 8 MiB combined WAV limit.', {
+    ...snap, setId:{type:'string',minLength:1}, indexes:{type:'array',minItems:1,maxItems:5,uniqueItems:true,items:variant.properties.index},
+    start:number,end:number,matchLevels:{type:'boolean'},
+  }, ['pageId','snapshotId','setId']),
   tool('sound_music_brief', 'Read the active composition request, requested count, desired player feeling, available instruments, feedback and scoreFormat. Use the requestId to submit original scores for preview.', page, ['pageId']),
   tool('sound_music_submit', 'Stage the requested number of editable scores together for preview. Follow count, scoreFormat and instrument IDs from sound_music_brief. Make alternatives meaningfully different for the user. The open project is unchanged.', {
     ...page, requestId: { type: 'string', minLength: 1, maxLength: 128 },
@@ -30,7 +36,11 @@ export const AI_TOOLS = [
   tool('sound_resources', 'Search bundled sounds and enabled, loaded subscriptions by default. Use kind synth for procedural effects or instrument for playable definitions. With resourceId, read the definition in the same scope. Only on request, local reads the connected folder and versions reads My versions in this browser. Results are paginated. Does not switch folders.', {...page,scope:{enum:['factory','local','versions']},kind:{enum:['recording','synth','instrument','sound']},query:string,resourceId:string,offset:{type:'integer',minimum:0}}, ['pageId']),
   tool('sound_import_resource', 'Import a validated resource as NEW into the user-connected local folder. Only when the user asks to save/import. Requires fresh work snapshot and the library destination from sound_resources; never changes the work, overwrites a resource or opens a folder permission prompt.', {...snap,resource:{type:'object'},destination:{type:'integer',minimum:0}}, ['pageId','snapshotId','resource','destination'], false),
   tool('sound_edit', 'Apply one atomic, undoable batch against a fresh snapshot. Read sound_schema first. insert uses soundId from catalog or a complete project. create only for an explicitly requested new work.', { ...snap, operations: { type: 'array', maxItems: 64, items: { type: 'object' } }, mode: { enum: ['edit', 'create'] }, name: string }, ['pageId', 'snapshotId', 'operations'], false),
-  tool('sound_variants', 'Generate 1–5 deterministic candidates using the same variation engine as the editor; shows them in the variation workspace without applying. Locked sounds stay unchanged. Returns setId and zero-based indexes. New generation replaces the prior set. Optional path selects a child document.', { ...snap, path: nodePath, count: { type: 'integer', minimum: 1, maximum: 5 }, amount: { type: 'number', minimum: 0, maximum: 1 }, seed: { type: 'integer', minimum: 0, maximum: 4294967295 } }, ['pageId', 'snapshotId'], false),
+  tool('sound_variants', 'Generate 1–5 deterministic candidates and measurements without applying them. Optional preserve keeps selected properties fixed. Locked sounds stay unchanged. Returns setId and zero-based indexes. New generation replaces the prior set. Optional path selects a child document.', {
+    ...snap, path: nodePath, count: { type: 'integer', minimum: 1, maximum: 5 },
+    amount: { type: 'number', minimum: 0, maximum: 1 }, seed: { type: 'integer', minimum: 0, maximum: 4294967295 },
+    preserve: { type: 'array', maxItems: 5, uniqueItems: true, items: { enum: ['pitch', 'duration', 'gain', 'pan', 'texture'] } },
+  }, ['pageId', 'snapshotId'], false),
   tool('sound_apply_variant', 'Apply one candidate in its original document scope as a single undoable edit. Requires current snapshot, setId and zero-based index; manual changes invalidate applying older candidates.', { ...snap, ...variant.properties }, ['pageId', 'snapshotId', 'setId', 'index'], false),
   tool('sound_render', 'Render snapshot or variant. Native WAV supports node, start/end excerpt, beforePolish node address for temporary before/after comparison (child effects preserved). output:export returns actual encoded export audio using settings and editor defaults, without downloads; excludes excerpt and beforePolish. 8 MiB response budget. Paths are relative to the requested project/variant.', { ...snap, node, variant, beforePolish: node, start: number, end: number, output: { enum: ['native', 'export'] }, settings }, ['pageId', 'snapshotId']),
   tool('sound_project', 'Read portable native project including used PCM assets from this snapshot or variant. Optional node {path,id}. Can be large; use capture for inspection.', { ...snap, node, variant }, ['pageId', 'snapshotId']),
@@ -162,6 +172,11 @@ export async function startAIServer({ port = 8799, origins = ['http://127.0.0.1:
         server.setRequestHandler(CallToolRequestSchema, async request => {
           try {
             const result = await call(request.params.name, request.params.arguments ?? {});
+            if (request.params.name === 'sound_render_batch' && Array.isArray(result?.previews)) {
+              const previews = result.previews.map(({audio, ...info}) => info);
+              return {content:[{type:'text',text:JSON.stringify({...result,previews})},
+                ...result.previews.map(p=>({type:'audio',mimeType:'audio/wav',data:p.audio}))]};
+            }
             if (result?.audio) { const { audio, mimeType, ...meta } = result; return { content: [{ type: 'text', text: JSON.stringify(meta) }, { type: 'audio', mimeType, data: audio }] }; }
             return { content: [{ type: 'text', text: JSON.stringify(result) }] };
           } catch (error) { return { isError: true, content: [{ type: 'text', text: error.message }] }; }

@@ -1,7 +1,8 @@
 import { BASIC_SYNTH, parseSynth, playerSynthValues, synthValues, type SynthDefinition } from "./synthesizers";
 import { compileAuthoredSynth } from "./supercollider/authoredSynth";
 import { withScDefaults, withScSource } from "./supercollider/parameters";
-import { emptyScore, noteEndSeconds, remapInstrumentAssets, type Instrument, type NoteEvent } from "./instruments";
+import { emptyScore, noteEndSeconds, selectRegion, remapInstrumentAssets, type Instrument, type NoteEvent } from "./instruments";
+import type { InstrumentAudition } from './instrumentAudition';
 import { getInstrumentPads, isDrumPerformance } from "./instrumentPads";
 import { getChordAction } from "./instrumentActions";
 import { makeLayer, makeProject, parseProject, projectForSave, uid, type Project, type SampleAsset } from "./model";
@@ -43,7 +44,7 @@ function instrumentForScore(source: Instrument): Instrument {
   return instrument;
 }
 
-export function definitionProject(raw: SoundDefinition, preview = false): Project {
+export function definitionProject(raw: SoundDefinition, preview = false, audition?: InstrumentAudition): Project {
   const d = parseDefinition(raw), p = makeProject(definitionName(d));
   p.master = 1; p.duration = d.schema === "momo.synth/v1" ? 0.5 : preview ? 2 : 4;
   if (d.schema === "momo.synth/v1") {
@@ -54,15 +55,23 @@ export function definitionProject(raw: SoundDefinition, preview = false): Projec
     p.inputs = [makeLayer({ name: d.name, synth: d, ...d.defaults, ...(d.initialGain !== undefined && {gain:d.initialGain}), duration: p.duration })];
   } else {
     const instrument = instrumentForScore(d.instrument), score = { ...emptyScore(), instruments: [instrument] };
+    const layer = makeLayer({ name: instrument.name, type: "instrument", score, duration: p.duration,
+      gain: 1, attack: 0, release: 0, decay: 0, cutoff: 22000 });
     if (preview) {
       const r = instrument.regions.find(r => d.assets[r.assetId]?.reference && r.keyLow <= 60 && r.keyHigh >= 60 && r.velocityLow <= 90 && r.velocityHigh >= 90) ?? instrument.regions[0];
-      score.notes = [{ id: 'definition-audition', instrumentId: instrument.id, midi: Math.max(r.keyLow,Math.min(r.keyHigh,r.rootMidi)),
-        velocity: Math.round((r.velocityLow + r.velocityHigh) / 2), articulation: r.articulation, start: 0, duration: 1 }];
-      p.duration = Math.max(p.duration, noteEndSeconds(score.notes[0], r, d.assets, score.bpm));
+      const base = { id: 'definition-audition', instrumentId: instrument.id, start: 0, duration: 1 };
+      const demo = audition && { ...base, midi: audition.midi, velocity: audition.velocity, articulation: audition.articulation,
+        ...(audition.slide && !isDrumPerformance(instrument) ? { expression: { slide: audition.slide } } : {}) };
+      const choose = (note: NoteEvent) => selectRegion(instrument, note, layer.player.noiseSeed, new Map());
+      // A catalogue hint can become stale after editing a local copy of the mapping.
+      const note = demo && choose(demo) ? demo : { ...base, midi: Math.max(r.keyLow, Math.min(r.keyHigh, r.rootMidi)),
+        velocity: Math.round((r.velocityLow + r.velocityHigh) / 2), articulation: r.articulation };
+      layer.player.score!.notes = [note];
+      p.duration = Math.max(p.duration, noteEndSeconds(note, choose(note), d.assets, score.bpm));
+      layer.duration = layer.sourceEnd = layer.player.duration = p.duration;
     }
     p.assets = structuredClone(d.assets);
-    p.inputs = [makeLayer({ name: instrument.name, type: "instrument", score, duration: p.duration,
-      gain: 1, attack: 0, release: 0, decay: 0, cutoff: 22000 })];
+    p.inputs = [layer];
   }
   return p;
 }

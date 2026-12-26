@@ -16,35 +16,45 @@ describe("AI instrument palette", () => {
     }
   });
 
-  it("shares only playable ranges and names, keeping definitions and samples on device", () => {
+  it("shares compact performance bands and drum pad names, keeping definitions and samples on device", () => {
     const brief = JSON.parse(JSON.stringify(palette));
-    expect(brief).toEqual({ instruments: palette.instruments.map(({ id, name, low, high, kind }) =>
-      ({ id, name, low, high, kind })) });
+    expect(Object.keys(brief)).toEqual(["instruments"]);
+    expect(JSON.stringify(brief)).not.toMatch(/"(assetId|source|synth|regions|channels|reference|audioId|sampleAssets)":/);
+    expect(JSON.stringify(brief).length).toBeLessThan(48000);
     const ids = palette.instruments.map(item => item.id);
     expect(ids).toEqual(expect.arrayContaining([
       "keys", "pluck", "pad", "bass", "sc-glide-whistle", "sc-lightweight-synth-piano",
       "sc-steel-string-guitar", "sc-glockenspiel",
     ]));
-    expect(ids).not.toContain("sc-electronic-drum-kit");
+    expect(ids).toEqual(expect.arrayContaining(["sc-violin", "sc-guzheng", "sc-electronic-drum-kit", "sc-orchestral-percussion-kit"]));
+    expect(palette.instruments.find(e => e.id === "sc-electronic-drum-kit")?.pads?.[0]).toMatchObject({ midi: 36 });
+    expect(palette.instruments.find(e => e.id === "sc-orchestral-percussion-kit")?.articulations[0].roundRobin).toBe(true);
     expect(palette.resolve("unknown")).toBeUndefined();
   });
 
-  it("maps both velocity extremes at every advertised pitch without reading PCM", () => {
-    for (const { id, low, high, kind } of palette.instruments) {
-      const { instrument, assets, articulation } = palette.resolve(id)!;
-      expect(kind).toBe(instrument.soundFont ? "soundfont" : "synth");
-      const notes = [];
-      for (let midi = low; midi <= high; midi++) {
-        for (const velocity of [1, 127]) {
-          notes.push({ id: String(notes.length), instrumentId: instrument.id,
-            articulation, midi, velocity, start: 0, duration: 1 });
+  it("maps both velocity extremes of every advertised pitch and technique without reading PCM", () => {
+    for (const { id, articulations, kind } of palette.instruments) {
+      const { instrument, assets } = palette.resolve(id)!;
+      expect(kind === "soundfont").toBe(!!instrument.soundFont);
+      const score = { ...emptyScore(), instruments: [instrument] };
+      for (const { id: articulation, bands } of articulations) {
+        for (const [lo, hi, soft, loud] of bands) {
+          const notes = [];
+          for (let midi = lo; midi <= hi; midi++) {
+            for (const velocity of [soft, loud]) {
+              notes.push({ id: String(notes.length), instrumentId: instrument.id,
+                articulation, midi, velocity, start: 0, duration: 0.01 });
+            }
+          }
+          validateScore({ ...score, notes }, assets);
+          expect(scoreIssues({ ...score, notes }, assets, 64).filter(i => i.key !== "score.noSustain"), id).toEqual([]);
         }
       }
-      const score = { ...emptyScore(), instruments: [instrument], notes };
-      validateScore(score, assets);
-      expect(scoreIssues(score, assets, 32), id).toEqual([]);
       if (!instrument.soundFont) continue;
-      const needed = requiredScoreAssets({ ...score, notes: [notes[0]] }, assets, 0);
+      const needed = requiredScoreAssets({ ...score, notes: [{
+        id: "one", instrumentId: instrument.id, articulation: articulations[0].id,
+        midi: articulations[0].bands[0][0], velocity: 1, start: 0, duration: 0.01,
+      }] }, assets, 0);
       expect(new Set(needed.keys())).toEqual(new Set(instrument.soundFont.sampleAssets));
       for (const [key, frames] of needed) {
         const asset = assets[key];

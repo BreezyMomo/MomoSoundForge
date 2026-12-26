@@ -25,6 +25,14 @@ Ctrl/Cmd+Z undoes an edit and Ctrl/Cmd+Shift+Z redoes it. Up to 50 steps are ava
 
 ## Make a sound effect for repeated triggers
 
+### Start with a layered template
+
+In **New project**, audition Footstep, Sword strike, Charged spell, Explosion or Treasure pickup. Click a name to open its layers and four linked controls. For a lighter, faster step, decrease **Weight** and raise **Stride speed** to shorten the gap between heel and forefoot. **Wood → stone** blends contact layers and adjusts the scuff. **Reset controls** resets these four settings only.
+
+Open **Sound check** next to the project name to compare the master mix before and after the last edit. RMS matching attenuates the louder preview only. Review peaks, attack, decay, tail, five energy bands and prominent frequencies. With a loop region you can audition the seam. Use the nearby play buttons to check overlaps or sudden jumps before adjusting a layer or a boundary. Layers may intentionally share a frequency band.
+
+### Start from the sound library
+
 1. Choose **Make a sound** under **Start creating** or **New project**. Search by use, such as “pickup” or “wind”. Click a card to listen and again to stop. If results are empty, clear category and source filters.
 2. Choose a sound with **Adjust** and change one control. Under **Compare sounds**, switch between **Play original** and **Play adjusted**. Try shortening the decay and listen for a clearer start to each hit.
 3. Where available, use **Play 3 hits** to check for excessive overlap. The preview triggers three hits 0.2 seconds apart. **Export WAV** and **Add to work** keep a single hit. If you have local drafts, **Add to work** lets you choose a new project or an existing draft.
@@ -36,7 +44,19 @@ Ctrl/Cmd+Z undoes an edit and Ctrl/Cmd+Shift+Z redoes it. Up to 50 steps are ava
 
 Open **Crate variations** and try **Repeat trigger**. With metal pieces inside, enable **Keep crate body** and choose **Change rattle**. Select the versions you like and click **Export selected WAVs as ZIP**. To bring a candidate back to the timeline, choose **Apply** on that candidate, then **Apply to this project**. Use **Cancel** to discard the changes made in the panel.
 
-For other batch work, open **Variations**. Lock the layers you want to keep via their ⋯ menus, set the seed and variation amount, then click **Generate 5 variations**. Listen to each result and apply one or [export the entire set](#export). The same project, seed and amount reproduce the same results. Zero amount keeps the original sound.
+Open **Variations**, set the seed and variation amount, then click **Generate 5 variations**. Lock an entire layer via its ⋯ menu. Under **Keep unchanged**, choose which properties to preserve across all layers. For example, lock pan when your game controls a footstep's position. Holding pitch also fixes playback speed and length. Holding only length still allows synth frequencies to change. Random detail covers seeds for noise and alternate recordings. The same project, seed, amount and locks reproduce the same results. Zero amount keeps the original sound.
+
+All variations start selected. **Match preview levels** matches RMS to the lowest-numbered checked variation, subject to peak protection. Listen individually, apply one, click **Play in scene** to rotate through your selection, or [export the selected variations](#export). Preview settings leave your project and exported audio unchanged.
+
+## Preview in a game scene
+
+Click the gamepad icon **Game scene preview** in the playback bar. Choose the current mix or one track as the triggered sound. Try **Walk**, **Run**, **Pickups**, **Combo** or **Rapid fire**. **Custom** gives you 1–20 triggers per second and 1–12 triggers in total. With several variations checked, choose **Rotate selection**. Each round shuffles the selection without immediately repeating the previous clip. Reuse a seed to hear the same order.
+
+Choose a background or **Load preview audio** and adjust its volume. When your current mix is the background, you can **Repeat work loop region** if set. Compare **Triggers only** with **Play scene** to hear whether the sound stands out. Previews last up to 12 seconds. If overlapping sounds trigger peak protection, the panel shows the gain reduction and applies it to both previews.
+
+For example, load dialogue and swap sources to make the dialogue the triggered sound. Load a second file to hear whether the music masks the dialogue. Local audio uses the standard audio import limits and stays in this dialog only.
+
+For a **Music transition**, choose the two sounds and adjust the crossfade. The first clip plays alone for up to three seconds before the second starts from its beginning. Overlap is capped at half the shorter clip. The waveform shows the actual timing. Set the crossfade to zero to hear a hard cut.
 
 <a id="mood"></a>
 
@@ -95,6 +115,16 @@ A saved `.soundforge` includes editable notes, tempo, instrument settings and an
 | Fill a gap or edit notes | Double-click an empty slot. Adding the first note in the highlighted grid extends the clip earlier or later if needed. Double-click an existing block to edit it. Use the left and right arrows to move between slots and Enter to open one. |
 
 A move may overlap its own starting position. If another note starts or sustains into a destination, the whole operation stops. Choose a free slot. One undo restores all tracks involved. Clip loops, reverse playback, group timing or trimmed edges may restrict block edits. Double-click an existing block to edit its source notes. Switch to **Full** to hear material placed outside the project loop.
+
+### Compare a revised phrase with the original
+
+In **Phrases**, select a block or Shift-click adjacent blocks on one track, then choose **Revise phrase**. Hear **Original**, then try **Fewer notes** or **Softer**. Switch between **Solo track** and **Hear in mix**. Clicking a take selects and plays it. **Apply selected take** changes the work in one undoable step. Notes held across either edge stay intact.
+
+Adding vibrato to an existing note keeps its slide, bend and volume curve. The dialog flags any notes that newly run out of recorded sound or release past the clip boundary. Compare the ending with the original before applying a take.
+
+To use your own instructions, [connect the page and configure a model or external client](ai-authoring.en.md) under **AI tools** first. Try selecting bars 5–8 of the bass and asking “Keep each downbeat and thin out the other notes.” The AI receives instructions, selected notes, tempo, instrument names and playable ranges for this track. An external client can follow the instructions in the dialog to submit a take for review.
+
+Restore normal playback first on reversed clips and groups with altered playback ranges. Repeating clips share a pattern across passes. Select the entire repeating clip to revise all passes together. Edits that would shift alternating sample choices outside the selection are rejected.
 
 ### Write or copy a single part
 
@@ -171,7 +201,7 @@ Release a slider to hear the edit. To work quietly, turn off **Auto-preview**. Y
 
 **Full work** uses the work duration by default. **Include full content and natural tails** extends it through audible clips and decay. Cropped material stays cropped. You can trim leading and trailing silence before resampling and adjusting RMS, then add up to two seconds of pure silence. **Append silence** leaves instrument decay and reverberation unchanged. **Loop** skips tail extension, trimming and padding to preserve the period.
 
-**Export all variations** creates a separate ZIP using the current settings. It contains audio and an editable project for each version plus a manifest with actual formats, durations and seeds. Export preferences stay on this device.
+**Export selected variations** creates a ZIP using the current settings. It contains audio and an editable project for each selected version plus a manifest with actual formats, durations and seeds. Filenames retain the original variation numbers. Export preferences stay on this device.
 
 <a id="resources"></a>
 

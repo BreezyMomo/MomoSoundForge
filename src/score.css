@@ -101,3 +101,18 @@
 
 .note-strength { min-width: 0; max-width: 230px; }
 .note-strength small { display: block; line-height: 1.5; margin-top: 4px; }
+
+.note-expression { border-top: 1px solid var(--ui-line); margin-top: 12px; padding-top: 6px; }
+.note-expression summary { font-size: 13px; cursor: pointer; padding: 6px 0; }
+.note-expression summary small { color: var(--ui-accent); margin-left: 8px; }
+.note-expression details { padding: 4px 0; }
+.note-expression .basic-note-fields { margin: 6px 0; }
+.note-expression-chips { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 8px 0; }
+.note-expression-chips button { font-size: 12px; padding: 4px 8px; }
+.note-expression-chips button[aria-pressed=true] {
+  color: var(--ui-accent); border-color: var(--ui-accent); background: var(--ui-selected);
+}
+.note-expression-curve svg { display: block; width: 100%; color: var(--ui-accent); margin: 4px 0; }
+.note-expression-point { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; gap: 6px; margin: 4px 0; }
+.note-expression-point > * { min-width: 0; }
+.note-expression-point button { padding-inline: 6px; }

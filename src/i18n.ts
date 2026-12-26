@@ -1,4 +1,7 @@
 import { PLAYER_MESSAGES } from "./playerMessages";
+import { reviewMessages } from "./reviewMessages";
+import { recipeMessages } from "./studio/effectRecipes";
+import { SCENE_MESSAGES } from "./sceneMessages";
 import { REMOTE_MESSAGES } from './remoteMessages';
 import { DEFINITION_MESSAGES } from "./definitionMessages";
 import { RESOURCE_MESSAGES } from './resourceMessages';
@@ -24,8 +27,13 @@ import { IMPACT_MESSAGES } from './impactMessages';
 import { rangeMessages } from "./rangeMessages";
 import { trackMessages } from "./trackMessages";
 import { PHRASE_BLOCK_MESSAGES } from "./phraseBlockMessages";
+import { PHRASE_REVISION_MESSAGES } from "./phraseRevisionMessages";
 const words: Record<string, [string, string]> = {
   ...PHRASE_BLOCK_MESSAGES,
+  ...reviewMessages,
+  ...recipeMessages,
+  ...SCENE_MESSAGES,
+  ...PHRASE_REVISION_MESSAGES,
   "phrases.size": ["每段小节数", "Bars per phrase"],
   "phrases.bars": ["{0} 小节", "{0} bars"],
   "phrases.one": ["1 小节", "1 bar"],
@@ -578,7 +586,7 @@ const words: Record<string, [string, string]> = {
     "Audio encoding failed. Retry or choose WAV.",
   ],
   "export.open": ["导出…", "Export…"],
-  "export.pack": ["导出全部变体（{0}）", "Export all variations ({0})"],
+  "export.pack": ["导出所选变体（{0}）", "Export selected variations ({0})"],
   "pro.format": ["导出 {0} kHz · {2} · {1}", "Export {0} kHz · {2} · {1}"],
   "pro.selectionActions": ["所选操作", "Selection actions"],
   "pro.alignStart": ["起点对齐游标", "Align starts to cursor"],
@@ -1149,7 +1157,7 @@ const words: Record<string, [string, string]> = {
   ],
   "variants.amount": ["变化幅度", "Variation amount"],
   "variants.generate": ["生成 5 个变体", "Generate 5 variations"],
-  "variants.export": ["导出全部变体", "Export all variations"],
+  "variants.export": ["导出所选变体", "Export selected variations"],
   "variants.empty": [
     "先调好声音，再生成一组变体进行比较。",
     "Shape your sound, then generate variations to compare.",
@@ -1158,8 +1166,8 @@ const words: Record<string, [string, string]> = {
   "variants.original": ["原始声音", "Original sound"],
   "variants.busy": ["正在生成变体…", "Generating variations…"],
   "variants.archive": [
-    "音频包包含 5 个 WAV、对应可编辑工程及种子清单。",
-    "Includes 5 WAVs, editable projects and a seed manifest.",
+    "音频包包含勾选的音频、对应可编辑工程及种子清单。",
+    "Includes selected audio files, editable projects and a seed manifest.",
   ],
   "variants.old": [
     "当前声音已修改；以下变体保留生成时的版本。",

@@ -5,7 +5,8 @@ import { renderProject } from "../src/engine";
 import { DEFAULT_EXPORT, exportWav, prepareExport } from "../src/exportAudio";
 import { parseProject } from "../src/model";
 import { packProject, unpackProject } from "../src/resourcePackage";
-import { compileScores, scorePalette, type ScoreRequest } from "../src/studio/aiScore";
+import { compileScores, scorePalette, scoreFormat, type ScoreRequest } from "../src/studio/aiScore";
+import { scoreRegions } from "../src/instruments";
 import { prepareScEngine } from "../src/supercollider/runtime";
 
 function response() {
@@ -37,6 +38,43 @@ beforeAll(async () => {
 });
 
 describe("AI score exchange", () => {
+  it("selects the requested take, velocity layer and alternating pads without downloading the library", async () => {
+    const raw = { candidates: [{ name: "Study", bpm: 120, tracks: [
+      { name: "Strings", instrument: "sc-violin", notes: [
+        [0, 69, 0.5, 25], [1, 69, 0.5, 115], [2, 69, 0.5, 95, {articulation: "original-soft"}],
+      ] },
+      { name: "Drums", instrument: "sc-chiptune-drum-kit", notes: [[0,40,0.25,80], [1,40,0.25,80]] },
+      { name: "Zither", instrument: "sc-guzheng", notes: [[0, 61, 0.5, 75, {articulation:"slide-up"}]] },
+    ] }] };
+    const [{project, score}] = await compileScores(raw, palette, { ...request, count: 1 });
+    expect(score).toEqual(raw.candidates[0]);
+    const [strings, drums, zither] = project.inputs.map(l => [...scoreRegions(l.player.score!, l.player.noiseSeed).values()]);
+    expect(strings[0]!.velocityHigh).toBeLessThan(strings[1]!.velocityLow);
+    expect(strings[2]!.articulation).toBe("original-soft");
+    expect(drums[0]!.roundRobin).not.toBe(drums[1]!.roundRobin);
+    expect(zither[0]!.articulation).toBe("slide-up");
+    expect(Object.values(project.assets).every(a => a.reference && !a.channels.length)).toBe(true);
+  });
+
+  it("preserves editable expression through submission, revision and native save for synth and SC voices", async () => {
+    const goal = { seconds: 3, count: 2, loop: false };
+    expect(scoreFormat(goal).performance.expression.ranges.bend).toEqual([-1200, 1200]);
+    for (const instrument of ["keys", "sc-saw-lead"]) {
+      const expression = { touch: "legato", slide: -200, vibrato: 25, curve: [[0,0.4], [0.5,1], [1,0.6]] };
+      const raw = { candidates: [[], [{expression}]].map(fields => ({
+        name: "Part", bpm: 110, tracks: [{ name: "Voice", instrument, notes: [[0, 66, 1, 76, ...fields]] }],
+      })) };
+      const takes = await compileScores(raw, palette, goal);
+      expect(takes.map(t => t.score)).toEqual(raw.candidates);
+      const rendered = takes.map(t => renderProject(t.project).left);
+      expect(rendered[1].some((v, i) => Math.abs(rendered[0][i] - v) > 0.01)).toBe(true);
+      const restored = await unpackProject(await packProject(takes[1].project));
+      expect(restored.inputs[0].player.score!.notes[0].expression).toEqual(expression);
+      const replay = renderProject(restored).left;
+      expect(replay.every((v, i) => v === rendered[1][i])).toBe(true);
+    }
+  });
+
   it("exposes real playable ranges without sound definitions or audio", async () => {
     expect(JSON.parse(JSON.stringify(palette))).toEqual({ instruments: palette.instruments });
     const ids = palette.instruments.map(v => v.id);
@@ -45,11 +83,12 @@ describe("AI score exchange", () => {
     for (const { id, low, high, kind } of palette.instruments) {
       const raw = response();
       Object.assign(raw.candidates[0].tracks[0], { instrument: id, notes: [[0, low, 1, 82], [2, high, 1, 88], [5, low, 2, 74]] });
-      if (kind === "soundfont") Reflect.deleteProperty(raw.candidates[0].tracks[0], "repeatBeats");
+      if (kind !== "synth") Reflect.deleteProperty(raw.candidates[0].tracks[0], "repeatBeats");
       const [{ project }] = await compileScores(raw, palette, request);
       expect(projectScoreIssues(project)).toEqual([]);
-      if (kind === "soundfont") {
-        expect(project.inputs[0].player.score!.instruments[0].soundFont).toBeDefined();
+      if (kind !== "synth") {
+        if (kind === "soundfont") expect(project.inputs[0].player.score!.instruments[0].soundFont).toBeDefined();
+        expect(Object.values(project.assets).every(a => a.reference && !a.channels.length)).toBe(true);
         expect(Object.keys(project.assets).length).toBeGreaterThan(0);
         continue;
       }
@@ -164,6 +203,28 @@ describe("untrusted AI response", () => {
   const invalid = (raw: unknown, code = "invalid", options: ScoreRequest = request) =>
     expect(compileScores(raw, palette, options)).rejects.toThrow("aiScore." + code);
 
+  it("rejects bad techniques, unavailable keys and expression on one-shot hits", async () => {
+    const one = { ...request, count: 1 };
+    function sample(instrument: string, pitch: number, performance: unknown) {
+      return { candidates: [{ name: "Cue", bpm: 120,
+        tracks: [{name:"Voice", instrument, notes: [[0, pitch, 1, 70, performance]]}] }] };
+    }
+    await invalid(sample("keys", 60, { expression: { slide: 1201 } }), "invalid", one);
+    await invalid(sample("keys", 60, { expression: { asset: "empty" } }), "invalid", one);
+    await invalid(sample("keys", 60, { synth: "new" }), "invalid", one);
+    await invalid(sample("keys", 60, { articulation: "unknown" }), "instrument", one);
+    await invalid(sample("sc-violin", 54, { articulation: "original-soft" }), "instrument", one);
+    const repaired = sample("sc-violin", 64, { articulation: "original-soft" });
+    repaired.candidates[0].tracks[0].notes = [63, 64, 65, 66, 67, 68].map((pitch, i) =>
+      [i, pitch, 1, 70, { articulation: "original-soft" }]);
+    await expect(compileScores(repaired, palette, one)).resolves.toHaveLength(1);
+    await invalid(sample("sc-steel-tongue-drum", 61, {}), "instrument", one);
+    await invalid(sample("sc-electronic-drum-kit", 37, { expression: { vibrato: 18 } }), "instrument", one);
+    const duplicate = [sample("keys", 60, {expression:{slide: -20, vibrato: 16}}),
+      sample("keys", 60, {expression:{vibrato: 16, slide: -20, tremolo:0}})];
+    await invalid({candidates:duplicate.flatMap(d => d.candidates)}, "duplicate", { ...request, count: 2 });
+  });
+
   it("rejects missing, empty, oversized or injected parts atomically", async () => {
     const { candidates } = response();
     await invalid({ candidates: candidates.slice(0, 2) });
@@ -228,6 +289,11 @@ describe("untrusted AI response", () => {
     const raw = response();
     Object.assign(raw.candidates[0].tracks[1], {
       instrument: "sc-warm-string-pad", repeatBeats: 120, notes: [[0, 62, 119, 82], [0, 65, 119, 82]],
+    });
+    await invalid(raw, "budget", { seconds: 60, loop: false, count: 3 });
+    // All voices reuse one short recording, but each loop is a separate mix.
+    Object.assign(raw.candidates[0].tracks[1], {
+      instrument: "sc-violin", notes: Array.from({length: 16}, (_, i) => [i / 16, 55, 119, 24]),
     });
     await invalid(raw, "budget", { seconds: 60, loop: false, count: 3 });
   });

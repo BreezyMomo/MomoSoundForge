@@ -1,4 +1,7 @@
 import { unpackProject } from '../src/resourcePackage';
+import JSZip from 'jszip';
+import { renderProject } from '../src/engine';
+import { DEFAULT_EXPORT, exportWav, prepareExport } from '../src/exportAudio';
 import { beforeAll, afterAll, it, expect, vi } from 'vitest';
 import { build } from 'esbuild';
 import { mkdtemp, mkdir, copyFile, readFile, writeFile, rm } from 'node:fs/promises';
@@ -29,6 +32,66 @@ it('runs outside the repository, renders deterministically and refuses to overwr
   expect(await readFile(join(root, 'a.wav'))).toEqual(await readFile(join(root, 'b.wav')));
   expect(JSON.parse((await run('validate', '--input', 'a.soundforge')).stdout).valid).toBe(true);
 });
+
+it('inspects one recipe layer, analyzes and delivers standalone matched exports', async () => {
+  await run('new','--recipe','reward','--out','reward.soundforge');
+  await writeFile(join(root,'node.json'),JSON.stringify({path:[],id:'chime'}));
+  const inspect=JSON.parse((await run('inspect-node','--input','reward.soundforge','--node','node.json')).stdout);
+  expect(inspect.id).toBe('chime');
+  expect(inspect.bindings.map(c=>c.id)).toContain('recipe-rise');
+  const check=JSON.parse((await run('analyze','--input','reward.soundforge')).stdout);
+  expect(check.leadingHz.length).toBeGreaterThan(0);
+  expect(check.listeningVerified).toBe(false);
+  for(const ext of ['js','wasm']) await copyFile('node_modules/@ffmpeg/core/dist/umd/ffmpeg-core.'+ext,
+    join(root,'scripts','ffmpeg-core.'+(ext==='js'?'cjs':ext)));
+  for(const [format,magic] of Object.entries({wav:'RIFF',flac:'fLaC',ogg:'OggS',mp3:'ID3'})) {
+    const settings={...DEFAULT_EXPORT,format,sampleRate:44100,mono:true,normalize:true,trimSilence:true,tail:0.1};
+    await writeFile(join(root,'settings.json'),JSON.stringify(settings));
+    await run('export','--input','reward.soundforge','--settings','settings.json','--out','reward.'+format);
+    const bytes=await readFile(join(root,'reward.'+format));
+    expect(bytes.toString('ascii',0,magic.length)).toEqual(magic);
+    if(format==='wav') {
+      const project=await unpackProject(await readFile(join(root,'reward.soundforge')));
+      const expected=exportWav(prepareExport(renderProject(project),settings),true);
+      expect(bytes.equals(Buffer.from(expected))).toBe(true);
+    }
+  }
+},60000);
+
+it('renders independent takes into one validated ZIP including both ranges, rejects bad plans', async()=>{
+  await run('new','--recipe','step','--out','foot.soundforge');
+  const takes=[15,85].map(weight=>({name:'Step'+weight,operations:[{op:'project',patch:{
+    controlValues:{'recipe-weight':weight},loopRegion:{start:0,end:0.22,crossfade:0.02},
+  }}]}));
+  const plan={schema:'momo.soundforge.batch/v1',takes,bothRanges:true,settings:{prefix:'test'}};
+  const batch=async(spec,out)=>{
+    await writeFile(join(root,'batch.json'),JSON.stringify(spec));
+    return run('batch','--input','foot.soundforge','--plan','batch.json','--out',out);
+  };
+  await batch(plan,'pack.zip');
+  const zip=await JSZip.loadAsync(await readFile(join(root,'pack.zip')),{checkCRC32:true});
+  const result=JSON.parse(await zip.file('manifest.json').async('string'));
+  expect(Object.keys(zip.files)).toHaveLength(7);
+  expect(result.entries.map(e=>e.name)).toEqual(['Step15','Step85']);
+  for (const e of result.entries) {
+    const project=await unpackProject(await zip.file(e.project).async('uint8array'));
+    expect(project.name).toBe(e.name);
+    expect(e.files.map(f=>f.duration)).toEqual([0.32,0.2]);
+    for(const f of e.files){
+      const audio=prepareExport(renderProject(project),{...DEFAULT_EXPORT,loopOnly:f.loopOnly},project.loopRegion);
+      const bytes=await zip.file(f.file).async('nodebuffer');
+      expect(bytes.equals(Buffer.from(exportWav(audio,false)))).toBe(true);
+    }
+  }
+  const variant={schema:plan.schema,variants:{count:2,seed:45,preserve:['pitch','pan']},includeProject:false};
+  const manifest=JSON.parse((await batch(variant,'var.zip')).stdout);
+  expect(manifest.entries.map(v=>v.seed)).toEqual([46,7965]);
+  expect(manifest.entries[0].project).toBeUndefined();
+  for(const spec of [{...plan,schema:'bad'}, {...plan,takes:[...takes,...takes,...takes]},
+    {...variant,variants:{preserve:['typo']}}, {...variant,bothRanges:true}])
+    await expect(batch(spec,'rejected.zip')).rejects.toThrow();
+  await expect(readFile(join(root,'rejected.zip'))).rejects.toMatchObject({code:'ENOENT'});
+},60000);
 
 it('runs the skill’s two-note example and reopens it as an editable project', async () => {
   await copyFile('skills/momo-sound-forge/assets/confirmation.json', join(root, 'assets/confirmation.json'));

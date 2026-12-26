@@ -464,7 +464,7 @@ export function AIComposer({
             )}
           </div>
           <div className="sf-ai-takes">
-            {round.takes.map(({ project }, i) => (
+            {round.takes.map(({ project, shortSamples }, i) => (
               <button
                 key={i}
                 type="button"
@@ -511,6 +511,7 @@ export function AIComposer({
                     )
                     .join(" · ")}
                 </small>
+                {shortSamples > 0 && <small>{t("aiMusic.shortSamples", shortSamples)}</small>}
                 {playing(i) && audio.audible && (
                   <progress max={project.duration} value={audio.position} />
                 )}

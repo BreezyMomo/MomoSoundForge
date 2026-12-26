@@ -2,6 +2,8 @@ import { WorkspaceDialog, StartPanel } from "./studio/WorkspacePanels";
 import { rememberEditor, toolForHash, type MusicDirection, type WorkspaceTarget, type WorkspaceTool } from "./studio/workspace";
 import { moodOptions } from "./studio/moodScore";
 import CrateTools from "./studio/CrateTools";
+import { SoundCheck } from "./SoundCheck";
+import { RecipeControls } from "./studio/RecipeControls";
 import { AddSoundMenu, type AddSoundAction } from './AddSoundMenu';
 import { followSourceLength } from './model';
 import { createTrack, isNativeEffect } from './createTrack';
@@ -28,6 +30,8 @@ import { useParameterAudition } from './useParameterAudition';
 import { exportFilename, packExportPair } from "./exportPair";
 import type { EmptyPhraseDraft } from "./phraseBlocks";
 import { usePhraseArrangement } from "./PhraseArrangement";
+import { PhraseRevisionDialog } from "./PhraseRevisionDialog";
+import type { Revision } from "./phraseTakes";
 import { PhraseGrid, type TrackPitchView } from "./PhraseGrid";
 import { Button, WorkbenchNumberInput } from "@momo/workbench/react";
 import { projectTempo, setProjectTempo, barCount } from "./projectTempo";
@@ -44,6 +48,8 @@ import { localContentCandidate } from "./contentReplacement";
 import { AUDIO_FILE_ACCEPT } from "./resourceFileImport";
 import { resourceFromRecording, resourceProject } from "./soundResources";
 import { generateVariants } from "./aiCapabilities";
+import { SceneDialog } from "./SceneDialog";
+import { levelMatchedClip } from "./scenePreview";
 import { renderExport } from "./exportPipeline";
 import { flushSync } from "react-dom";
 import { VideoReferencePanel } from "./VideoReferencePanel";
@@ -92,6 +98,7 @@ import {
   Volume2,
   X,
   Shuffle,
+  Gamepad2,
   Check,
   ChevronRight,
   LoaderCircle,
@@ -99,7 +106,7 @@ import {
   SkipBack,
   FilePlus2,
 } from "lucide-react";
-import JSZip from "jszip";
+import { packSelectedVariations } from "./variationPack";
 import type { DockWorkspace } from "@momo/workbench/dock";
 import { AppearancePreferences } from "./AppearancePreferences";
 import { LanguagePreferences } from "./LanguagePreferences";
@@ -112,6 +119,7 @@ import { BarPosition, LoopOverview, MasterTrack } from "./MixOverview";
 import { fromPreset } from "./presets";
 import {
   SAMPLE_RATE,
+  variationFeatures, type VariationFeature,
   MAX_ASSET_BYTES, DEFAULT_PROJECT_DURATION,
   MAX_SAMPLE_FRAMES,
   clamp,
@@ -220,6 +228,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   const [tool,setTool] = useState<WorkspaceTool | undefined>(initialTool);
   const [toolError,setToolError] = useState("");
   const [crateBase,setCrateBase] = useState<Project>();
+  const [phraseRevision, setPhraseRevision] = useState<Revision>();
   const [started,setStarted] = useState(!welcome);
   const emptySnapshot = useRef<Project | null>(null);
   const projectTitleInput = useRef<HTMLInputElement>(null);
@@ -400,11 +409,22 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       return p.inputs;
     return boundedSelection(p.inputs, ids, l, next, p.duration);
   };
-  const [variations, setVariations] = useState<Variation[]>([]),
+  const [variations, setVariationItems] = useState<Variation[]>([]),
+    [preserve, setPreserve] = useState<VariationFeature[]>([]),
+    [checkedVariants, setCheckedVariants] = useState<number[]>([]),
+    [matchLevels, setMatchLevels] = useState(false),
+    [scene, setScene] = useState<"work" | "variants" | null>(null),
     [variationBase, setVariationBase] = useState<Project | null>(null),
     [amount, setAmount] = useState(0.35),
     [busy, setBusy] = useState(false),
     [ioBusy, setIoBusy] = useState(false);
+  const chosenVariants = useMemo(() => variations.flatMap((v, i) =>
+    checkedVariants.includes(i) ? [{ ...v, number: i + 1 }] : []), [variations, checkedVariants]);
+  function setVariations(items: Variation[]) {
+    setVariationItems(items);
+    setCheckedVariants(items.map((_, i) => i));
+  }
+  useEffect(() => { setScene(null); }, [history.project, variations]);
   const menu = useRef<HTMLDivElement>(null),
     manager = useRef<DockWorkspace | null>(null),
     projectInput = useRef<HTMLInputElement>(null),
@@ -535,9 +555,13 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     if (id === "video" && !dock.has(id)) dock.control([{ action: "preset", preset: id }]);
     else dock.show(id);
   }
+  useEffect(() => {
+    if (phraseRevision && (phraseRevision.base !== history.project || tool)) setPhraseRevision(undefined);
+  }, [phraseRevision, history.project, tool]);
   const ai = useAIEditor({
     project: history.project,
-    ready: ready && !tool && !ioBusy,
+    ready: ready && !tool && !ioBusy && !phraseRevision,
+    phraseSelection: () => phrases.revisionRange,
     exportSettings,
     publishVariants: (base, items, path) => {
       stop();
@@ -1311,7 +1335,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     ];
     void play(
       () => renderer.current!.render(isolated, signal),
-      signal ? parameterPreviewId : `note-${nodeKey(address)}-${note.id}`,
+      signal ? parameterPreviewId : `note-${nodeKey(address)}-${note.id}-${note.expression ? "expressive" : "plain"}`,
       false, signal,
     );
   };
@@ -1850,7 +1874,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       items: Variation[] = [];
     const epoch = scopeEpoch.current;
     try {
-      for (const next of generateVariants(base, { amount })) {
+      for (const next of generateVariants(base, { amount, preserve })) {
         items.push({
           project: next,
           result: await renderer.current.render(next),
@@ -1870,51 +1894,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
   async function exportPack() {
     setIoBusy(true);
     try {
-      const zip = new JSZip(),
-        manifest: {
-          file: string;
-          project: string;
-          seed: number;
-          sampleRate: number;
-          duration: number;
-        }[] = [];
-      for (const [i, v] of variations.entries()) {
-        const name = `${safeFilename(exportSettings.prefix || v.project.name)}_${String(i + 1).padStart(2, "0")}`;
-        const { output, bytes } = await encodedOutput(
-          v.project,
-          exportSettings,
-        );
-        zip.file(`${name}.${exportSettings.format}`, bytes);
-        zip.file(
-          `${name}.soundforge`,
-          await packProject(v.project),
-        );
-        manifest.push({
-          file: `${name}.${exportSettings.format}`,
-          project: `${name}.soundforge`,
-          seed: v.project.seed,
-          sampleRate: output.sampleRate,
-          duration: output.left.length / output.sampleRate,
-        });
-      }
-      zip.file(
-        "manifest.json",
-        JSON.stringify(
-          {
-            schema: "momo.soundforge-pack/v1",
-            format: exportSettings.format,
-            channels: exportSettings.mono ? 1 : 2,
-            settings: exportSettings,
-            variations: manifest,
-          },
-          null,
-          2,
-        ),
-      );
-      const blob = await zip.generateAsync({
-        type: "blob",
-        compression: "STORE",
-      });
+      const blob = await packSelectedVariations(chosenVariants, exportSettings, encodedOutput);
       download(
         blob,
         `${safeFilename(variationBase?.name ?? "sound")}-variations.zip`,
@@ -1990,6 +1970,13 @@ export default function App({ initialProject, draftKey = "current", initialPanel
       setGridLocation(previous => ({ ...previous, key: "" }));
     },
     onStop: stop, onOpenNotes: openNoteGrid, onIssue: flash,
+    onRevise: (range, span, bars) => {
+      if (ioBusy || !ready) return;
+      const playback = workRange(history.project, span);
+      if (playback.end - playback.start < 2 / SAMPLE_RATE) return flash("phrases.unavailable");
+      stop();
+      setPhraseRevision({ base: history.project, range, playback, bars });
+    },
     onOpenEmpty: (address, draft, start) => {
       treeSelect(address);
       updateCue(workTime(draft.base, start));
@@ -2044,6 +2031,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
     <AddSoundMenu disabled={ioBusy || !ready || timelineScope.project.inputs.length >= 16}
       onAdd={action => addSound(action, timelineScope.path)} />
   );
+  const renderReview = useCallback((p:Project, signal:AbortSignal)=>renderer.current!.render(p, signal),[]);
   const workspaceActions = {
     busy:ioBusy || !ready,
     browse,
@@ -2147,6 +2135,9 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </span>
           <div className="project-action-buttons">
             {!focused && !expandedTrack && focusToggle}
+            {!emptyWork && <SoundCheck project={history.project} result={result}
+              previous={history.past.at(-1)} playing={playing ?? pendingPlayback}
+              render={renderReview} play={play} stop={stop}/>}
             <Button
               variant="outline"
               aria-label={t("video.title")}
@@ -2159,6 +2150,8 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </div>
         </div>
       </div>
+      {!timelineScope.path.length && <RecipeControls project={history.project}
+        onChange={next=>{editRoot(p=>p===history.project?next:p);auditionAfterEdit();}}/>}
       {!timelineScope.path.length && <CrateTools project={history.project}
         onChange={next=>{editRoot(p=>p===history.project?next:p);auditionAfterEdit();}}
         onAudition={result?()=>void play(result,"crate-audition"):undefined} onMore={()=>browse("crate")}/>}
@@ -2220,6 +2213,11 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         {tempo && !emptyWork && <BarPosition tempo={tempo} duration={timelineDuration} position={transportCue}
           onSeek={time => { beginSeek(); endSeek(time); }} />}
         <span className="transport-spacer" />
+        <Button variant="ghost" size="icon-sm" title={t("scene.title")} aria-label={t("scene.title")}
+          aria-haspopup="dialog" disabled={emptyWork || !result || busy || ioBusy}
+          onClick={() => { stop(); setScene("work"); }}>
+          <Gamepad2 aria-hidden="true" />
+        </Button>
         <AutoAuditionToggle enabled={autoAudition} onChange={setAutoAuditionPreference} />
         <label className="monitor" title={t("editor.gain")}>
           <Volume2 size={15} />
@@ -2591,7 +2589,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </button>
           <button
             className="icon-button"
-            disabled={!variations.length || ioBusy}
+            disabled={!chosenVariants.length || ioBusy || busy}
             onClick={openExport}
             aria-label={t("variants.export")}
             title={t("variants.export")}
@@ -2600,6 +2598,14 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </button>
         </div>
       </div>
+      <div className="variant-locks" role="group" aria-label={t("scene.keep")}>
+        <span>{t("scene.keep")}</span>
+        {variationFeatures.map(key => <label className="check-field" key={key} title={t("scene.keep." + key + ".hint")}>
+          <input type="checkbox" checked={preserve.includes(key)} disabled={busy}
+            onChange={e => setPreserve(e.target.checked ? [...preserve, key] : preserve.filter(k => k !== key))} />
+          {t("scene.keep." + key)}
+        </label>)}
+      </div>
       {!variations.length ? (
         <p className="variant-empty">
           {t("variants.empty")}
@@ -2607,6 +2613,18 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         </p>
       ) : (
         <>
+          <div className="variant-audition">
+            <Button size="sm" variant="outline" disabled={!chosenVariants.length || !result || busy || ioBusy}
+              aria-haspopup="dialog" onClick={() => { stop(); setScene("variants"); }}>
+              <Gamepad2 aria-hidden="true" />{t("scene.listenChosen", chosenVariants.length)}
+            </Button>
+            <label className="check-field" title={t("scene.levelHelp")}>
+              <input type="checkbox" checked={matchLevels} disabled={!chosenVariants.length}
+                onChange={e => { stop(); setMatchLevels(e.target.checked); }}/>
+              {t("scene.match")}
+            </label>
+            <span>{t("scene.selection", chosenVariants.length, variations.length)}</span>
+          </div>
           <div className="variation-grid">
             {variations.map((v, i) => (
               <div
@@ -2614,12 +2632,19 @@ export default function App({ initialProject, draftKey = "current", initialPanel
                 key={v.project.seed}
               >
                 <div className="variation-top">
-                  <span>{t("variants.title", i + 1)}</span>
+                  <label className="check-field">
+                    <input type="checkbox" checked={checkedVariants.includes(i)}
+                      aria-label={t("scene.check", i + 1)}
+                      onChange={e => setCheckedVariants(e.target.checked
+                        ? [...checkedVariants, i] : checkedVariants.filter(n => n !== i))} />
+                    {t("variants.title", i + 1)}
+                  </label>
                   <button
                     className="icon-button"
                     aria-pressed={playing === `var-${i}`}
                     aria-label={`${t(playing === `var-${i}` ? "action.stop" : "action.listen")} ${i + 1}`}
-                    onClick={() => void play(v.result, `var-${i}`)}
+                    onClick={() => void play(matchLevels && chosenVariants.length
+                      ? levelMatchedClip(chosenVariants[0].result, v.result) : v.result, `var-${i}`)}
                   >
                     {playing === `var-${i}` ? (
                       <Square size={13} />
@@ -2870,6 +2895,15 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         </span>
         <span>{t(offline?"studio.offline":"app.version")}</span>
       </footer>
+      {phraseRevision && phraseRevision.base === history.project && !tool &&
+        <MusicContext.Provider value={ai}>
+          <PhraseRevisionDialog revision={phraseRevision} onClose={() => setPhraseRevision(undefined)}
+            onApply={next => {
+              setPhraseRevision(undefined);
+              if (rootCurrent.current !== phraseRevision.base) return flash("ai.stale");
+              editRoot(root => root === phraseRevision.base ? next : root);
+            }}/>
+        </MusicContext.Provider>}
       {tool && <MusicContext.Provider value={ai}><WorkspaceDialog tool={tool} actions={workspaceActions} error={toolError}
         current={starting?undefined:draftWriter.current?.key} direction={starting?undefined:direction}
         project={crateBase??history.project} onClose={()=>browse()}
@@ -2938,6 +2972,12 @@ export default function App({ initialProject, draftKey = "current", initialPanel
           </button>
         </div>
       )}
+      {scene && result && renderer.current && player.current && (
+        <SceneDialog work={history.project} audio={result} variants={chosenVariants}
+          startWithVariants={scene === "variants"} matchLevels={matchLevels} renderer={renderer.current} player={player.current}
+          active={playing ?? pendingPlayback} progress={progress} play={(clip, id) => void play(clip, id)}
+          stop={stop} close={() => setScene(null)} />
+      )}
       <ExportDialog
         open={exportOpen}
         project={history.project}
@@ -2953,7 +2993,7 @@ export default function App({ initialProject, draftKey = "current", initialPanel
         onExport={() => void exportCurrent()}
         onExportPack={() => void exportPack()}
         encodingStatus={encodingStatus}
-        variationCount={variations.length}
+        variationCount={chosenVariants.length}
         busy={!result || ioBusy || !!encodingStatus}
         output={exportOutput}
         preparing={exportPreparing}

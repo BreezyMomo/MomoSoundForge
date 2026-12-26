@@ -1,5 +1,6 @@
 import { BASIC_SYNTH } from './synthesizers';
 import { SC_ENGINE } from './supercollider/program';
+import { NOTE_EXPRESSION_SCHEMA } from './noteExpression';
 export const RESOURCE_SCHEMA = {
   schema:'momo.sound-resource/v1',
   fields:{id:'stable resource ID (letters, digits and hyphens, <=120)',version:'positive integer',name:'resource name, <=120',
@@ -18,7 +19,7 @@ export const RESOURCE_SCHEMA = {
     fixedPitch:'optional boolean. When true, a recording uses its original speed and a synth uses its authored frequency, with tuneCents applied.',
     playback:'optional gate (default) or one-shot. A one-shot ignores note length; recordings play their natural tail and synths use releaseSeconds.',
   }]},assets:'portable SampleAsset map; only recordings, never local paths'},
-  noteEvent:{performanceData:'optional mode-specific JSON object for a single action, limited to 2 KiB UTF-8, depth 6 and 128 values. Store shared instrument settings on instrument.performance.settings.'},
+  noteEvent:{expression:NOTE_EXPRESSION_SCHEMA,performanceData:'optional mode-specific JSON object for a single action, limited to 2 KiB UTF-8, depth 6 and 128 values. Store shared instrument settings on instrument.performance.settings.'},
   catalog:{factory:'Bundled sounds plus enabled, loaded subscriptions',local:'Resources in the connected folder',versions:'My versions in this browser',lookup:'Read resourceId in the same scope. Use the returned catalog ID for sound_edit insert.soundId.'},
   storage:'Portable .sfresource and .soundforge ZIP packages include their dependencies. The local folder and browser-saved versions are separate stores. Project instances retain independent snapshots.',
 };

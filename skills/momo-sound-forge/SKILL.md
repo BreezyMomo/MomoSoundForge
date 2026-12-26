@@ -9,7 +9,7 @@ description: 用 Momo Sound Forge 创作和修改游戏音效、旋律与配乐�
 
 ## 选择工作入口
 
-- 用户从 **AI 作曲面板** 通过 MCP 发布[作曲请求](references/live-editor.md#music)后，读取 `sound_music_brief`，按本轮 `count`、`scoreFormat` 和 `instruments` 写作。用 `sound_music_submit` 暂存乐谱供用户试听。面板打开时普通工程接口暂停。
+- 用户从 **AI 作曲**或**改写乐句**通过 MCP 发布[作曲请求](references/live-editor.md#music)后，读取 `sound_music_brief`，按本轮 `count`、`scoreFormat` 和 `instruments` 写作。用 `sound_music_submit` 暂存乐谱供用户试听。面板打开时普通工程接口暂停。
 - 直接编辑**已连接页面**的作品时，按[连接与编辑](references/live-editor.md)用 `sound_pages`、`sound_schema`、`sound_capture` 核对页面、接口和作品。同名页面按来源和 pageId 区分，仍有歧义时再询问。用最新 snapshotId 整批提交相关修改，超时、断线或版本冲突后先读回状态，避免重复操作。
 - 处理**本地工程或离线交付**时，按[离线工具](references/offline.md)在解压后的安装包内用 Node.js 22+ 运行 `node scripts/cli.mjs help` 和 `node scripts/cli.mjs schema`。修改前用 `inspect --input` 读取现有工程，保留原件，输出新文件。离线操作不会改动浏览器中的作品。
 

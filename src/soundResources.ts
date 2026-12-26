@@ -4,6 +4,7 @@ import { parseRecording, recordingProject, type RecordingDefinition } from './re
 import type { SampleAsset } from './model';
 import { isFoleyScene } from './foleyParameters';
 import { isWaterScene } from './waterParameters';
+import { isInstrumentAudition, type InstrumentAudition } from './instrumentAudition';
 
 export type ResourceKind = 'recording' | 'synth' | 'instrument' | 'sound';
 // Origin belongs to a catalog entry, not to the portable sound algorithm.
@@ -13,7 +14,7 @@ export interface ResourceProvider { source:ResourceSource; list():Promise<Omit<S
 export type SoundResource = {
   schema: 'momo.sound-resource/v1'; id: string; version: number; name: string;
   kind: ResourceKind; category: string; description: string;
-  payload: unknown; preview: number[];
+  payload: unknown; preview: number[]; audition?: InstrumentAudition;
 };
 export type GenerationMethod = 'recording' | 'synth' | 'mixed';
 export const validMethod = (v:unknown):v is GenerationMethod => v==='recording'||v==='synth'||v==='mixed';
@@ -44,6 +45,7 @@ export function parseResource(raw: unknown): SoundResource {
     !['recording', 'synth', 'instrument', 'sound'].includes(r.kind) || typeof r.category !== 'string' || r.category.length > 120 ||
     typeof r.description !== 'string' || r.description.length > 2000 || !Array.isArray(r.preview) || r.preview.length > 160 ||
     r.preview.some(n => typeof n !== 'number' || !Number.isFinite(n) || Math.abs(n) > 1)) throw Error('resources.invalid');
+  if (r.audition !== undefined && (r.kind !== 'instrument' || !isInstrumentAudition(r.audition))) throw Error('resources.invalid');
   let payload: unknown;
   if (r.kind === 'sound') payload = projectDocument({...parseProject(r.payload),name:r.name.trim()});
   else if(r.kind==='recording')payload=parseRecording(r.payload);
@@ -53,7 +55,8 @@ export function parseResource(raw: unknown): SoundResource {
     if(d.schema==='momo.synth/v1')d.name=r.name.trim();else d.instrument.name=r.name.trim();payload = d;
   }
   return { schema: r.schema, id: r.id, version: r.version, name: r.name.trim(), kind: r.kind,
-    category: r.category, description: r.description, payload, preview: [...r.preview] };
+    category: r.category, description: r.description, payload, preview: [...r.preview],
+    ...(r.audition && {audition: {...r.audition}}) };
 }
 export function resourceFromDefinition(d: SoundDefinition, id:string=uid()): SoundResource {
   const clean = parseDefinition(d);
@@ -65,7 +68,7 @@ export function resourceFromProject(p: Project, preview: number[] = [], id:strin
     kind: 'sound', category: 'uncategorized', description: '', payload: projectDocument(p), preview });
 }
 export function resourceProject(r: SoundResource, audition = false): Project {
-  return r.kind === 'sound' ? parseProject(r.payload) : r.kind==='recording'?recordingProject(r.payload,r.name):definitionProject(parseDefinition(r.payload), audition);
+  return r.kind === 'sound' ? parseProject(r.payload) : r.kind==='recording'?recordingProject(r.payload,r.name):definitionProject(parseDefinition(r.payload), audition, r.audition);
 }
 export function resourceFromRecording(asset:SampleAsset,rootMidi:number|null=null,id:string=uid()):SoundResource {
   return parseResource({schema:'momo.sound-resource/v1',id,version:1,name:asset.name,kind:'recording',category:'uncategorized',description:'',preview:[],

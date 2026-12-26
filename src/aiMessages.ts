@@ -32,6 +32,8 @@ export const AI_MESSAGES: Record<string, [string, string]> = {
   'ai.credits': ['导出作品素材来源', 'Export sample credits'],
   'ai.lastAction': ['最近操作：{0}', 'Last operation: {0}'],
   'ai.operation.capture': ['读取作品', 'Read work'],
+  'ai.operation.inspect_node': ['读取单个声层', 'Inspect layer'],
+  'ai.operation.analyze': ['分析声音', 'Analyze sound'],
   'ai.operation.schema': ['读取编辑规则', 'Read editing schema'],
   'ai.operation.catalog': ['查询声音库', 'Query sound library'],
   'ai.operation.resources': ['查询声音资源', 'Query sound resources'],

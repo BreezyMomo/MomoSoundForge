@@ -1,0 +1,5 @@
+{
+  "schema":"momo.soundforge.batch/v1",
+  "variants":{"count":4,"amount":0.32,"seed":452,"preserve":["pan","gain"]},
+  "settings":{"format":"wav","mono":true,"sampleRate":48000,"prefix":"footstep"}
+}

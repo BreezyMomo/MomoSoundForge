@@ -8,6 +8,7 @@ import {
 import { type NoteEvent, type Score, type SampleRegion } from "./instruments";
 import { language, t } from "./i18n";
 import { NoteStrength } from "./NoteStrength";
+import { NoteExpressionControls } from "./NoteExpressionControls";
 import { pitchName } from "./noteEditing";
 import { nearestPlayableVelocity, playablePitches } from "./noteCoverage";
 import { getPerformanceEditor, performanceEditorText } from "./performanceEditors";
@@ -196,6 +197,9 @@ function NoteProperties({score, note, region, onUpdate, onRemove, onAudition}: B
         onAudition={onAudition}
         onApply={(next) => onUpdate(note.id, next)}
       />
+      <NoteExpressionControls note={note} region={region}
+        change={expression => onUpdate(note.id, { expression })}
+        audition={onAudition} />
     </section>
   );
 }

@@ -3,6 +3,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createAIConnection } from '../src/aiConnection.ts';
 import { startAIServer } from '../tools/ai-server.mjs';
 import { createModelSession, MODEL_REQUEST_BYTES } from '../tools/ai-model.mjs';
+import { makeProject, makeLayer } from '../src/model.ts';
+import { noteTrackDefinition } from '../src/soundDefinitions.ts';
+import { BASIC_SYNTH } from '../src/synthesizers.ts';
+import { emptyScore } from '../src/instruments.ts';
+import { readPhrase } from '../src/phraseRevision.ts';
+import { phraseBrief, acceptPhraseTake } from '../src/phraseTakes.ts';
 
 const origin = 'http://localhost:5180';
 const apiKey = 'fixture-only-key';
@@ -56,6 +62,34 @@ async function page(service) {
 }
 
 describe('per-page music models', () => {
+  it('routes a selection-only brief through the configured model and validates its returned notes', async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response(envelope('OK')));
+    const send = await page(await bridge({ fetcher }));
+    await send(configure('https://example.invalid'));
+    const base = makeProject('Private work');
+    const { instrument } = noteTrackDefinition(BASIC_SYNTH);
+    const note = { id: 'original', instrumentId: instrument.id, start: 0, duration: .5, midi: 62, velocity: 93, articulation: 'normal' };
+    base.inputs.push(makeLayer({ type: 'instrument', duration: 6, id: 'part', score: {
+      ...emptyScore(), instruments: [instrument], notes: [note, { ...note, id: 'later', start: 6 }],
+    } }));
+    const range = { path: [], id: 'part', fromBeat: 0, toBeat: 4 };
+    const selected = readPhrase(base, range);
+    const revision = { base, range, playback: { start: 0, end: 2 }, bars: '1' };
+    const brief = phraseBrief(selected, 'Play more softly', 'en');
+    for (const start of [0, 5]) {
+      const response = { candidates: [{ name: 'Lighter', notes: [{ id: 'n1', velocity: 70, start }] }] };
+      fetcher.mockResolvedValueOnce(new Response(envelope(JSON.stringify(response))));
+      const result = await send({ action: 'compose', brief });
+      const payload = JSON.parse(JSON.parse(fetcher.mock.lastCall[1].body).messages[1].content);
+      expect(payload.scoreFormat.kind).toBe('phrase');
+      expect(payload.scoreFormat.original).toHaveLength(1);
+      expect(JSON.stringify(payload)).not.toContain('Private work');
+      expect(result.body).toEqual(response);
+      if (start) expect(() => acceptPhraseTake(revision, result.body)).toThrow('phraseBlock.range');
+      else expect(readPhrase(acceptPhraseTake(revision, result.body).project, range).notes[0].velocity).toBe(70);
+    }
+    expect(selected.notes[0].velocity).toBe(93);
+  });
   it('calls the actual local chat endpoint only on request and sends only the musical brief', async () => {
     const calls = [];
     const base = await provider((req, res, body) => {

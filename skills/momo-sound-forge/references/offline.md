@@ -13,7 +13,34 @@ node scripts/cli.mjs validate --input pickup.soundforge
 node scripts/cli.mjs render --input pickup.soundforge --out pickup.wav
 ```
 
-`catalog` 的 `sounds` 列出可读取的资源。把实际返回的 ID 传给 `fetch-sound`，即可得到带声音层的工程。有了编辑方案后，把符合 `schema` 的操作数组保存为 `edits.json`，再运行 `node scripts/cli.mjs edit --input pickup.soundforge --operations edits.json --out pickup-v2.soundforge`。`render` 输出原生 WAV、峰值和 RMS。需要多格式成品时使用连接页面的导出工具。
+`catalog` 的 `sounds` 列出可读取的资源。把实际返回的 ID 传给 `fetch-sound`，即可得到带声音层的工程。有了编辑方案后，把符合 `schema` 的操作数组保存为 `edits.json`，再运行 `node scripts/cli.mjs edit --input pickup.soundforge --operations edits.json --out pickup-v2.soundforge`。`render` 输出原生 WAV、峰值和 RMS。多格式成品可用下方 `export` 或网页导出。
+
+## 检查与批量交付
+
+从模板创建分层作品可用 `new --recipe step`，还可选 `sword`、`spell`、`blast`、`reward`。默认中文，加 `--language en` 使用英文名称。用 `inspect` 查看四个组合控件的 ID，通过 `project.patch.controlValues` 修改，保留需要继续使用的其他值。
+
+```sh
+node scripts/cli.mjs new --recipe step --out step.soundforge
+node scripts/cli.mjs inspect-node --input step.soundforge --node assets/heel.json
+node scripts/cli.mjs analyze --input step.soundforge
+node scripts/cli.mjs export --input step.soundforge --settings assets/mono.json --out step.wav
+node scripts/cli.mjs batch --input step.soundforge --plan assets/steps.json --out steps.zip
+```
+
+`--node` 指向含 `path` 与 `id` 的 JSON 文件。按节点分析时也可传给 `analyze`。峰值与 RMS 使用 dBFS，最低显示值为 −120。起音与尾音按整段最高峰估计，频带功率和主要频率采用分窗估算。遮盖提示只比较同时发声的顶层声轨。检测到突变、截断或频率重叠时，复听再判断。分析不修改工程。
+
+`export` 与网页共用预处理、格式和编码参数。可选 `--settings` 使用 `schema.export` 中的字段，省略时采用默认值。WAV、OGG、MP3 或 FLAC 后缀须与格式一致。仅导出循环时设置 `loopOnly:true`，工程须有循环区域。
+
+`batch` 要求 `schema` 为 `momo.soundforge.batch/v1`。传 `variants` 生成 1–5 个确定性变体，或传 `takes` 从相同原件分别执行 1–5 组编辑。以下方案保留默认工程文件，按编号输出两份 WAV 与分析清单。
+
+```json
+{"schema":"momo.soundforge.batch/v1","takes":[
+  {"name":"Light","operations":[{"op":"project","patch":{"controlValues":{"recipe-weight":20}}}]},
+  {"name":"Heavy","operations":[{"op":"project","patch":{"controlValues":{"recipe-weight":85}}}]}
+]}
+```
+
+设置 `includeProject:false` 可省略工程。有循环区时 `bothRanges:true` 同时交付循环和整段。每批文件内容合计最多 128 MiB，单个候选超出预算或校验失败会取消整包。清单中的分析与差异针对原生渲染，成品参数按各输出编码前的音频计算。
 
 ## 修改已有工程
 

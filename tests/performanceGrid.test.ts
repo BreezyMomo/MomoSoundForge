@@ -5,6 +5,7 @@ import { PhraseGrid } from "../src/PhraseGrid";
 import { SelectedNoteProperties } from "../src/BasicScoreEditor";
 import { InstrumentEditor } from "../src/InstrumentEditor";
 import { createStarterVoice, padNote } from "../src/phraseEditing";
+import { scoreRegions } from "../src/instruments";
 import { definitionProject } from "../src/soundDefinitions";
 import { language, t } from "../src/i18n";
 import { getPerformanceEditor, performanceEditorOptions, registerPerformanceEditor } from "../src/performanceEditors";
@@ -89,6 +90,28 @@ describe("performance grid routing", () => {
     const props = gridProps(createStarterVoice("flute"));
     const html = renderToStaticMarkup(createElement(PhraseGrid,props));
     expect(html).toContain(t("grid.pitchRange"));
+  });
+
+  it("shows note expression and its A/B actions only when the selected voice can play it", () => {
+    const props = gridProps(createStarterVoice("flute"));
+    const score = props.layer.player.score!;
+    const voice = score.instruments[0];
+    const note = padNote(voice, 60, 0);
+    note.expression = { slide: -200, curve: [[0, .2], [.5, 1], [1, .3]] };
+    score.notes = [note];
+    const inspector = () => renderToStaticMarkup(createElement(SelectedNoteProperties, {
+      score, note, region: scoreRegions(score, props.layer.player.noiseSeed).get(note.id),
+      onUpdate: vi.fn(), onRemove: vi.fn(), onAudition: vi.fn(),
+    }));
+    const playable = inspector();
+    for (const key of ["title", "active", "scoop", "curve", "before", "after"])
+      expect(playable).toContain(t("note.expression." + key));
+    for (const region of voice.regions) region.fixedPitch = true;
+    const paused = inspector();
+    expect(paused).toContain(t("note.expression.paused"));
+    expect(paused).not.toContain(t("note.expression.after"));
+    delete note.expression;
+    expect(inspector()).not.toContain(t("note.expression.title"));
   });
 
   it("offers pitched playing styles only on keys with a mapping, preserving the choice on imported notes", () => {

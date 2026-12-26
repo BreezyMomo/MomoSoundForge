@@ -13,6 +13,8 @@ const prompt = [
   'Compose original game music for the player feeling and scene in the supplied JSON brief.',
   'Return only a JSON object with one field "candidates", an array of exactly the number of editable scores specified by count.',
   'Follow scoreFormat exactly, including units, event shapes and limits. Use only IDs and playable pitches from instruments.',
+  'When scoreFormat.kind is "phrase", revise only its original selection. Return one candidate {name, notes} using absolute source beats. Retain existing note IDs when possible and omit all other tracks and structure.',
+  'Respect each articulation’s pitch and velocity bands. For drum pads, use the listed pad pitches. Choose real articulations where available. If scoreFormat supports it, shape individual sustained notes with subtle expression when it serves the phrase.',
   'Respect duration, loop boundaries and instrument preferences. Choose the musical approach that best fits the brief.',
   'When multiple takes are requested, make their differences audible and relevant to what the user wants to compare.',
   'Use reference information only for musical character. Do not copy recordings or existing melodies.',

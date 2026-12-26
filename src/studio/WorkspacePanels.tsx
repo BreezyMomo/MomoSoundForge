@@ -23,6 +23,8 @@ import { crateProject, readCrate, updateCrateProject } from "./crate";
 import { createCrateTemplate } from "./CrateTools";
 import { newWork, recentWorks, type CrateWork } from "./sessions";
 import { villageProject } from "./village";
+import { effectRecipe, recipes } from "./effectRecipes";
+import { Footprints, Swords, WandSparkles, Bomb, Gem } from "lucide-react";
 import type {
   MusicDirection,
   WorkspaceTarget,
@@ -51,6 +53,10 @@ export function StartPanel({
   embedded?: boolean;
 }) {
   const lang = useLanguage();
+  const effects = useMemo(()=>recipes.map(id=>({
+    id, project:effectRecipe(id,lang==="en"?"en":"zh"),
+    Icon:({step:Footprints,sword:Swords,spell:WandSparkles,blast:Bomb,reward:Gem})[id],
+  })),[lang]);
   const templates = useMemo(
     () => [
       {
@@ -133,6 +139,20 @@ export function StartPanel({
       </div>
       <div className="creation-templates">
         <h2>{t("workspace.templates")}</h2>
+      </div>
+      <div className="recipe-list" role="group" aria-label={t("recipe.title")}>
+        {effects.map(({id,project,Icon})=>{
+          const key="template-"+id;
+          return <div key={id}>
+            <button disabled={busy} onClick={()=>void start({project}).catch(()=>{})}
+              aria-label={t("workspace.useTemplate",project.name)}>
+              <Icon size={17}/>{project.name}
+            </button>
+            <Button size="icon-sm" variant="ghost" disabled={busy} aria-pressed={playing===key}
+              title={t("studio.preview",project.name)} aria-label={t("studio.preview",project.name)}
+              onClick={()=>preview(project,key)}>{playing===key ? <Square size={13}/> : <Play size={13}/>}</Button>
+          </div>;
+        })}
       </div>
       <div className="creation-grid">
         {templates.map(({ id, name, hint, project }) => {

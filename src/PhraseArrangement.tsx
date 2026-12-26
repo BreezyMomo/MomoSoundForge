@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from "react";
 import { Button } from "@momo/workbench/react";
-import { Copy, ListMusic, MoveHorizontal, Play, Repeat, Square, X } from "lucide-react";
+import { Copy, ListMusic, MoveHorizontal, Play, Repeat, Sparkles, Square, X } from "lucide-react";
 import { barSeconds } from "./barSnap";
 import { t } from "./i18n";
 import type { Project } from "./model";
@@ -11,6 +11,7 @@ import {
   type PhraseCell, type PhraseRow as Row, type PhraseSelection, type Placement,
 } from "./phraseSelection";
 import { inlineGroupPlacement, needsSourceTimeline, type TimeRange } from "./playerPlayback";
+import { selectionRange, type PhraseRange } from "./phraseRevision";
 import type { PhraseLaneProps } from "./TreeTimeline";
 import "./phrase-arrangement.css";
 
@@ -55,6 +56,7 @@ export function usePhraseArrangement(props: {
   onStop: () => void; onMode: () => void; onSeek: (seconds: number) => void;
   onCommit: (next: Project, target: TimeRange) => void;
   onPlay: (range: TimeRange) => void; onOpenNotes: (address: NodeAddress, beat: number) => void;
+  onRevise: (range: PhraseRange, span: TimeRange, bars: string) => void;
   onOpenEmpty: (address: NodeAddress, draft: EmptyPhraseDraft, start: number) => void;
   onIssue: (message: string) => void;
 }) {
@@ -101,6 +103,13 @@ export function usePhraseArrangement(props: {
   const selectionSpan = () => ({
     start: Math.min(...blocks.map(item => item.start)), end: Math.max(...blocks.map(item => item.end)),
   });
+  // A replacement must never span an unselected gap, even in a Ctrl-click selection.
+  const lane = selection && rows.get(selection.owner)?.track;
+  const continuous = selection?.items.every(item => item.key === selection.owner) && blocks.length * bars === right - left;
+  const revisionRange = lane && (!issue || issue === "phraseBlock.loop") && !placing && continuous
+    ? selectionRange(root, lane.address, lane.offset, selectionSpan()) : undefined;
+  const protection = issue === "phraseBlock.loop"
+    ? (revisionRange ? "phraseRev.allPasses" : "phraseRev.selectLoop") : issue;
   function place(source: PhraseSelection, delta: number, mode: Placement) {
     if (!bpm) return;
     try {
@@ -147,7 +156,12 @@ export function usePhraseArrangement(props: {
           <Button size="sm" variant="ghost" disabled={!ready} onClick={() => props.onPlay(selectionSpan())}>
             {playing ? <Square size={14}/> : <Play size={14}/>}{t(playing ? "action.stop" : multiple ? "phrases.playRange" : "phrases.play")}
           </Button>
-          {issue ? <span className="phrase-hint" title={t(issue)}>{t(issue)}</span> : <>
+          {revisionRange && <Button size="sm" variant="ghost" disabled={!ready}
+            onClick={() => props.onRevise(revisionRange, selectionSpan(), position(left, right - left))}>
+            <Sparkles size={14}/>{t("phraseRev.open")}
+          </Button>}
+          {protection ? <span className="phrase-hint" title={t(protection)}>{t(protection)}</span> : <>
+            {!continuous && <span className="phrase-hint">{t("phraseRev.contiguous")}</span>}
             <Button size="sm" variant="ghost" onClick={() => select({ ...selection, placing: "copy" })}>
               <Copy size={14}/>{t("phrases.copy")}
             </Button>
@@ -202,7 +216,7 @@ export function usePhraseArrangement(props: {
         select(slot.noteCount ? selectPhrases(selection, { key, bar: slot.barIndex }, row, toggle, event.shiftKey) : undefined);
       }}/>;
   }
-  return { phraseMode, onPhraseMode: rows.size ? onPhraseMode : undefined, renderPhraseLane, toolbar,
+  return { phraseMode, onPhraseMode: rows.size ? onPhraseMode : undefined, renderPhraseLane, toolbar, revisionRange,
     selectedBlock: !multiple && selection?.items[0].key === selectedKey ? block : undefined };
 }
 

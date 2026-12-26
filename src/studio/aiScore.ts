@@ -1,16 +1,18 @@
 import { assertRenderBudget } from "../engine";
 import {
   beatsToSeconds, emptyScore, MAX_SCORE_NOTES, MAX_TOTAL_NOTES,
-  noteEndSeconds, scoreRegions, soundFontFrame, type NoteEvent,
+  expressionWork, noteEndSeconds, notePerformance, requiredScoreAssets, sampleVoiceCost,
+  scoreIssues, scoreRegions, soundFontFrame, type NoteEvent,
 } from "../instruments";
 import { makeLayer, makeProject, MAX_ASSET_BYTES, parseProject, SAMPLE_RATE, type Project } from "../model";
-import { sampleFrames } from "../sampleReference";
+import { activeExpression, isNoteExpression, NOTE_EXPRESSION_SCHEMA, type NoteExpression } from "../noteExpression";
 import { SOUND_FONT_RATE } from "../soundfont/runtime";
 import type { Palette } from "./aiScorePalette";
 export { scorePalette } from "./aiScorePalette";
 
 export type ScoreRequest = { seconds: number; loop: boolean; count: number };
-type Hit = [beat: number, midi: number, beats: number, velocity: number];
+type Performance = { articulation?: string; expression?: NoteExpression };
+type Hit = [beat: number, midi: number, beats: number, velocity: number, performance?: Performance];
 type Track = {
   name: string; instrument: string; notes: Hit[]; repeatBeats?: number;
   gain?: number; pan?: number;
@@ -28,7 +30,13 @@ export function scoreFormat({ seconds, count, loop }: ScoreRequest) {
     candidates: `Return exactly ${count} original score(s). Example shows syntax only. Names 1–64 characters.`,
     time: `Keep the chosen BPM (20–300). Available quarter-note beats = ${seconds} * bpm / 60. Any grouping, rests and offbeats are valid.`,
     tracks: "1–16 tracks in any order. Use listed instrument IDs and ranges. Optional gain 0–1.5 and pan -1 (left) to 1 (right).",
-    notes: "[start beat from 0, integer MIDI, duration in beats >=0.005, integer velocity 1–127]. Up to 256 notes per track, 1024 per score. Chords allowed. No duplicate key at the same onset within one track.",
+    notes: "[start beat from 0, integer MIDI, duration in beats >=0.005, integer velocity 1–127, optional performance]. Up to 256 notes per track, 1024 per score. Chords allowed. No duplicate key at the same onset within one track.",
+    performance: {
+      articulation: "Optional articulation ID from this instrument. Otherwise use defaultArticulation. Bands are [low MIDI, high MIDI, low velocity, high velocity, mode]. Match both ranges inclusively. Use pad MIDI for drums. Round-robin takes alternate automatically.",
+      expression: NOTE_EXPRESSION_SCHEMA,
+      example: [0, 64, 1, 84, { expression: { slide: -120, swell: 0.35, vibrato: 14 } }],
+      usage: "Only add expression to gate bands, never hits. Use it selectively: each expressive voice renders independently.",
+    },
     repeatBeats: "Optional pattern duration in beats, at least 0.0625. Write one cycle only. It repeats to the target time. Allow release space: synth gates may end early and sample tails fade at the boundary. The last cycle can be partial.",
     ending: "Keep notes inside their pattern or cue. Allow space for releases. " +
       (loop ? "The end connects to the start." : "End naturally within the requested time."),
@@ -62,13 +70,21 @@ function readTrack(raw: unknown, total: number, palette: Palette): Track {
     repeatBeats < 0.0625 || repeatBeats > total + 1e-6)) fail("duration");
   if (!Array.isArray(notes) || !notes.length || notes.length > MAX_SCORE_NOTES) fail();
   const hits = Array.from(notes, (note): Hit => {
-    if (!Array.isArray(note) || note.length !== 4) fail();
+    if (!Array.isArray(note) || (note.length !== 4 && note.length !== 5)) fail();
     const [start, midi, length, velocity] = note;
     if (!Number.isInteger(midi) || midi < voice.low || midi > voice.high) fail("instrument");
     if (!Number.isInteger(velocity) || velocity < 1 || velocity > 127) fail();
     if (!Number.isFinite(start) || !Number.isFinite(length) || start < 0 || length < 0.005 ||
       start + length > (repeatBeats ?? total) + 1e-6) fail("duration");
-    return [start, midi, length, velocity];
+    if (note.length === 4) return [start, midi, length, velocity];
+    const { articulation, expression } = fields(note[4], ["articulation", "expression"]);
+    if (articulation !== undefined && (typeof articulation !== "string" ||
+      !voice.instrument.regions.some(r => r.articulation === articulation))) fail("instrument");
+    if (expression !== undefined && !isNoteExpression(expression)) fail();
+    return [start, midi, length, velocity, {
+      ...(articulation !== undefined && { articulation }),
+      ...(expression !== undefined && { expression: structuredClone(expression) }),
+    }];
   }).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
   for (let i = 1; i < hits.length; i++) {
     if (hits[i-1][0] === hits[i][0] && hits[i-1][1] === hits[i][1]) fail();
@@ -87,7 +103,7 @@ function performanceKey({ inputs, bpm }: Project, tracks: Track[]) {
     const score = layer.player.score!;
     return JSON.stringify([
       tracks[index].instrument, layer.start, layer.gain, layer.pan, layer.loop ? layer.sourceEnd : null,
-      score.notes.map(n => [n.start, n.midi, n.duration, n.velocity]),
+      score.notes.map(n => [n.start, n.midi, n.duration, n.velocity, n.articulation, activeExpression(n.expression)]),
     ]);
   }).sort()]);
 }
@@ -120,6 +136,12 @@ function compile(raw: unknown, palette: Palette, { seconds, loop }: ScoreRequest
   project.duration = seconds;
   if (loop) project.loopRegion = { start: 0, end: seconds, crossfade: 0 };
   let operations = 0;
+  const needed = new Map<string, number>();
+  const channels = (id: string) => {
+    const ref = project.assets[id].reference;
+    return ref?.schema === "momo.audio-reference/v1" ? ref.channelCount : 2;
+  };
+  let shortSamples = 0;
   project.inputs = tracks.map((track, part) => {
     const voice = palette.resolve(track.instrument)!;
     const instrument = structuredClone(voice.instrument);
@@ -132,13 +154,15 @@ function compile(raw: unknown, palette: Palette, { seconds, loop }: ScoreRequest
     const start = beatsToSeconds(offset, bpm);
     const width = repeated ? beatsToSeconds(track.repeatBeats!, bpm) : seconds - start;
     const id = "part-" + part;
-    const notes = track.notes.map(([beat, midi, duration, velocity], i): NoteEvent => ({
+    const notes = track.notes.map(([beat, midi, duration, velocity, performance], i): NoteEvent => ({
       id: id + "-" + i, start: beat - offset, midi, duration, velocity,
-      instrumentId: instrument.id, articulation: voice.articulation,
+      instrumentId: instrument.id, articulation: performance?.articulation ?? voice.articulation,
+      ...(performance?.expression && { expression: structuredClone(performance.expression) }),
     }));
     // For a repeating synth, fit the final gate and its release inside one
     // cycle. Never alter the palette, or shorten a non-repeated ending.
-    if (repeated && !instrument.soundFont) {
+    if (repeated && instrument.regions.length === 1 && instrument.regions[0].synth &&
+      instrument.regions[0].playback !== "one-shot") {
       const region = instrument.regions[0];
       const remaining = width - beatsToSeconds(notes.at(-1)!.start, bpm);
       region.releaseSeconds = Math.min(region.releaseSeconds, Math.max(0.005, remaining * 0.55));
@@ -147,24 +171,43 @@ function compile(raw: unknown, palette: Palette, { seconds, loop }: ScoreRequest
     }
     const sheet = { ...emptyScore(), bpm, instruments: [instrument], notes };
     const regions = scoreRegions(sheet, project.seed);
+    for (const [id, frames] of requiredScoreAssets(sheet, project.assets, project.seed))
+      needed.set(id, Math.max(needed.get(id) ?? 0, frames));
+    const sharedMidi: NoteEvent[] = [];
     let tail = 0;
     for (const note of notes) {
       const region = regions.get(note.id);
       if (!region) fail("instrument");
       const end = noteEndSeconds(note, region, project.assets, bpm);
       tail = Math.max(tail, end);
-      if (!instrument.soundFont) {
-        operations += Math.ceil((beatsToSeconds(note.duration, bpm) + region.releaseSeconds) * SAMPLE_RATE) * voice.cost;
+      const plan = notePerformance(note, region, bpm);
+      if (!plan && activeExpression(note.expression)) fail("instrument");
+      const span = end - beatsToSeconds(note.start, bpm);
+      let frames = Math.ceil(span * SAMPLE_RATE);
+      if (plan) {
+        const work = expressionWork(plan, frames, SAMPLE_RATE, instrument.soundFont, project.assets);
+        operations += work.operations;
+        frames = work.sourceFrames;
+      }
+      if (instrument.soundFont) {
+        if (plan) operations += Math.ceil(frames * SOUND_FONT_RATE / SAMPLE_RATE) * voice.cost;
+        else sharedMidi.push(note);
+      } else if (region.synth) {
+        operations += frames * voice.cost;
+      } else {
+        const asset = project.assets[region.assetId];
+        operations += frames * sampleVoiceCost(region, asset.sampleRate, channels(asset.id));
       }
     }
     // One-off cues can crop the source at the requested boundary while
     // retaining the full release. Repeats fade the source at each wrap.
     const source = repeated ? width : Math.max(0.01, tail);
     const sourceEnd = Math.min(source, width);
-    if (instrument.soundFont) {
-      checkUnisons(notes, bpm);
+    if (sharedMidi.length) {
+      checkUnisons(sharedMidi, bpm);
       operations += Math.ceil(Math.round(source * SAMPLE_RATE) * (SOUND_FONT_RATE / SAMPLE_RATE)) * voice.cost;
     }
+    shortSamples += scoreIssues(sheet, project.assets, source, project.seed).filter(i => i.key === "score.noSustain").length;
     if (operations > 60_000_000) fail("budget");
     const gain = track.gain ?? voice.gain;
     const duration = repeated ? seconds : sourceEnd;
@@ -181,12 +224,16 @@ function compile(raw: unknown, palette: Palette, { seconds, loop }: ScoreRequest
     });
   });
 
-  // Each SoundFont uses its full set of mono samples, shared across tracks.
-  const bytes = Object.values(project.assets).reduce((n, asset) => n + Math.ceil(sampleFrames(asset) * 4 / 3) * 3, 0);
+  // Persist the whole instrument. Only the prefixes selected by this exact
+  // performance consume the PCM working budget (all samples for a SoundFont).
+  let bytes = 0;
+  for (const [id, frames] of needed) {
+    bytes += Math.ceil(frames * 4 / 3) * 3 * channels(id);
+  }
   if (bytes > MAX_ASSET_BYTES || Object.keys(project.assets).length > 512) fail("budget");
   try {
     assertRenderBudget(project);
-    return { project: parseProject(project), score };
+    return { project: parseProject(project), score, shortSamples };
   } catch (error) {
     fail(error instanceof Error && error.message === "error.renderBudget" ? "budget" : "invalid");
   }

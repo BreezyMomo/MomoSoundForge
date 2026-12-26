@@ -139,9 +139,11 @@ export async function renderLibrarySound(project: Project, render: (project: Pro
 export function libraryAudioCache() {
   let last: {key:string; result:Promise<RenderResult>} | undefined;
   return (key:string, resource:SoundResource, render:(project:Project)=>Promise<RenderResult>) => {
-    if (last?.key === key) return last.result;
+    // Two catalogues can demonstrate the same immutable instrument with different notes.
+    const cacheKey = JSON.stringify([key, resource.audition]);
+    if (last?.key === cacheKey) return last.result;
     const result = renderLibrarySound(resourceProject(resource,true),render);
-    last = {key,result};
+    last = {key:cacheKey,result};
     result.catch(() => { if (last?.result === result) last = undefined; });
     return result;
   };

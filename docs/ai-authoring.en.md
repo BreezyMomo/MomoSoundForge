@@ -4,6 +4,8 @@
 
 Momo Sound Forge provides the audio engine, library, authoring skill and a local connection service. For AI composition, you can configure a model or use an external AI client. To try two four-bar ideas without connecting AI, choose [Local sketches A / B](user-guide.en.md#mood).
 
+Open **Sound check** for a level-matched comparison. Connected clients can inspect a single layer with `sound_inspect_node`, measure a render with `sound_analyze` and audition selected variations with `sound_render_batch`. The [offline CLI](../skills/momo-sound-forge/references/offline.md) includes five layered effect recipes, WAV/OGG/MP3/FLAC export and a batch ZIP with editable projects and a comparison report.
+
 ## Choose a workflow
 
 | Goal | Where to start | Result |
@@ -11,7 +13,7 @@ Momo Sound Forge provides the audio engine, library, authoring skill and a local
 | Compose music for a scene | **Write by mood → Choose a reference or skip → [AI composer](#compose)** | One to three original scores to audition. Choose one to create a project with editable tracks. |
 | Edit an open project | Open **AI tools** and connect the page | Undoable changes, previews, candidates and browser downloads |
 | Share a list of available sounds | **AI tools → Export sound catalog** | `sound-catalog.json` with IDs, names and descriptions from bundled sounds and loaded subscriptions. It contains no playable audio. |
-| Work with local files | Extract the skill and run its CLI with Node.js 22+ | Editable `.soundforge` projects, `.sfresource` packages or native WAV files without opening the editor |
+| Work with local files | Extract the skill and run its CLI with Node.js 22+ | Editable `.soundforge` projects, `.sfresource` packages, four audio formats and batch ZIPs without opening the editor |
 | Deliver two versions of a piece | Set a loop region in the editor, then choose **Export… → Export both (ZIP)** | Two audio files in one archive. MCP can export the versions separately. See [delivery](#delivery). |
 
 ## Connect an editor page
@@ -37,11 +39,15 @@ Choose **Connect this page** in **AI tools** or **Connect local service** in **A
 
 Each score supports 1–16 tracks using the instruments available for that request. Sampled instruments may need a download on first use. The editor preserves the written tempo and displays a bar line every four beats. Long pieces, many layers or complex synthesis can reach the rendering limit.
 
+Try “Legato violin with gentle vibrato on held notes. Soften the second phrase and add light drums.” The AI can choose articulations, velocities and drum pads from bundled instruments. Regions with alternate recordings rotate automatically based on the seed and note order. A notice on the take flags notes that would outlast the sample.
+
+After creating the project, double-click a phrase, select a sustaining note and expand **Note expression** in its properties. Choose **Legato** or **Staccato**, then try **Slide in** and **Vibrato**. Compare **Hear plain** and **Hear expression**. Expand **Fine-tune expression** to adjust pitch, modulation or a relative volume curve with 2–8 points. **Reset expression** keeps the instrument, articulation and velocity intact. Fixed-pitch and one-shot voices retain their own playback. Switching back to a sustaining voice restores the stored expression.
+
 **Set up your model.** The local service sends its built-in composition instructions and the current brief to the model. It does not automatically read skills installed in your AI client. Enter a Chat Completions-compatible base URL, model name and API key. Remote services require HTTPS and often use a URL ending in `/v1`. Loopback services can use HTTP and an empty key. **Test and use** sends a short request to the model. Once the test succeeds, click **Compose music**. Both testing and generation may incur charges. The local service keeps your key in memory for this page connection. Clearing or replacing the settings or disconnecting removes it.
 
 **External client.** Choose **Use external AI (MCP)** and copy the instructions to your configured client. No model key is required in the editor. While the page is waiting, the client reads the brief with `sound_music_brief({pageId})`, follows `scoreFormat` and sends the number of takes specified by `count` in one call to `sound_music_submit({pageId, requestId, candidates})`. Closing the panel, cancelling, changing direction or disconnecting invalidates the request. See the [composition tool reference](../skills/momo-sound-forge/references/live-editor.md#music).
 
-**What gets shared?** Your selected model or external client receives the scene, mood, duration, number of takes, playback choice, sound preferences, instructions, language, score format and available instrument IDs, names, types and pitch ranges. When you choose a reference, the brief includes listener tags, ratings and available local estimates such as tempo, onset density and tonal center. Ratings still work if analysis fails. A revision adds the selected letter, all scores from that round and your feedback. The brief excludes reference audio, the open project and model credentials. Your API key authenticates requests to the model service you chose.
+**What gets shared?** Your selected model or external client receives the scene, mood, duration, number of takes, playback choice, sound preferences, instructions, language, score format and available instrument IDs, names, types, pitch ranges, articulations, drum pads, velocity ranges and round-robin indicators. When you choose a reference, the brief includes listener tags, ratings and available local estimates such as tempo, onset density and tonal center. Ratings still work if analysis fails. A revision adds the selected letter, all scores from that round and your feedback. The brief excludes reference audio, the open project and model credentials. Your API key authenticates requests to the model service you chose.
 
 ## Three requests to try
 
@@ -67,11 +73,12 @@ Check the instrument ranges, velocities and articulations. Notes use beats. Trac
 | `sound_render` | Returns a native WAV by default. Use `node` to isolate a layer or `start` and `end` for an excerpt in seconds. Native metrics cover the entire requested project or node. |
 | `sound_render` with `output:"export"` | Returns the processed and encoded file with metrics measured before encoding. Omit excerpt bounds and `beforePolish`. The 8 MiB preview limit can reject a request. Try a short native excerpt or explicitly download the export. |
 | `sound_export` | Downloads WAV, OGG, MP3 or FLAC in the connected browser. An editable project is included by default. Use `includeProject:false` for audio alone. Overrides apply only to this call. |
-| `sound_variants` | Generates 1–5 seeded candidates, optionally for a nested group. Audition them before using `sound_apply_variant`. Pass `variantSetId` to `sound_export` to download a candidate ZIP with audio, a manifest and optional projects. |
+| `sound_variants` | Generates 1–5 seeded candidates, optionally for a nested group. Use `preserve` to keep pitch, duration, gain, pan or texture. Audition them before using `sound_apply_variant`. Pass `variantSetId` to `sound_export` to download a candidate ZIP with audio, a manifest and optional projects. |
+| `sound_render_batch` | Pass `setId` and optional zero-based `indexes` to audition candidates in that order. Set `matchLevels:true` for RMS matching. The combined WAV limit is 8 MiB. |
 
-For both versions via MCP, call `sound_export` twice from the same snapshot. Set `settings.loopOnly` to `true` and `false` respectively and use different `prefix` values. Individual MCP downloads append `_01`. The editor's **Export both (ZIP)** action creates the `_loop` and `_full` files together. Loop export requires a project loop region and ignores tail preservation, silence trimming and appended silence. See [export settings](user-guide.en.md#export).
+For both versions via MCP, call `sound_export` twice from the same snapshot. Set `settings.loopOnly` to `true` and `false` respectively and use different `prefix` values. Individual MCP downloads append `_01`. To create the `_loop` and `_full` files together, use **Export both (ZIP)** in the editor or `bothRanges:true` in an offline `batch` plan. Loop export requires a project loop region and ignores tail preservation, silence trimming and appended silence. See [export settings](user-guide.en.md#export).
 
-Phrase selection, Focus and linked work-tempo adjustments are editor controls. The client edits actual notes with their existing instrument mappings. See the [live tool reference](../skills/momo-sound-forge/references/live-editor.md) for batches, nested macros, before-and-after processing and file formats.
+Select adjacent blocks on one track and choose [Revise phrase](user-guide.en.md#phrases) to request a take from a configured model or external AI. The brief contains selected notes, tempo, instrument names, playing ranges, instructions and format. When `scoreFormat.kind === "phrase"`, return one `{name, notes}` candidate. Only **Apply selected take** commits it. For direct editing, use `phraseSelection` from `sound_capture` with a `phrase` operation in `sound_edit`. See the [live tool reference](../skills/momo-sound-forge/references/live-editor.md).
 
 ## Try the offline kit
 

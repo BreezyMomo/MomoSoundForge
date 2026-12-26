@@ -3,6 +3,13 @@ import { resolveControls, type LoopRegion } from "./advanced";
 import { effectTail, MAX_EFFECT_TAIL, MAX_RENDER_SAMPLES } from "./nodeEffects";
 export const EXPORT_FORMATS = ["wav", "ogg", "mp3", "flac"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+export function codecArguments(format: Exclude<ExportFormat, "wav">): string[] {
+  switch (format) {
+    case "ogg": return ["-c:a", "libvorbis", "-q:a", "5"];
+    case "mp3": return ["-c:a", "libmp3lame", "-q:a", "2"];
+    case "flac": return ["-c:a", "flac", "-compression_level", "5"];
+  }
+}
 export type ExportSettings = {
   format: ExportFormat;
   sampleRate: number;

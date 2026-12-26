@@ -38,6 +38,13 @@ for (const [entry, target] of [['tools/ai-server.mjs', 'server.mjs'], ['tools/ai
 }
 // Preserve bundled dependency licenses. No vendor source is copied into application code.
 const scPackage = "node_modules/supersonic-scsynth-core";
+// Keep the Node encoder byte-identical to the pinned browser codec.
+for (const ext of ["js", "wasm"]) {
+  const bytes = await readFile("node_modules/@ffmpeg/core/dist/umd/ffmpeg-core." + ext);
+  folder.file("scripts/ffmpeg-core." + (ext === "js" ? "cjs" : ext), bytes, { date: new Date("2026-01-01") });
+}
+folder.file("licenses/ffmpeg/SOURCE.md", await readFile("THIRD_PARTY_NOTICES.md"), {date:new Date("2026-01-01")});
+folder.file("licenses/ffmpeg/GPL-3.0.txt", await readFile("vendor/supercollider-licenses/GPL-3.0.txt"), {date:new Date("2026-01-01")});
 folder.file("scripts/fluidsynth-2.6.3.wasm",await readFile(path.join(root,"src/soundfont/fluidsynth-2.6.3.wasm")));
 await addTree(path.join(root,"public/licenses/fluidsynth"),"licenses/fluidsynth");
 folder.file("scripts/clockwork-scsynth.wasm",await readFile(path.join(scPackage,"wasm/clockwork-scsynth.wasm")));

@@ -23,18 +23,33 @@ describe('AI bridge', () => {
         expect(result.isError).toBe(true);
         expect(result.content[0].text).toContain('Invalid arguments');
       }
-      async function forward(operation, args, result) {
+      async function forward(operation, args, result, expected = result) {
         const call = client.callTool({ name: 'sound_' + operation, arguments: args });
         const { requests } = await (await fetch(url + '/requests', { headers })).json();
         expect(requests).toHaveLength(1);
         expect(requests[0]).toMatchObject({ operation, args });
         await fetch(url + '/response', { method: 'POST', headers, body: JSON.stringify({ id: requests[0].id, result }) });
-        expect(JSON.parse((await call).content[0].text)).toEqual(result);
+        const { content } = await call;
+        expect(JSON.parse(content[0].text)).toEqual(expected);
+        return content.slice(1);
       }
       for (const count of [1, 2, 3]) {
         const requestId = 'revision-' + count, candidates = takes.slice(0, count);
         await forward('music_brief', { pageId }, { requestId, scene: 'Village', count, scoreFormat: {} });
         await forward('music_submit', { pageId, requestId, candidates }, { accepted: count, projectChanged: false });
+      }
+      const snapshotId = "fresh", node = { path: [], id: "layer" };
+      await forward("analyze", { pageId, snapshotId }, { peak: .2 });
+      await forward("inspect_node", { pageId, snapshotId, node }, { id: node.id });
+      await forward("variants", { pageId, snapshotId, preserve: ["pitch", "texture"] }, { applied: false });
+      const batch = { pageId, snapshotId, setId: 'pair', indexes: [1, 0], matchLevels: true };
+      const previews = [{ index: 1, audio: 'AQI=' }, { index: 0, audio: 'AwQ=' }];
+      const audio = await forward('render_batch', batch, { previews }, { previews: [{ index: 1 }, { index: 0 }] });
+      expect(audio).toEqual(previews.map(({ audio: data }) => ({ type: 'audio', mimeType: 'audio/wav', data })));
+      expect((await client.callTool({ name: 'sound_render_batch', arguments: { ...batch, indexes: [0, 0] } })).isError).toBe(true);
+      for (const preserve of [["unknown"], ["gain", "gain"]]) {
+        const result = await client.callTool({ name: "sound_variants", arguments: { pageId, snapshotId, preserve } });
+        expect(result.isError).toBe(true);
       }
     } finally { await client.close(); await service.close(); }
   });

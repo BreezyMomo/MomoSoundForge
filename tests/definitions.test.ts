@@ -6,6 +6,9 @@ import { encodeSamples, parseProject, projectDocument } from "../src/model";
 import { renderProject } from "../src/engine";
 import { listDefinitions, loadDefinition, saveDefinition } from "../src/definitionStorage";
 import { DEFAULT_EFFECTS } from "../src/advanced";
+import { resourceFromDefinition, parseResource, resourceProject } from '../src/soundResources';
+import { selectRegion, scoreIssues } from '../src/instruments';
+import { libraryAudioCache } from '../src/libraryAudition';
 beforeEach(() => vi.stubGlobal("indexedDB", new IDBFactory()));
 afterEach(() => vi.unstubAllGlobals());
 const instrument = (): InstrumentDefinition => ({ schema: "momo.instrument/v1",
@@ -14,6 +17,49 @@ const instrument = (): InstrumentDefinition => ({ schema: "momo.instrument/v1",
     tuneCents: 0, gainDb: 0, releaseSeconds: 0.1 }] },
   assets: { wave: { id: "wave", name: "recording", sampleRate: 8000,
     channels: [encodeSamples(Float32Array.from({ length: 8000 }, (_, i) => Math.sin(i * 0.2) * 0.2))] } },
+});
+it("uses a mapped catalogue demo only for audition, with a fallback after mapping edits", () => {
+  const resource = resourceFromDefinition(instrument());
+  const audition = { midi: 65, velocity: 84, articulation: 'sustain', slide: -400 };
+  const demo = parseResource({...resource, audition});
+  expect(resourceProject(demo).inputs[0].player.score!.notes).toEqual([]);
+  expect(resourceProject(demo,true).inputs[0].player.score!.notes[0]).toMatchObject({
+    midi: 65, velocity: 84, expression: {slide: -400},
+  });
+  const stale = {...demo, audition: {...audition, midi: 90}};
+  expect(resourceProject(stale,true).inputs[0].player.score!.notes[0]).toEqual(
+    resourceProject(resource,true).inputs[0].player.score!.notes[0]);
+  for (const invalid of [{midi: 128}, {velocity: 0}, {velocity: 0.5}, {slide: NaN}, {slide: -1201},
+    {articulation: ' '}, {articulation: 'x'.repeat(61)}, {path: 'local'}]) {
+    expect(() => parseResource({...resource, audition: {...audition,...invalid}})).toThrow('resources.invalid');
+  }
+  expect(() => parseResource({...resourceFromDefinition(BASIC_SYNTH), audition})).toThrow('resources.invalid');
+});
+it("refreshes a shared instrument's cached audio when the catalogue demonstration changes", async () => {
+  const resource = resourceFromDefinition(instrument());
+  const renderer = vi.fn(async (p: ReturnType<typeof definitionProject>) => renderProject(p));
+  const get = libraryAudioCache();
+  const first = await get('shared', resource, renderer);
+  const changed = {...resource, audition: {midi: 65, velocity: 81, articulation: 'sustain'}};
+  const second = await get('shared', changed, renderer);
+  expect(second).not.toBe(first);
+  expect(await get('shared', structuredClone(changed), renderer)).toBe(second);
+  expect(renderer).toHaveBeenCalledTimes(2);
+});
+it("allows the full tail of the actual seeded round-robin sample", () => {
+  const d = instrument(), first = d.instrument.regions[0];
+  first.playback = 'one-shot';
+  d.assets.long = {...d.assets.wave,id:'long',channels:[encodeSamples(new Float32Array(32000).fill(.05))]};
+  d.instrument.regions.push({...first,id:'alternate',assetId:'long',roundRobin:1});
+  d.instrument.id='keys-0';
+  const project = definitionProject(d,true);
+  const layer = project.inputs[0], score=layer.player.score!;
+  const region=selectRegion(score.instruments[0],score.notes[0],layer.player.noiseSeed,new Map());
+  expect(region?.assetId).toBe('long');
+  expect([project.duration,layer.sourceEnd,layer.duration,layer.player.duration]).toEqual([4,4,4,4]);
+  expect(scoreIssues(score,project.assets,layer.duration,layer.player.noiseSeed)).toEqual([]);
+  const audio=renderProject(project);
+  expect(audio.left[3*audio.sampleRate]).toBeGreaterThan(0);
 });
 it("separates definitions from player values and carries both through portable native saves", () => {
   const definition = structuredClone(BASIC_SYNTH);

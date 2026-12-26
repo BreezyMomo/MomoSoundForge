@@ -659,36 +659,44 @@ function readProject(raw: unknown, budget: ReadBudget, depth: number): Project {
   validateAdvanced(parsed);
   return parsed;
 }
+export const variationFeatures = ["pitch", "duration", "gain", "pan", "texture"] as const;
+export type VariationFeature = (typeof variationFeatures)[number];
+
 export function varyProject(
   project: Project,
   seed: number,
   amount: number,
+  preserve: readonly VariationFeature[] = [],
 ): Project {
   const random = rng(seed),
     jitter = (value: number, scale: number) =>
       value * Math.pow(2, (random() - 0.5) * amount * scale),
-    // Randomness belongs to the player, never to its enclosing mix or input ID.
-    preservedSeed = (l: PlayerInput) =>
-      l.player.noiseSeed;
+    // Always draw the same values, even when some are discarded. Switching one
+    // lock must not change the other parameters or later layers for this seed.
+    keep = (key: VariationFeature, original: number, varied: number) =>
+      preserve.includes(key) ? original : varied,
+    mixSettings = (l: PlayerInput) => ({
+      gain: keep("gain", l.gain, clamp(jitter(l.gain, 0.3), 0, 1.5)),
+      pan: keep("pan", l.pan, clamp(l.pan + (random() - 0.5) * amount * 0.4, -1, 1)),
+    }),
+    // Speed changes pitch as well as duration. Leave the source window alone
+    // when preserving either property, including inside a nested composition.
+    keepSpeed = preserve.includes("duration") || preserve.includes("pitch");
   return {
     ...project,
     seed: seed >>> 0,
     inputs: project.inputs.map((l) =>
       l.locked || amount === 0
-        ? {
-            ...l,
-            player: {
-              ...l.player,
-              noiseSeed: preservedSeed(l),
-            },
-          }
+        ? { ...l, player: { ...l.player } }
         : l.player.type === "composition" && l.player.mix
           ? (() => {
               const child = varyProject(
                 l.player.mix,
                 Math.floor(random() * 4294967296),
                 amount,
+                preserve,
               );
+              if (keepSpeed) return { ...l, ...mixSettings(l), player: { ...l.player, mix: child } };
               const duration = Math.max(
                 0.1,
                 ...child.inputs.map((n) => n.start + n.duration),
@@ -698,8 +706,7 @@ export function varyProject(
               return {
                 ...l,
                 ...(follows ? { sourceEnd: playerDuration(player), duration: Math.max(0.01, playerDuration(player) / l.speed) } : {}),
-                gain: clamp(jitter(l.gain, 0.3), 0, 1.5),
-                pan: clamp(l.pan + (random() - 0.5) * amount * 0.4, -1, 1),
+                ...mixSettings(l),
                 player,
               };
             })()
@@ -707,19 +714,14 @@ export function varyProject(
             const duration = Math.max(0.01, jitter(l.duration, 0.35));
             return {
               ...l,
-              duration,
-              speed: clamp(l.speed * l.duration / duration, 0.01, 100),
-              gain: clamp(jitter(l.gain, 0.3), 0, 1.5),
-              pan: clamp(l.pan + (random() - 0.5) * amount * 0.4, -1, 1),
+              duration: keepSpeed ? l.duration : duration,
+              speed: keepSpeed ? l.speed : clamp(l.speed * l.duration / duration, 0.01, 100),
+              ...mixSettings(l),
               player: {
                 ...l.player,
-                noiseSeed: Math.floor(random() * 4294967296),
-                frequency: clamp(jitter(l.player.frequency, 0.8), 20, 20000),
-                endFrequency: clamp(
-                  jitter(l.player.endFrequency, 0.8),
-                  20,
-                  20000,
-                ),
+                noiseSeed: keep("texture", l.player.noiseSeed, Math.floor(random() * 4294967296)),
+                frequency: keep("pitch", l.player.frequency, clamp(jitter(l.player.frequency, 0.8), 20, 20000)),
+                endFrequency: keep("pitch", l.player.endFrequency, clamp(jitter(l.player.endFrequency, 0.8), 20, 20000)),
               },
             };
           })(),

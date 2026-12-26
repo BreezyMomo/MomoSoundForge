@@ -32,8 +32,10 @@ import {
 import { editPolish, POLISH_SCHEMA, type PolishEdit } from "./polishControls";
 import { EXPORT_SCHEMA } from "./aiCapabilities";
 import { scoreIssues } from "./instruments";
+import { proposePhrase, type PhraseEdit } from "./phraseRevision";
 
 export type EditOperation =
+  | PhraseEdit
   | { op: "project"; path?: string[]; patch: Partial<Project> }
   | ({ op: "polish"; path?: string[]; id: string } & PolishEdit)
   | { op: "add"; path?: string[]; layer: LayerPatch }
@@ -103,6 +105,10 @@ export function applyEdits(
       throw Error("ai.invalidEdit");
     const parent = nodeParent(next, path);
     switch (action.op) {
+      case "phrase":
+        keys(action, ["op", "path", "id", "fromBeat", "toBeat", "allPasses", "notes"]);
+        next = proposePhrase(next, action);
+        break;
       case "project":
         keys(
           action.patch,
@@ -297,6 +303,12 @@ export const AUTHORING_SCHEMA = {
   effectsDefaults: DEFAULT_EFFECTS,
   parameterRanges: PARAMS,
   operations: {
+    phrase: {
+      path: [], id: "instrument layer ID", fromBeat: 0, toBeat: 4,
+      notes: "Replacement list in absolute source beats. Include every note you want to keep inside. Use {id, ...changedFields} for existing notes or a full event with a fresh ID for new ones. [] clears the range.",
+      protection: "Only notes fully inside this visible range are replaced. Crossing notes stay unchanged. Reversed clips and retimed groups are not eligible.",
+      allPasses: "Looped clips require explicit allPasses:true, which changes every repetition. Omit for non-looping clips. Prefer phraseSelection from capture.",
+    },
     project: {
       path: [],
       patch: projectKeys,
@@ -384,6 +396,7 @@ export const AUTHORING_SCHEMA = {
       duration: 0.5,
       velocity: 80,
       articulation: "existing region articulation",
+      expression: RESOURCE_SCHEMA.noteEvent.expression,
     },
   },
   constraints:

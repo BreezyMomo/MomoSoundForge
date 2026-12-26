@@ -56,6 +56,19 @@ function fixture() {
 
 beforeAll(async()=>prepareSoundFontEngine(async()=>Uint8Array.from(await readFile(new URL('../src/soundfont/fluidsynth-2.6.3.wasm',import.meta.url))).buffer));
 
+it('uses independent expressive voices for SoundFont notes, with an unchanged chord mate',()=>{
+  const {instrument,assets}=fixture();
+  const n={id:"a",midi:60,start:0,duration:1,articulation:"normal",instrumentId:instrument.id,velocity:80};
+  const base={...emptyScore(), instruments:[instrument]};
+  const added={...n,id:"b",midi:61};
+  const altered={...n,expression:{slide:-200,bend:100,swell:0.3}};
+  const play=(notes: typeof n[])=>renderScore({...base,notes},assets,1,44100,0).left;
+  const plain=play([n]), expressed=play([altered]), harmony=play([added]);
+  const mixed=play([added,altered]);
+  expect(expressed.some((v,i)=>Math.abs(v-plain[i])>.001)).toBe(true);
+  expect(mixed.every((v,i)=>Math.abs(v-expressed[i]-harmony[i])<1e-6)).toBe(true);
+});
+
 it('rebuilds the original PCM16 and rejects wrong sizes, missing dependencies and fractional PCM',()=>{
   const {preset,sound,assets,bank}=fixture();
   validateSoundFontPreset(preset,assets);
