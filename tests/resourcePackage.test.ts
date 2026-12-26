@@ -1,9 +1,9 @@
-import {expect,it} from 'vitest';
+import {expect,it,vi} from 'vitest';
 import JSZip from 'jszip';
 import {makeProject,makeLayer,encodeSamples} from '../src/model';
 import {resourceFromDefinition,resourceFromProject} from '../src/soundResources';
 import {BASIC_SYNTH} from '../src/synthesizers';
-import {packProject,unpackProject,packResource} from '../src/resourcePackage';
+import {packProject,unpackProject,packResource,readProjectFile} from '../src/resourcePackage';
 import {sealResource,openResourceGraph} from '../src/resourceGraph';
 import {prepareProjectSamples} from '../src/prepareSamples';
 import {renderProject} from '../src/engine';
@@ -24,6 +24,18 @@ function fixture(){
   const region={id:'a',assetId:'a',rootMidi:60,keyLow:60,keyHigh:60,velocityLow:1,velocityHigh:127,articulation:'sustain',roundRobin:0,tuneCents:0,gainDb:0,releaseSeconds:.1};
   p.inputs=[makeLayer({type:'instrument',score:{schema:'momo.score/v1',bpm:120,instruments:[{id:'keys',name:'Keys',regions:[region,{...region,id:'b',assetId:'b',rootMidi:61,keyLow:61,keyHigh:61}]}],notes:[{id:'note',instrumentId:'keys',midi:60,start:0,duration:1,velocity:80,articulation:'sustain'}]}})];return p;
 }
+it('accepts complete pedal piano projects up to 800 MiB and rejects larger files before reading',async()=>{
+  // Exercise the file size gate without allocating a full piano in the test runner.
+  const file=new File([Uint8Array.from(await packProject(fixture()))],'keys.soundforge');
+  const read=vi.spyOn(file,'arrayBuffer');
+  const limit=800*1024*1024;
+  Object.defineProperty(file,'size',{value:limit,configurable:true});
+  expect((await readProjectFile(file)).name).toBe('Offline keys');
+  read.mockClear();
+  Object.defineProperty(file,'size',{value:limit+1});
+  await expect(readProjectFile(file)).rejects.toThrow('resources.budget');
+  expect(read).not.toHaveBeenCalled();
+});
 it('packs each complete audio once, preserves PCM, and plays a previously unused key offline',async()=>{
   const p=fixture(),before=structuredClone(p),bytes=await packProject(p),zip=await JSZip.loadAsync(bytes);
   expect(Object.keys(zip.files).filter(k=>k.endsWith('.pcm.gz'))).toHaveLength(1);

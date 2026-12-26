@@ -9,7 +9,8 @@ export type ResourceGraph={schema:'momo.resource-graph/v1';renderContract:'momo.
   entry:Omit<SoundResource,'payload'|'schema'>;root:string;objects:Record<string,ContentObject>;
   annotations:Record<string,Record<string,unknown>>};
 export const GRAPH_BYTES=16*1024*1024;
-export const PACKAGE_BYTES=768*1024*1024;
+// A full pedal grand with all velocity layers needs about 775 MiB compressed.
+export const PACKAGE_BYTES=800*1024*1024;
 export const PACKAGE_EXPANDED_BYTES=1536*1024*1024;
 const objectId=/^(node|synth|instrument)-[a-f0-9]{64}$/;
 const record=(x:unknown):x is Record<string,unknown>=>!!x&&typeof x==='object'&&!Array.isArray(x);

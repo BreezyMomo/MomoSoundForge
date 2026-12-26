@@ -84,7 +84,7 @@ A `momo.sound-library/v2` folder uses the following files together.
 
 Entry IDs and versions protect against conflicting saves. Editing the sound creates a new content ID. Existing works keep their original references. Deleting a listing leaves shared objects and historical manifests intact. The editor does not yet offer automatic garbage collection, version browsing or automatic migration of older projects and libraries.
 
-A portable package can contain up to 768 MiB of packed data and 1.5 GiB of PCM dependencies across up to 2,048 recordings. Active rendering has a separate 24 MiB decoded PCM budget. See the [immutable resource specification](immutable-resource-architecture.md).
+A portable package can contain up to 800 MiB of packed data and 1.5 GiB of PCM dependencies across up to 2,048 recordings. Active rendering has a separate 24 MiB decoded PCM budget. See the [immutable resource specification](immutable-resource-architecture.md).
 
 ## Synthesizer algorithms
 

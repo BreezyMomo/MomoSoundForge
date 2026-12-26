@@ -151,7 +151,7 @@ node scripts/pack-instrument.mjs --collection "./external-collection/manifest.js
 | [工程模型](../src/model.ts) | 每级作品至少 0.1 秒，最多 16 个输入。组合嵌套深度最多 6，整棵工程最多 128 个输入、1024 个音符。 |
 | [乐谱模型](../src/instruments.ts) | 每份谱面最多 8 个乐器、合计 512 个区域、256 个音符。BPM 20–300，MIDI 0–127，力度 1–127。起点从 0 拍起，时长至少 0.005 拍，换算后的结束时间须有限。 |
 | 资产和渲染 | 每级最多 512 个资产 ID，其中无引用的内嵌资产最多 64 个。每份录音最多 5,760,000 帧、8–192 kHz、1–2 声道。工程 PCM 预算 24 MiB，按演奏所需内容解码，另受渲染计算预算限制。 |
-| [完整依赖包](../src/resourceGraph.ts) | 清单与定义图最多 16 MiB，打包后最多 768 MiB，完整依赖展开预算 1.5 GiB，最多 2048 份不同录音。保存完整乐器时无需同时把全部录音解码到实时渲染缓冲。 |
+| [完整依赖包](../src/resourceGraph.ts) | 清单与定义图最多 16 MiB，打包后最多 800 MiB，完整依赖展开预算 1.5 GiB，最多 2048 份不同录音。保存完整乐器时无需同时把全部录音解码到实时渲染缓冲。 |
 
 回归时用 `tests/instruments.test.ts` 检查区域选择、轮替、循环、释放和坏输入。用 `tests/phraseBlocks.test.ts`、`tests/phraseSelection.test.ts` 检查裁剪、空位、跨轨间隔、目标冲突和累计音符限额。真实浏览器中再保存并重开工程，断开音库后新增映射内此前未演奏的音高，确认能试听与导出。未改动的固定种子工程可比较重开前后同设置的 WAV。另听一次实际起音、持续、尾音和循环接缝，留意 `score.noSustain` 与 `score.tailClipped`。
 
